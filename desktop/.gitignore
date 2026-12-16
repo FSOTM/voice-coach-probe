@@ -4,3 +4,4 @@
 /out/
 /build/
 *.spec
+/analysis-bin/

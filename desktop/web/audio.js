@@ -147,6 +147,7 @@ function redraw() {
 function updateProgress() {
   if (!playing) return;
   pos = audio.currentTime;
+  moveHead();
   document.querySelectorAll("[data-wave]").forEach((c) => {
     if (c.dataset.wave === playing) drawWave(c, pos / audio.duration);
   });
@@ -155,6 +156,7 @@ function updateProgress() {
   progressFrame = requestAnimationFrame(updateProgress);
 }
 function updatePlayers() {
+  moveHead();
   for (const b of document.querySelectorAll("[data-play]")) {
     const active = !!playing && b.dataset.play === playing;
     b.classList.toggle("playing", active);

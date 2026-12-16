@@ -49,6 +49,16 @@ jobs:
           python -m PyInstaller --noconfirm --clean --onedir --console --collect-all zeroconf --add-data "adapters.ps1;." --distpath . --name receiver-bin ../receiver.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./receiver-bin/receiver-bin.exe --help
+      - name: Build and exercise offline Praat worker
+        if: ${{ !inputs.dependencies }}
+        run: |
+          python -m pip install numpy==2.2.6 praat-parselmouth==0.4.7
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B acoustics.test.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m PyInstaller --noconfirm --clean --onedir --console --copy-metadata praat-parselmouth --copy-metadata numpy --distpath . --name analysis-bin acoustics.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -c "import subprocess,numpy as np,json; y=(.2*np.sin(np.arange(24000)*np.pi/60)).astype('<f4'); r=json.loads(subprocess.check_output([r'analysis-bin/analysis-bin.exe'],input=y.tobytes())); assert abs(r['pitch']-200)<1, r['pitch']"
       - name: Verify desktop and build executable
         if: ${{ !inputs.dependencies }}
         run: |
@@ -59,6 +69,7 @@ jobs:
           mkdir out
           Copy-Item target/release/voicelink-studio.exe out/VoiceLink.exe
           Copy-Item -Recurse receiver-bin out/
+          Copy-Item -Recurse analysis-bin out/
           Get-FileHash out/VoiceLink.exe | Format-List
       - uses: actions/upload-artifact@v4
         if: ${{ !inputs.dependencies }}

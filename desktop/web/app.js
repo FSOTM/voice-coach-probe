@@ -146,6 +146,7 @@ const pages = {
   library: ["录音库", "LibraryBig"],
   refs: ["参考库", "Headphones"],
   plans: ["训练计划", "ListChecks"],
+  analysis: ["声学分析", "Activity"],
   growth: ["成长记录", "ChartNoAxesCombined"],
   devices: ["设备管理", "MonitorSmartphone"],
   settings: ["设置", "Settings"],
@@ -229,10 +230,10 @@ const phoneText = () =>
 function shell() {
   return `<aside><div class="brand"><img src="logo.svg" alt=""><span>VoiceLink</span></div>
  <nav><div class="section-label">工作区</div>${["studio", "library", "refs"].map(nav).join("")}
- <div class="section-label">训练</div>${["plans", "growth"].map(nav).join("")}
+ <div class="section-label">训练</div>${["analysis", "plans", "growth"].map(nav).join("")}
  <div class="section-label">管理</div>${["devices", "settings"].map(nav).join("")}</nav>
  <div class="sidebottom"><button class="sidebtn" data-action="companion" aria-pressed="${prefs.friend}" title="切换日系陪伴模式">${icon("Flower2", 19)}<span>陪伴模式</span><em class="switch-art ${prefs.friend ? "yes" : ""}"></em></button>
- <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.1.0</small></div></div></div></aside>
+ <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.2.0</small></div></div></div></aside>
  <header class="spread"><div class="row">${ib("collapse", "PanelLeft", "折叠或展开导航")}<span class="divider"></span><h1>${pages[page][0]}</h1>
  ${
    page === "studio"
@@ -292,7 +293,7 @@ function studio() {
  <div class="row">${ib("loop", "Repeat", "循环播放", "", prefs.loop)}<button data-action="speed" class="speed">${prefs.speed.toFixed(prefs.speed % 0.5 ? 2 : 1)}× ${icon("ChevronDown", 13)}</button></div></div>
  </section>
  <div class="card takebox"><div class="spread head"><h2>本次录音 <span class="count">${rows.length}</span></h2>
- <div class="row">${button("import", "导入音频", "Upload", "textbtn")}<i class="divider"></i>${button("nav", "全部录音 " + icon("ChevronRight", 15), "", "textbtn", "library")}</div></div>
+ <div class="row"><span id="brief">${quickAnalysis()}</span><i class="divider"></i>${button("import", "导入音频", "Upload", "textbtn")}<i class="divider"></i>${button("nav", "全部录音 " + icon("ChevronRight", 15), "", "textbtn", "library")}</div></div>
  ${rows.length ? rows.map((t) => takeRow(t)).join("") : empty("按 R 开始录音，或将音频拖到这里。", "Mic")}
  </div></div>
  ${prefs.panel ? assistant() : ""}</div>`;
@@ -436,6 +437,7 @@ function growth() {
   );
   const week = rows.filter((t) => days.includes(localDay(t.time)));
   return `<div class="page"><div class="pagetop"><div><h2>最近 7 天</h2><p class="muted">统计本机录音和导入内容，合成示例不计入。</p></div>${button("nav", "去练习室", "ArrowRight", "primary", "studio")}</div>
+ <section class="card pad" id="trend">${trendPanel()}</section>
  <div class="stats">${[
    ["活跃天数", counts.filter(Boolean).length + " 天"],
    ["新增录音", week.length + " 条"],
@@ -499,10 +501,12 @@ function render(reset = false) {
     refs: () => listPage(true),
     plans,
     growth,
+    analysis: analysisPage,
     devices,
     settings,
   }[page]();
   $("main").scrollTop = y;
+  scheduleAnalysis();
   updatePlayers();
   redraw();
 }
@@ -598,6 +602,7 @@ function actionsDialog(t) {
   showModal(
     esc(t.name),
     `<div class="legend">${esc(t.source)}　·　${dur(t)}　·　${t.time ? fmt(t.time, true) : "本地合成示范"}</div><div class="picklist">
+ ${pick("inspectTake", t.id, "查看声学分析", "用这条录音作为 B", "Activity")}
  ${pick("setA", t.id, "设为参考 A", "", "Headphones")}${pick("setB", t.id, "设为对比 B", "", "AudioLines")}
  ${!t.ref ? pick("markRef", t.id, t.asRef ? "从参考库移除" : "同时显示在参考库", "保留原录音", "BookMarked") : ""}
  ${pick("rename", t.id, "重命名和标签", "", "Pencil")}${pick("trim", t.id, "截选播放片段", "仅改变播放范围", "SlidersHorizontal")}
@@ -730,6 +735,26 @@ async function act(action, id = "", btn) {
   )
     return notify("录音中，请先停止录音");
   switch (action) {
+    case "inspectTake":
+      if (!t) return;
+      stop();
+      picked = prefs.b = t.id;
+      save();
+      navigate("analysis");
+      break;
+    case "curve":
+      curveMode = id;
+      refreshMeasurements();
+      break;
+    case "sourceRange":
+      sameSource = !sameSource;
+      refreshTrend();
+      break;
+    case "retryAnalysis":
+      analysisErrors.delete(id);
+      scheduleAnalysis();
+      refreshMeasurements();
+      break;
     case "close":
       modal.close();
       break;
@@ -900,7 +925,7 @@ async function act(action, id = "", btn) {
       prefs.panel = true;
       save();
       modal.close();
-      navigate("studio");
+      navigate(page === "analysis" ? "analysis" : "studio");
       notify(a ? "已设为参考音轨 A" : "已设为对比音轨 B");
       break;
     }
@@ -1204,7 +1229,16 @@ async function init() {
     picked = byId(prefs.b)?.id || inSession()[0]?.id || "";
     prefs.b = picked;
     if (!byId(prefs.a)) prefs.a = byId("ref-" + lesson()[0])?.id || "";
+    if (!verifying) {
+      try {
+        for (const [id, r] of Object.entries(await invoke("measurement_cache")))
+          measurements.set(id, r);
+      } catch {
+        notify("缓存读取失败，将重新分析");
+      }
+    }
     render();
+    scheduleAnalysis(true);
     await checkPhone();
     report = {
       ready: true,

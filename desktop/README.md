@@ -22,3 +22,13 @@
 - 本目录在私有仓库中对应 `desktop/`，仓库根保留手机原型及接收组件。将 [Windows 工作流](ci/windows.yml) 放在仓库的 `.github/workflows/windows.yml` 下，运行 `gh workflow run windows.yml`。发布内容包括 x64 便携包和 NSIS 安装程序。自动构建不包含个人资料、授权密钥或音频。
 - 在本目录下运行 `cargo test --locked --lib` 测试存储与迁移。将环境变量 `VOICELINK_MIGRATION_SOURCE` 指向旧项目根，再执行 `cargo test --locked --test migration -- --nocapture` 可在临时资料库核验实际文件，源目录只读。
 - Windows 运行 [verify.ps1](checks/verify.ps1) 并通过 `-Program` 指定可执行文件，检查隔离资料库、应用窗口、模拟 WAV 入库、读回、去重和静音播放。不会启动麦克风。开发环境可用 Playwright 从主项目根执行 `node desktop/checks/interaction.cjs`，使用合成样音和模拟的原生接口验证各页面。
+
+## 1.2 本地声学分析
+
+在「声学分析」选择 A、B，查看整段原音的音高、相对音量和各项读数。点击图表可从对应秒数回听。已有的截选只限制播放。比较语速请使用同一句台词。合成示范不代表推荐音高。「成长记录」按 B 所属练习筛选最近 20 条有测量值的记录，默认同一来源，来源相同仍可能使用了不同设备。
+
+录音、手机接收、导入和首次打开旧库会触发本机队列。WebView2 解码为 24 kHz 单声道，Rust 向独立的 Praat / Parselmouth 进程传入内存中的 PCM。仅处理 120 秒以内可解码的文件。测量写入同一资料库的独立 acoustics 表，按原音 SHA-256 和分析版本复用。没有云端分析，也不改变原音。过短、过轻或缺少有声段的录音可能缺少部分指标。
+
+基频使用 Praat 自相关法，75–600 Hz，每 10 毫秒取样。音高波动为四分位距。停顿按至少 200 毫秒的句内低电平区估计，可能包含轻声。句长从首段到末段，语速变化按 A 句长除以 B 句长减一计算。RMS 为数字相对电平。频带比和谐噪比只提供间接线索。共振峰为有声帧 Burg 估计中位数。请结合回听，在相同条件下比较。
+
+编译时需要先按 Windows 工作流生成 analysis-bin 和 receiver-bin，再构建 Tauri。测试使用 acoustics.test.py 和隔离模式生成的 200 Hz 信号。分析依赖 numpy 和 praat-parselmouth，发布到私有测试范围以外前需核对相应许可及源码提供义务。

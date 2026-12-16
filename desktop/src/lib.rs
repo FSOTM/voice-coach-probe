@@ -87,6 +87,8 @@ pub struct Library {
     pub root: PathBuf,
     db: Connection,
 }
+// Increment when the DSP configuration or PCM conversion changes.
+const ANALYSIS_VERSION: i64 = 1;
 impl Library {
     pub fn open(root: PathBuf) -> Res<Self> {
         for sub in ["audio", "samples"] {
@@ -97,10 +99,45 @@ impl Library {
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
    CREATE TABLE IF NOT EXISTS recordings(id TEXT PRIMARY KEY,meta TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS origins(path TEXT PRIMARY KEY,stamp TEXT NOT NULL,id TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS acoustics(id TEXT PRIMARY KEY,version INTEGER NOT NULL,report TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )
         .map_err(err)?;
         Ok(Self { root, db })
+    }
+    pub fn measurements(&self) -> Res<Value> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT id,report FROM acoustics WHERE version=?1")
+            .map_err(err)?;
+        let rows = stmt
+            .query_map([ANALYSIS_VERSION], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(err)?;
+        let mut map = serde_json::Map::new();
+        for row in rows {
+            let (key, report) = row.map_err(err)?;
+            if let Ok(Value::Object(fields)) = serde_json::from_str(&report) {
+                map.insert(key, Value::Object(fields));
+            }
+        }
+        Ok(Value::Object(map))
+    }
+    pub fn cache_measurement(&self, id: &str, report: &Value) -> Res<()> {
+        if self.find(id)?.is_none()
+            || !report["duration"].is_number()
+            || !report["curve"].is_array()
+        {
+            return Err("无法关联分析记录".into());
+        }
+        self.db
+            .execute(
+                "INSERT OR REPLACE INTO acoustics(id,version,report) VALUES (?1,?2,?3)",
+                params![id, ANALYSIS_VERSION, report.to_string()],
+            )
+            .map_err(err)?;
+        Ok(())
     }
     pub fn get(&self, key: &str) -> Res<Option<String>> {
         self.db
@@ -389,9 +426,13 @@ mod tests {
         assert!(lib.list().unwrap().iter().any(|e| e.time == 1767225600000));
         assert_eq!(fs::read(root.join("copy.wav")).unwrap(), bytes);
         lib.put("prefs", "test").unwrap();
+        let report = json!({"duration":1,"curve":[[0.1,200,-18]]});
+        assert!(lib.cache_measurement("unknown", &report).is_err());
+        lib.cache_measurement(&digest(&bytes), &report).unwrap();
         drop(lib);
         let lib = Library::open(root.join("studio")).unwrap();
         assert_eq!(lib.get("prefs").unwrap().unwrap(), "test");
+        assert_eq!(lib.measurements().unwrap()[digest(&bytes)], report);
         assert_eq!(lib.list().unwrap().len(), 3);
     }
     #[test]

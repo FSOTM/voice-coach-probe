@@ -2,7 +2,9 @@ use crate::{mic, phone};
 use serde_json::{json, Value};
 use std::{
     env, fs,
+    io::Write,
     path::PathBuf,
+    process::Stdio,
     sync::{
         atomic::{AtomicBool, Ordering},
         Mutex,
@@ -141,6 +143,53 @@ async fn audio_data(state: State<'_, Studio>, id: String) -> Res<Response> {
         state.db()?.read(&id)?
     };
     Ok(Response::new(data))
+}
+#[tauri::command]
+fn measurement_cache(state: State<'_, Studio>) -> Res<Value> {
+    state.db()?.measurements()
+}
+#[tauri::command]
+async fn measure_audio(state: State<'_, Studio>, request: Request<'_>) -> Res<Value> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("缺少分析音频".into());
+    };
+    if bytes.len() <= 64 || bytes.len() > 64 + 120 * 24000 * 4 || bytes.len() % 4 != 0 {
+        return Err("仅支持 120 秒以内的录音".into());
+    }
+    // Fixed-size SHA-256 header. Built-in samples are never cached in the library.
+    let id = std::str::from_utf8(&bytes[..64])
+        .map_err(err)?
+        .trim()
+        .to_owned();
+    if !id.is_empty() && (id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit())) {
+        return Err("录音标识无效".into());
+    }
+    let worker = state.bin.join("analysis-bin/analysis-bin.exe");
+    let pcm = bytes[64..].to_vec();
+    let report = tauri::async_runtime::spawn_blocking(move || -> Res<Value> {
+        let mut child = phone::command(&worker)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("无法启动本地分析组件：{e}"))?;
+        let sent = child.stdin.take().ok_or("分析管道不可用")?.write_all(&pcm);
+        let output = child.wait_with_output().map_err(err)?;
+        if !output.status.success() {
+            return Err(format!(
+                "本地分析未完成（{}），请重试或检查安装文件",
+                output.status
+            ));
+        }
+        sent.map_err(err)?;
+        serde_json::from_slice(&output.stdout).map_err(err)
+    })
+    .await
+    .map_err(err)??;
+    if !id.is_empty() {
+        state.db()?.cache_measurement(&id, &report)?;
+    }
+    Ok(report)
 }
 #[tauri::command]
 fn input_devices() -> Res<Vec<String>> {
@@ -321,6 +370,8 @@ pub fn run() {
             sync_library,
             import_audio,
             audio_data,
+            measurement_cache,
+            measure_audio,
             input_devices,
             record_start,
             record_level,

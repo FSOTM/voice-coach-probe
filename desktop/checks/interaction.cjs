@@ -43,6 +43,25 @@ const assert = require("node:assert/strict");
                   samples: ["morning", "sea"],
                   root: "studio",
                 };
+              case "measurement_cache":
+                return {};
+              case "measure_audio": {
+                if (args.length <= 64 || args.length % 4)
+                  throw Error("Invalid PCM");
+                return {
+                  pitch: 200,
+                  duration: 3.5,
+                  phrase: 3.1,
+                  rms: -23,
+                  warnings: [],
+                  curve: [
+                    [0, 180, -40],
+                    [1, 190, -18],
+                    [2, 220, -33],
+                    [3, 172, -31],
+                  ],
+                };
+              }
               case "save_settings":
                 settings = JSON.parse(args.data);
                 return;
@@ -130,6 +149,26 @@ const assert = require("node:assert/strict");
     await click("alternate");
     await p.waitForFunction(() => inCompare && pos > 0.1);
     await click("alternate");
+    await nav("analysis");
+    await p.waitForSelector("#plotArea path");
+    await p.waitForFunction(
+      () => document.querySelectorAll("#plotArea path").length === 2,
+    );
+    await p.locator("[data-action=curve][data-id=level]").click();
+    assert.match(
+      await p.locator("#acoustics h2").first().textContent(),
+      /dBFS/,
+    );
+    await click("swap");
+    await click("swap");
+    await click("chooseB");
+    await p.locator("[data-action=assignB]").first().click();
+    assert.equal(await p.evaluate(() => page), "analysis");
+    await nav("growth");
+    await p.waitForSelector(".trendDot");
+    await p.selectOption("#trendMode", "rms");
+    await p.locator(".trendDot").first().click();
+    assert.equal(await p.evaluate(() => page), "analysis");
     await click("companion");
     await click("theme");
     await nav("library");
@@ -152,7 +191,7 @@ const assert = require("node:assert/strict");
     await nav("studio");
     assert.equal(await p.evaluate(() => prefs.friend && prefs.dark), true);
     console.log(
-      "Desktop UI checks passed: 7 pages, microphone and phone events, file import, favorites, reference and A/B, theme and revocation.",
+      "Desktop UI checks passed: 8 pages, acoustic comparison and trends, microphone and phone events, file import, favorites, reference and A/B, theme and revocation.",
     );
   } finally {
     await browser.close();

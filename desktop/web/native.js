@@ -35,6 +35,10 @@ function remember(t) {
   const current = byId(t.id);
   if (current) return current;
   items.push(enrich(t));
+  if (!verifying) {
+    queued.add(t.id);
+    scheduleAnalysis();
+  }
   return t;
 }
 async function sync(full = false) {
@@ -270,5 +274,22 @@ async function verifyNative() {
     screens.push(p);
   }
   await invoke("save_settings", { data: JSON.stringify({ test: "ok" }) });
-  return { memory: true, playback: true, roundtrip: true, screens };
+  const result = await measureTake(t);
+  const cached = (await invoke("measurement_cache"))[t.id];
+  if (
+    Math.abs(result.pitch - 200) > 1 ||
+    !cached ||
+    cached.pitch !== result.pitch ||
+    !cached.curve.length
+  )
+    throw Error("Analysis roundtrip failed");
+  navigate("analysis");
+  if (!document.querySelector("#plotArea path")) throw Error("Missing curve");
+  return {
+    memory: true,
+    playback: true,
+    roundtrip: true,
+    screens,
+    analysis: cached.pitch,
+  };
 }
