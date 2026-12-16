@@ -4,6 +4,10 @@ on:
     paths-ignore: ["**.md"]
   workflow_dispatch:
     inputs:
+      release:
+        description: "Build an unsigned release for local signing"
+        type: boolean
+        default: false
       reuse:
         description: "Optional run ID to test an existing APK"
         type: string
@@ -16,6 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
+      BUILD_PROFILE: ${{ inputs.release && 'release' || 'debug' }}
       GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2"
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_DEV_INCREMENTAL: 'false'
@@ -43,18 +48,18 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             src-tauri/target
-          key: probe-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.toml', 'package-lock.json') }}-v2
+          key: probe-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.toml', 'package-lock.json') }}-${{ env.BUILD_PROFILE }}-v3
           restore-keys: probe-${{ runner.os }}-
       - name: Build universal test APK
         run: bash build.sh aarch64 x86_64
       - uses: actions/upload-artifact@v4
         with:
-          name: android-probe
+          name: ${{ inputs.release && 'android-release' || 'android-probe' }}
           path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
           retention-days: 7
   emulator:
-    if: ${{ !cancelled() && (needs.assemble.result == 'success' || inputs.reuse != '') }}
+    if: ${{ !cancelled() && !inputs.release && (needs.assemble.result == 'success' || inputs.reuse != '') }}
     needs: assemble
     runs-on: ubuntu-24.04
     timeout-minutes: 20

@@ -131,9 +131,12 @@ async fn request(c: &Connection, route: &str, data: Vec<u8>) -> Result<Value, St
             .await;
         let resp = match result {
             Ok(resp) => resp,
-            Err(e) if e.is_connect() || route == "take" => continue,
+            Err(e) if e.is_connect() || route != "pair" => continue,
             Err(_) => return Err("配对回执丢失，请检查电脑状态并重新扫码".into()),
         };
+        if resp.status() == reqwest::StatusCode::FORBIDDEN && route != "pair" {
+            return Err("授权已失效，请重新扫码".into());
+        }
         if !resp.status().is_success() {
             return Err(format!(
                 "电脑拒绝请求（{}），请刷新电脑配对页后重新扫码",
@@ -145,7 +148,77 @@ async fn request(c: &Connection, route: &str, data: Vec<u8>) -> Result<Value, St
         reply["host"] = json!(endpoint.host);
         return Ok(reply);
     }
-    Err("未能验证电脑。请检查接收端、家庭网络或 Tailscale 连接。接收端重启后需重新扫码。".into())
+    Err("未能验证电脑。请检查接收端、家庭网络或 Tailscale 连接。".into())
+}
+
+fn io_error(err: std::io::Error) -> String {
+    format!("手机存储错误：{err}")
+}
+
+fn save(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let tmp = path.with_extension("part");
+    let mut f = fs::File::create(&tmp).map_err(io_error)?;
+    f.write_all(data)
+        .and_then(|_| f.sync_all())
+        .map_err(io_error)?;
+    fs::rename(tmp, path).map_err(io_error)
+}
+
+fn connection(path: &std::path::Path) -> Result<Connection, String> {
+    serde_json::from_slice(&fs::read(path).map_err(io_error)?)
+        .map_err(|_| "配对记录损坏，请重新扫码".into())
+}
+
+fn destination(c: &Connection) -> String {
+    digest(c.token.as_bytes())
+}
+
+#[derive(Serialize)]
+struct Take {
+    id: String,
+    created: u64,
+    seconds: f64,
+    status: &'static str,
+    #[serde(skip)]
+    path: std::path::PathBuf,
+}
+
+fn history(folder: &std::path::Path, target: &str) -> Result<Vec<Take>, String> {
+    let mut list = Vec::new();
+    for entry in fs::read_dir(folder).map_err(io_error)? {
+        let path = entry.map_err(io_error)?.path();
+        if path.extension().and_then(|x| x.to_str()) != Some("wav") {
+            continue;
+        }
+        let name = path
+            .file_stem()
+            .and_then(|x| x.to_str())
+            .ok_or("文件名错误")?;
+        let (id, tag) = name.split_once('.').ok_or("录音状态缺失")?;
+        let created = id
+            .split_once('-')
+            .ok_or("录音编号错误")?
+            .0
+            .parse::<u64>()
+            .map_err(|_| "录音时间错误")?;
+        let status = match tag {
+            "sent" => "sent",
+            "local" => "local",
+            t if t == target => "pending",
+            _ => "other",
+        };
+        let size = path.metadata().map_err(io_error)?.len();
+        list.push(Take {
+            id: id.into(),
+            created,
+            seconds: size.saturating_sub(44) as f64 / 96000.,
+            status,
+            path,
+        });
+    }
+    list.sort_by_key(|r| std::cmp::Reverse(r.created));
+    Ok(list)
 }
 
 #[tauri::command]
@@ -153,22 +226,36 @@ async fn studio(
     app: tauri::AppHandle,
     action: String,
     ticket: Option<String>,
+    id: Option<String>,
+    auto: Option<bool>,
 ) -> Result<Value, String> {
     let plugin = &app.state::<Studio>().0;
+    if matches!(action.as_str(), "start" | "scan" | "meter") {
+        return plugin
+            .run_mobile_plugin_async(&action, json!({}))
+            .await
+            .map_err(|e| e.to_string());
+    }
     let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
-    let audio = cache.join("voice.wav");
-    let config = cache.join("paired.json");
-    if matches!(action.as_str(), "pair" | "send") {
+    let root = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let folder = root.join("takes");
+    fs::create_dir_all(&folder).map_err(io_error)?;
+    let config = root.join("paired.json");
+    if matches!(action.as_str(), "pair" | "send" | "ping") {
         plugin
             .run_mobile_plugin_async::<Value>("network", json!({}))
             .await
             .map_err(|e| e.to_string())?;
     }
+    // A new pairing must never inherit the previous destination's unsent audio.
+    let target = if config.is_file() {
+        connection(&config)
+            .map(|c| destination(&c))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
     match action.as_str() {
-        "start" | "play" | "scan" => plugin
-            .run_mobile_plugin_async(&action, json!({}))
-            .await
-            .map_err(|e| e.to_string()),
         "finish" => {
             let v: Value = plugin
                 .run_mobile_plugin_async("finish", json!({}))
@@ -178,39 +265,67 @@ async fn studio(
             if v["path"].as_str() != raw.to_str() {
                 return Err("录音目录不匹配".into());
             }
-            let pcm = fs::read(&raw).map_err(|e| e.to_string())?;
+            let pcm = fs::read(&raw).map_err(io_error)?;
             let data = wav(&pcm)?;
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|e| e.to_string())?
+                .as_millis();
+            let hash = digest(&data);
+            let tag = if auto == Some(true) && !target.is_empty() {
+                &target[..]
+            } else {
+                "local"
+            };
+            let id = format!("{stamp}-{hash}");
+            save(&folder.join(format!("{id}.{tag}.wav")), &data)?;
+            let _ = fs::remove_file(raw);
             let peak = pcm
                 .chunks_exact(2)
                 .map(|x| i16::from_le_bytes([x[0], x[1]]).unsigned_abs())
                 .max()
                 .unwrap_or(0);
-            let tmp = cache.join("recording.part");
-            fs::write(&tmp, &data)
-                .and_then(|_| fs::rename(&tmp, &audio))
-                .map_err(|e| e.to_string())?;
-            let _ = fs::remove_file(raw);
-            Ok(json!({"seconds":pcm.len() as f64/96000.,"peak":peak,"sha256":digest(&data)}))
+            Ok(json!({"id":id,"seconds":pcm.len() as f64/96000.,"peak":peak}))
         }
-        "status" => Ok(json!({"audio":audio.is_file(),"paired":config.is_file()})),
+        "status" => Ok(json!({"takes":history(&folder,&target)?,"paired":!target.is_empty()})),
         "pair" => {
             let mut c: Connection = serde_json::from_str(ticket.as_deref().unwrap_or(""))
-                .map_err(|_| "请扫描电脑上的 VoiceLink 配对码")?;
+                .map_err(|_| "请扫描电脑的配对码，下载码无法配对")?;
             let reply = request(&c, "pair", vec![]).await?;
             c.token = reply["session"].as_str().ok_or("配对回执无效")?.to_owned();
             client(&c)?;
-            fs::write(config, serde_json::to_vec(&c).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
-            Ok(json!({"host":reply["host"],"network":reply["network"]}))
+            save(&config, &serde_json::to_vec(&c).map_err(|e| e.to_string())?)?;
+            Ok(json!({"network":reply["network"]}))
         }
-        "send" => {
-            let c: Connection = serde_json::from_slice(&fs::read(config).map_err(|_| "请先扫码")?)
-                .map_err(|_| "请重新配对")?;
-            let data = fs::read(audio).map_err(|_| "请先录音")?;
+        "ping" => request(&connection(&config)?, "status", vec![]).await,
+        "play" | "send" => {
+            let take = history(&folder, &target)?
+                .into_iter()
+                .find(|r| Some(&r.id) == id.as_ref())
+                .ok_or("未找到这条录音")?;
+            let data = fs::read(&take.path).map_err(io_error)?;
             let hash = digest(&data);
+            if !take.id.ends_with(&hash) {
+                return Err("手机文件校验失败".into());
+            }
+            if action == "play" {
+                save(&cache.join("voice.wav"), &data)?;
+                return plugin
+                    .run_mobile_plugin_async("play", json!({}))
+                    .await
+                    .map_err(|e| e.to_string());
+            }
+            let c = connection(&config)?;
+            if auto == Some(true) && (take.status != "pending" || destination(&c) != target) {
+                return Err("自动发送目标已改变，请手动确认".into());
+            }
             let reply = request(&c, "take", data).await?;
             if reply["sha256"] != hash {
-                return Err("校验失败，请重试".into());
+                return Err("电脑回执校验失败".into());
+            }
+            if take.status != "sent" {
+                fs::rename(&take.path, folder.join(format!("{}.sent.wav", take.id)))
+                    .map_err(io_error)?;
             }
             Ok(reply)
         }
@@ -226,7 +341,7 @@ pub fn run() {
                 .setup(|app, api| {
                     #[cfg(target_os = "android")]
                     app.manage(Studio(api.register_android_plugin(
-                        "io.voicecoach.linkprobe",
+                        "io.voicecoach.voicelink",
                         "StudioPlugin",
                     )?));
                     Ok(())

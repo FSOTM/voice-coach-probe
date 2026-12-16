@@ -40,7 +40,7 @@ def wait(expr,timeout=15):
     raise RuntimeError(expr+" | "+str(ui("document.getElementById('message')?.textContent")))
 
 
-app="io.voicecoach.linkprobe"
+app="io.voicecoach.voicelink"
 # Only the disposable emulator uses this fixture. Both aliases end at the
 # runner's loopback TLS server. The isolated AVD never joins a real tailnet.
 adb("root")

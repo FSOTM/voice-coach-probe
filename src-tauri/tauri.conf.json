@@ -1,7 +1,7 @@
 {
   "productName": "VoiceLink",
-  "identifier": "io.voicecoach.linkprobe",
-  "version": "0.2.0",
+  "identifier": "io.voicecoach.voicelink",
+  "version": "0.3.0",
   "build": { "frontendDist": "../ui" },
   "app": {
     "withGlobalTauri": true,

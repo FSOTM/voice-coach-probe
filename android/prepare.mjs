@@ -30,3 +30,18 @@ fs.writeFileSync(
 );
 fs.mkdirSync(source + "/java", { recursive: true });
 fs.copyFileSync("android/StudioPlugin.kt", source + "/java/StudioPlugin.kt");
+edit(
+  manifest,
+  /<\/application>/,
+  `    <activity
+        xmlns:tools="http://schemas.android.com/tools"
+        android:name="com.journeyapps.barcodescanner.CaptureActivity"
+        android:screenOrientation="portrait"
+        tools:replace="android:screenOrientation" />
+    </application>`,
+);
+edit(
+  source + "/res/values/strings.xml",
+  /(<string name="app_name">)[^<]+/,
+  "$1VoiceLink 录音",
+);

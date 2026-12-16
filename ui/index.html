@@ -2,96 +2,241 @@
 <html lang="zh-CN">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>声线练习室</title>
+  <title>VoiceLink 录音</title>
   <style>
+    * {
+      box-sizing: border-box;
+    }
     body {
       margin: 0;
-      padding: 48px 20px 32px;
-      font: 16px system-ui;
-      background: #f4f5fc;
-      color: #192449;
+      background: #f2f4fa;
+      color: #1a2345;
+      font:
+        16px system-ui,
+        sans-serif;
     }
     main {
       max-width: 540px;
       margin: auto;
+      padding: max(32px, env(safe-area-inset-top)) 18px 42px;
+    }
+    header,
+    .row,
+    label,
+    li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
     }
     header {
-      font-size: 14px;
-      color: #4556bf;
-      font-weight: bold;
+      font-weight: 720;
+      font-size: 21px;
+      letter-spacing: -0.5px;
     }
-    h1 {
-      font-size: 27px;
+    header span {
+      font-weight: 500;
+      color: #67718b;
+      font-size: 13px;
     }
     section {
       background: white;
-      border-radius: 24px;
-      padding: 22px;
-      margin: 20px 0;
-      box-shadow: 0 5px 25px #18266108;
+      box-shadow: 0 3px 14px #212d5d08;
+      border-radius: 22px;
+      margin-top: 14px;
+      padding: 16px;
     }
     button {
-      background: #4856cc;
-      color: white;
-      border: none;
-      font: 600 16px system-ui;
-      border-radius: 16px;
-      padding: 15px;
-      width: 100%;
-      margin: 6px 0;
-    }
-    .alt {
-      background: #eff1fe;
-      color: #3949bd;
+      background: #414dc5;
+      color: #fff;
+      border: 0;
+      padding: 13px 15px;
+      font: 600 15px system-ui;
+      border-radius: 14px;
+      min-height: 44px;
     }
     button:disabled {
       opacity: 0.45;
     }
-    #timer {
-      font: 600 54px monospace;
-      text-align: center;
-      margin: 18px 0;
+    .alt {
+      background: #eff1ff;
+      color: #3847ae;
     }
-    .live {
-      background: #bf3e55;
-    }
-    small,
-    p,
-    summary {
-      color: #606d86;
-      font-size: 14px;
-      line-height: 1.7;
-    }
-    #message {
+    #state {
+      font-size: 15px;
       word-break: break-word;
     }
+    #state::before {
+      content: "";
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #9ca5b8;
+      margin-right: 7px;
+    }
+    #state.online::before {
+      background: #099c74;
+    }
+    summary,
+    small,
+    p {
+      font-size: 13px;
+      line-height: 1.6;
+      color: #5e6983;
+    }
+    summary {
+      margin-top: 10px;
+    }
     textarea {
-      box-sizing: border-box;
+      border-radius: 10px;
+      border: 1px solid #bcc3df;
       width: 100%;
-      border: 1px solid #c9cfe8;
-      border-radius: 9px;
-      padding: 10px;
+      margin: 10px 0;
+      min-height: 72px;
+    }
+    label {
+      font-size: 15px;
+    }
+    input {
+      appearance: none;
+      width: 46px;
+      height: 26px;
+      margin: 0;
+      border-radius: 16px;
+      background: #a4acc0;
+      position: relative;
+    }
+    input:checked {
+      background: #414dc5;
+    }
+    input:before {
+      content: "";
+      background: white;
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      height: 20px;
+      width: 20px;
+      border-radius: 50%;
+    }
+    input:checked:before {
+      left: 23px;
+    }
+    #timer {
+      text-align: center;
+      font:
+        600 52px ui-monospace,
+        monospace;
+      letter-spacing: -2px;
+      margin: 14px 0;
+    }
+    #timer span {
+      color: #717b93;
+      font: 14px system-ui;
+      letter-spacing: 0;
+    }
+    progress {
+      appearance: none;
+      width: 100%;
+      height: 10px;
+      border: none;
+      display: block;
+      margin: 8px 0 20px;
+    }
+    progress::-webkit-progress-bar {
+      background: #eef0f7;
+      border-radius: 10px;
+    }
+    progress::-webkit-progress-value {
+      background: #16a884;
+      border-radius: 10px;
+    }
+    progress.hot::-webkit-progress-value {
+      background: #e44e61;
+    }
+    #record {
+      width: 100%;
+      font-size: 18px;
+      min-height: 58px;
+      border-radius: 18px;
+    }
+    #record.live {
+      background: #c13854;
+    }
+    #message {
+      color: #384575;
+      min-height: 21px;
+      word-break: break-word;
+      margin: 12px 0 0;
+    }
+    h2 {
+      font-size: 17px;
+      margin: 0;
+    }
+    ul {
+      list-style: none;
+      padding: 0;
+      margin: 6px 0;
+    }
+    li {
+      border-top: 1px solid #edf0f6;
+      padding: 12px 0;
+    }
+    li div {
+      flex: 1;
+      min-width: 0;
+      font-size: 14px;
+    }
+    li button {
+      padding: 9px 10px;
+      font-size: 14px;
+    }
+    li small {
+      display: block;
+    }
+    #pending {
+      font-size: 13px;
+      color: #935510;
     }
   </style>
   <main>
-    <header>声线练习室　/　VoiceLink 0.2 · 自动选路</header>
-    <h1>录一段，听一听</h1>
+    <header>VoiceLink <span>声线练习室　0.3</span></header>
     <section>
-      <small>48 kHz · 单声道 · WAV</small>
-      <div id="timer">00.0</div>
-      <button id="record">开始录音</button
-      ><button class="alt" id="play" disabled>回放这一遍</button>
-      <small>每次最多 30 秒。手机仅临时保留最近一条，新录音将替换它。</small>
-    </section>
-    <section>
-      <strong id="state">未配对</strong>
-      <p id="message">可以先试录音，配对后再发送。</p>
-      <button id="scan">扫描电脑二维码</button
-      ><button class="alt" id="send" disabled>发送到电脑</button>
+      <div class="row">
+        <strong id="state" role="status">检查连接中</strong
+        ><button class="alt" id="scan">扫码配对</button>
+      </div>
       <details>
         <summary>手动粘贴配对信息</summary>
-        <textarea id="ticket" aria-label="配对信息"></textarea><button id="pair">确认配对</button>
+        <textarea id="ticket" aria-label="配对信息"></textarea
+        ><button id="pair">确认配对</button>
       </details>
+    </section>
+    <section>
+      <label
+        >录完自动发送到电脑<input
+          type="checkbox"
+          role="switch"
+          id="auto"
+          checked
+      /></label>
+      <div id="timer"><b id="seconds">00.0</b> <span>/ 30 秒</span></div>
+      <div class="row">
+        <small>输入音量</small><small id="level">48 kHz · 单声道</small>
+      </div>
+      <progress id="meter" max="60" value="0" aria-label="输入音量"></progress>
+      <button id="record" disabled>开始录音</button>
+      <p id="message" role="status">正在读取手机录音…</p>
+    </section>
+    <section>
+      <div class="row">
+        <h2>录音历史</h2>
+        <span id="pending"></span>
+      </div>
+      <ul id="takes"></ul>
+      <button id="more" class="alt" hidden>显示更多</button>
+      <small>录音保存在本机。应用打开时会为已配对的电脑重试待发送录音。</small>
     </section>
   </main>
   <script src="app.js"></script>

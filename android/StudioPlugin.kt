@@ -1,4 +1,4 @@
-package io.voicecoach.linkprobe
+package io.voicecoach.voicelink
 
 import android.Manifest
 import android.app.Activity
@@ -33,6 +33,13 @@ class StudioPlugin(private val host: Activity) : Plugin(host) {
     private var player: MediaPlayer? = null
     @Volatile private var running = false
     @Volatile private var failure: String? = null
+    @Volatile private var amplitude = 0
+
+    @Command
+    fun meter(invoke: Invoke) {
+        invoke.resolve(JSObject().apply { put("peak", amplitude) })
+    }
+
     private val raw get() = File(host.cacheDir, "voice.pcm")
     private val rate = 48000
 
@@ -81,6 +88,7 @@ class StudioPlugin(private val host: Activity) : Plugin(host) {
             return
         }
         failure = null
+        amplitude = 0
         running = true
         reader = thread(name = "voice-pcm") {
             try {
@@ -90,6 +98,12 @@ class StudioPlugin(private val host: Activity) : Plugin(host) {
                     while (running && left > 0) {
                         val n = mic.read(data, 0, minOf(block, left))
                         check(n > 0)
+                        var high = 0
+                        for (i in 1 until n step 2) {
+                            val sample = (data[i].toInt() shl 8) or (data[i - 1].toInt() and 255)
+                            high = maxOf(high, kotlin.math.abs(sample))
+                        }
+                        amplitude = high
                         out.write(data, 0, n)
                         left -= n
                     }
@@ -134,7 +148,7 @@ class StudioPlugin(private val host: Activity) : Plugin(host) {
     @Command
     fun scan(invoke: Invoke) {
         val intent = ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            .setPrompt("扫描电脑上的练习室二维码").setBeepEnabled(false)
+            .setPrompt("请竖持手机，扫描电脑的配对码").setBeepEnabled(true)
             .setOrientationLocked(false).createScanIntent(host)
         startActivityForResult(invoke, intent, "scanned")
     }
