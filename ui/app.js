@@ -3,7 +3,7 @@ const run = (action, args = {}) =>
   window.__TAURI__.core.invoke("studio", { action, ...args });
 const say = (text) => (el("message").textContent = text);
 const automatic = el("auto");
-automatic.checked = localStorage.getItem("automatic") !== "off";
+automatic.checked = false;
 let paired = false,
   recording = false,
   busy = true,
@@ -183,6 +183,10 @@ async function act(name, id) {
   render();
   try {
     if (name === "status") {
+      const saved = await run("load_preference", {
+        auto: localStorage.getItem("automatic") !== "off",
+      });
+      automatic.checked = saved.enabled;
       await refresh();
       connection();
       if (paired) el("state").textContent = "正在连接电脑…";
@@ -251,15 +255,26 @@ el("more").onclick = () => {
   limit += 12;
   render();
 };
-automatic.onchange = () => {
-  localStorage.setItem("automatic", automatic.checked ? "on" : "off");
-  say(
-    automatic.checked
-      ? "已开启，将重试当前配对的待发送录音。"
-      : "已关闭，待发送录音暂停，已开始的传输会继续。",
-  );
+automatic.onchange = async () => {
+  const enabled = automatic.checked;
+  busy = true;
+  automatic.checked = !enabled;
   render();
-  void drain();
+  try {
+    const saved = await run("preference", { auto: enabled });
+    automatic.checked = saved.enabled;
+    say(
+      saved.enabled
+        ? "已开启，将重试当前配对的待发送录音。"
+        : "已关闭，待发送录音暂停，已开始的传输会继续。",
+    );
+  } catch (e) {
+    say("设置未保存，请重试。" + String(e));
+  } finally {
+    busy = false;
+    render();
+  }
+  if (automatic.checked) void drain();
 };
 setInterval(check, 10000);
 document.addEventListener("visibilitychange", check);

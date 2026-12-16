@@ -1,1 +1,1 @@
-{"name":"voice-coach-probe","version":"0.3.0","private":true,"devDependencies":{"@tauri-apps/cli":"2.13.1"},"scripts":{"tauri":"tauri"}}
+{"name":"voice-coach-probe","version":"0.3.1","private":true,"devDependencies":{"@tauri-apps/cli":"2.13.1"},"scripts":{"tauri":"tauri"}}

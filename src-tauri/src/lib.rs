@@ -241,6 +241,28 @@ async fn studio(
     let folder = root.join("takes");
     fs::create_dir_all(&folder).map_err(io_error)?;
     let config = root.join("paired.json");
+    let preference = root.join("automatic");
+    if action == "preference" {
+        let enabled = auto.ok_or("缺少自动发送设置")?;
+        save(&preference, if enabled { b"1" } else { b"0" })?;
+        return Ok(json!({"enabled":enabled}));
+    }
+    if action == "load_preference" {
+        let enabled = match fs::read(&preference) {
+            Ok(bytes) if bytes == b"1" => true,
+            Ok(bytes) if bytes == b"0" => false,
+            Ok(_) => return Err("自动发送设置损坏，已暂停发送".into()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // Existing paired 0.3.0 installs must explicitly opt back in.
+                let default = !config.try_exists().map_err(io_error)? && auto != Some(false);
+                save(&preference, if default { b"1" } else { b"0" })?;
+                default
+            }
+            Err(e) => return Err(io_error(e)),
+        };
+        return Ok(json!({"enabled":enabled}));
+    }
+    let enabled = || matches!(fs::read(&preference),Ok(bytes) if bytes==b"1");
     if matches!(action.as_str(), "pair" | "send" | "ping") {
         plugin
             .run_mobile_plugin_async::<Value>("network", json!({}))
@@ -272,7 +294,7 @@ async fn studio(
                 .map_err(|e| e.to_string())?
                 .as_millis();
             let hash = digest(&data);
-            let tag = if auto == Some(true) && !target.is_empty() {
+            let tag = if auto == Some(true) && enabled() && !target.is_empty() {
                 &target[..]
             } else {
                 "local"
@@ -316,7 +338,9 @@ async fn studio(
                     .map_err(|e| e.to_string());
             }
             let c = connection(&config)?;
-            if auto == Some(true) && (take.status != "pending" || destination(&c) != target) {
+            if auto == Some(true)
+                && (!enabled() || take.status != "pending" || destination(&c) != target)
+            {
                 return Err("自动发送目标已改变，请手动确认".into());
             }
             let reply = request(&c, "take", data).await?;

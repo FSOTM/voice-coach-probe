@@ -96,7 +96,7 @@ def record():
     ui('el("record").click()')
     wait('recording===true')
     time.sleep(1.5)
-    assert ui('el("meter").value')>=0
+    assert ui('el("level").textContent') not in ("音量不可用","48 kHz · 单声道")
     ui('el("record").click()')
     wait('!recording && !busy')
 
@@ -113,9 +113,11 @@ wait('!sending && el("message").textContent.includes("家庭局域网")',25)
 assert len(list(Path("captures").glob("*.wav")))==1
 print("Playback, manual resend, LAN preference, single file",flush=True)
 ui('el("auto").click()')
+wait('!busy && !el("auto").disabled')
 record()
 wait('takes.length===2 && takes[0].status==="local"')
 ui('el("auto").click()')
+wait('!busy && !el("auto").disabled')
 redirect("-A","10.0.2.2","18772")
 redirect("-I","100.90.0.1","18772")
 record()
@@ -133,10 +135,12 @@ print("Reconnect, persistent history, retry after process restart",flush=True)
 ui('document.querySelectorAll(".play")[2].click()')
 wait('!busy && el("message").textContent.includes("回放")')
 ui('el("auto").click()')
+wait('!busy && !el("auto").disabled')
 ws.close()
 adb("shell","am","force-stop",app)
 launch()
 assert not ui("automatic.checked")
+print("Automatic sending remains disabled after force stop",flush=True)
 recordings=list(Path("captures").glob("*.wav"))
 assert len(recordings)==2
 for f in recordings:
