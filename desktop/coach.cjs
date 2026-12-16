@@ -42,7 +42,7 @@ function start(data) {
     child.kill();
   }
   for (const signal of ["SIGTERM", "SIGHUP", "SIGINT"])
-    process.once(signal, () => finish({ error: "已中止" }));
+    process.on(signal, () => finish({ error: "已中止" }));
   const input = [
     { type: "text", text: JSON.stringify(data.lesson), text_elements: [] },
   ];

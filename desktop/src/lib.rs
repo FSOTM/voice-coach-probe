@@ -14,7 +14,7 @@ pub fn coach_result(stdout: &[u8]) -> Res<Value> {
     // The WSL login shell can print a banner before the bridge's final JSON line.
     let line = stdout
         .rsplit(|b| *b == b'\n')
-        .find(|line| !line.is_empty())
+        .find(|line| !line.iter().all(u8::is_ascii_whitespace))
         .ok_or("老师未返回内容")?;
     serde_json::from_slice(line).map_err(|_| "未收到可用的回复，请检查 WSL 中的 Codex。".into())
 }
@@ -437,6 +437,7 @@ mod tests {
     use super::*;
     #[test]
     fn coach_reply_after_login_banner() {
+        assert!(coach_result(b"welcome\r\n{}\r\n \r\n").is_ok());
         assert_eq!(
             coach_result(b"welcome\n{\"model\":\"fixture\"}\n").unwrap()["model"],
             "fixture"
