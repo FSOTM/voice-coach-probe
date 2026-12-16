@@ -1,22 +1,98 @@
-<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>声线练习室</title>
-<style>
-body{margin:0;padding:48px 20px 32px;font:16px system-ui;background:#f4f5fc;color:#192449}
-main{max-width:540px;margin:auto}header{font-size:14px;color:#4556bf;font-weight:bold}
-h1{font-size:27px}section{background:white;border-radius:24px;padding:22px;margin:20px 0;box-shadow:0 5px 25px #18266108}
-button{background:#4856cc;color:white;border:none;font:600 16px system-ui;border-radius:16px;padding:15px;width:100%;margin:6px 0}
-.alt{background:#eff1fe;color:#3949bd}button:disabled{opacity:.45}
-#timer{font:600 54px monospace;text-align:center;margin:18px 0}.live{background:#bf3e55}
-small,p,summary{color:#606d86;font-size:14px;line-height:1.7}#message{word-break:break-word}
-textarea{box-sizing:border-box;width:100%;border:1px solid #c9cfe8;border-radius:9px;padding:10px}
-</style>
-<main><header>声线练习室　/　Android 验证版</header><h1>录一段，听一听</h1>
-<section><small>48 kHz · 单声道 · WAV</small>
-<div id="timer">00.0</div>
-<button id="record">开始录音</button><button class="alt" id="play" disabled>回放这一遍</button>
-<small>每次最多 30 秒。手机仅临时保留最近一条，新录音将替换它。</small></section>
-<section><strong id="state">未配对</strong><p id="message">可以先试录音，配对后再发送。</p>
-<button id="scan">扫描电脑二维码</button><button class="alt" id="send" disabled>发送到电脑</button>
-<details><summary>手动粘贴配对信息</summary><textarea id="ticket" aria-label="配对信息"></textarea><button id="pair">确认配对</button></details></section>
-</main><script src="app.js"></script></html>
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>声线练习室</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 48px 20px 32px;
+      font: 16px system-ui;
+      background: #f4f5fc;
+      color: #192449;
+    }
+    main {
+      max-width: 540px;
+      margin: auto;
+    }
+    header {
+      font-size: 14px;
+      color: #4556bf;
+      font-weight: bold;
+    }
+    h1 {
+      font-size: 27px;
+    }
+    section {
+      background: white;
+      border-radius: 24px;
+      padding: 22px;
+      margin: 20px 0;
+      box-shadow: 0 5px 25px #18266108;
+    }
+    button {
+      background: #4856cc;
+      color: white;
+      border: none;
+      font: 600 16px system-ui;
+      border-radius: 16px;
+      padding: 15px;
+      width: 100%;
+      margin: 6px 0;
+    }
+    .alt {
+      background: #eff1fe;
+      color: #3949bd;
+    }
+    button:disabled {
+      opacity: 0.45;
+    }
+    #timer {
+      font: 600 54px monospace;
+      text-align: center;
+      margin: 18px 0;
+    }
+    .live {
+      background: #bf3e55;
+    }
+    small,
+    p,
+    summary {
+      color: #606d86;
+      font-size: 14px;
+      line-height: 1.7;
+    }
+    #message {
+      word-break: break-word;
+    }
+    textarea {
+      box-sizing: border-box;
+      width: 100%;
+      border: 1px solid #c9cfe8;
+      border-radius: 9px;
+      padding: 10px;
+    }
+  </style>
+  <main>
+    <header>声线练习室　/　Android 验证版</header>
+    <h1>录一段，听一听</h1>
+    <section>
+      <small>48 kHz · 单声道 · WAV</small>
+      <div id="timer">00.0</div>
+      <button id="record">开始录音</button
+      ><button class="alt" id="play" disabled>回放这一遍</button>
+      <small>每次最多 30 秒。手机仅临时保留最近一条，新录音将替换它。</small>
+    </section>
+    <section>
+      <strong id="state">未配对</strong>
+      <p id="message">可以先试录音，配对后再发送。</p>
+      <button id="scan">扫描电脑二维码</button
+      ><button class="alt" id="send" disabled>发送到电脑</button>
+      <details>
+        <summary>手动粘贴配对信息</summary>
+        <textarea id="ticket" aria-label="配对信息"></textarea><button id="pair">确认配对</button>
+      </details>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</html>
