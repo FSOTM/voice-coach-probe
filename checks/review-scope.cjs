@@ -11,17 +11,22 @@ function revision(ref) {
   return git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}");
 }
 function isPrivatePath(path) {
-  // Identify the original name before any backup suffix (including dates and rotations).
+  // Strip recognized backups from the basename, never an arbitrary source extension.
+  const original = path.replace(
+    /(?:[._-](?:(?:bak|backup|orig|tmp|old|partial|swp|copy|save|rej)\d*|\d+))+~*$/i,
+    "",
+  );
   return (
     /^data\//i.test(path) ||
-    /(^|\/)(signing|password|phone\.sha256|auth\.json|paired\.json)(?=$|[./~\s(])/i.test(path) ||
+    /(^|\/)(signing|password)(?=$|[/~\s(])/i.test(original) ||
+    /(^|\/)(phone\.sha256|auth\.json|paired\.json)(?=$|[./~\s(_-])/i.test(path) ||
     /\.env(?=$|[./~\s(])/i.test(path) ||
     /(^|\/)(captures|\.venv|portable_tools|studio\.sqlite3[^/]*)(\/|$)/i.test(
       path,
     ) ||
-    /\.(sqlite3?|db)(-(wal|shm|journal))?(?=$|[./~\s(])/i.test(path) ||
-    /\.(part|wav|mp3|webm|m4a|flac|ogg|aac|opus|3gp|amr|aiff?|wma|mp4|pcm|caf|raw|mka|wv|pem|jks|keystore|p12|pfx|key|apk|exe)(?=$|[./~\s(])/i.test(
-      path,
+    /\.(sqlite3?|db)(-(wal|shm|journal))?(?=$|[/~\s(])/i.test(original) ||
+    /\.(part|wav|mp3|webm|m4a|flac|ogg|aac|opus|3gp|amr|aiff?|wma|mp4|pcm|caf|raw|mka|wv|pem|jks|keystore|p12|pfx|key|apk|exe)\d*(?=$|[/~\s(])/i.test(
+      original,
     )
   );
 }

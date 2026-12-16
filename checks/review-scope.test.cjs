@@ -72,6 +72,11 @@ test("个人数据库副本和原始音频路径不能混入代码", () => {
     "clip.wav (1)",
     "clip.wav - 副本",
     "clip.wav.save",
+    "clip.wav-20261216",
+    "clip.wav_bak",
+    "paired.json-old",
+    "clip.wav2",
+    "clip-old.1234.wav",
     "studio.db-wal.2",
     "voice.p12.rej",
     "copy/paired.json.orig",
@@ -101,4 +106,9 @@ test("个人数据库副本和原始音频路径不能混入代码", () => {
   assert.equal(isPrivatePath("lib/wave.waveform.js"), false);
   assert.equal(isPrivatePath("docs/keyboard.keys.md"), false);
   assert.equal(isPrivatePath("tests/unpaired.json.2026-12-16"), false);
+  for (const file of [
+    "app/signing.gradle", "src/password.ts", "Header.part.tsx",
+    "schema.db.ts", "config.key.json", "audio.raw.test.js",
+  ])
+    assert.equal(isPrivatePath(file), false, file);
 });
