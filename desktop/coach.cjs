@@ -171,7 +171,7 @@ function start(data) {
     id: 1,
     method: "initialize",
     params: {
-      clientInfo: { name: "voicelink_studio", version: "1.3.0" },
+      clientInfo: { name: "voicelink_studio", version: "1.3.1" },
       capabilities: { experimentalApi: true },
     },
   });
