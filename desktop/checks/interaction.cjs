@@ -80,6 +80,7 @@ function tone(hz) {
                 window.lastAsk = JSON.parse(
                   new TextDecoder().decode(args.slice(4, 4 + length)),
                 );
+                window.sentPCM = args.slice(4 + length);
                 window.askCount = (window.askCount || 0) + 1;
                 await new Promise((resolve) => (window.finishTest = resolve));
                 return {
@@ -165,6 +166,11 @@ function tone(hz) {
       const path = new URL(r.request().url()).pathname;
       if (path === "/morning.wav")
         return r.fulfill({ contentType: "audio/wav", body: tone(200) });
+      if (path === "/first.wav" || path === "/second.wav")
+        return r.fulfill({
+          contentType: "audio/wav",
+          body: tone(path === "/first.wav" ? 300 : 420),
+        });
       return r.fulfill({
         path: join(__dirname, "../web", path === "/" ? "index.html" : path),
       });
@@ -327,10 +333,42 @@ function tone(hz) {
     assert(!(await p.textContent(".lessonPreview")).includes("中位音高"));
     await click("close");
     await p.selectOption("#sendMode", "pair");
+    await p.evaluate(async () => {
+      const b = byId(prefs.b),
+        a = byId(prefs.a);
+      b.blob = await (await fetch("/first.wav")).blob();
+      a.blob = await (await fetch("/second.wav")).blob();
+      window.expectedPCM = [await lessonBytes(b), await lessonBytes(a)];
+    });
     await click("reviewLesson");
+    const previewB = await p.evaluate(() => review.tracks[0].id);
+    await p.evaluate(async () => {
+      feed(activeRecordingLesson());
+      await sync();
+    });
+    assert.equal(await p.evaluate(() => prefs.b), previewB);
+    // Even if selection changes after the dialog opens, the authorized snapshot wins.
+    await p.evaluate(() => {
+      prefs.b = recordings()[0].id;
+    });
+    assert.notEqual(await p.evaluate(() => prefs.b), previewB);
     await click("sendLesson");
     await p.waitForFunction(() => window.askCount === 2);
     assert.equal(await p.evaluate(() => lastAsk.lengths.length), 2);
+    assert(
+      await p.evaluate(() => {
+        const [b, a] = expectedPCM;
+        return (
+          b.some((v, i) => v !== a[i]) &&
+          sentPCM.length === b.length + a.length &&
+          lastAsk.lengths[0] === b.length &&
+          lastAsk.lengths[1] === a.length &&
+          b.every((v, i) => sentPCM[i] === v) &&
+          a.every((v, i) => sentPCM[i + b.length] === v)
+        );
+      }),
+      "Audio bytes must match the two previewed tracks in order",
+    );
     await p.evaluate(() => finishTest());
     await p.waitForFunction(() => !pendingLessons.size);
     await chooseTeacher("switch");
@@ -374,7 +412,7 @@ function tone(hz) {
       mimeType: "audio/wav",
       buffer: tone(320),
     });
-    await p.waitForFunction(() => recordings().length === 7);
+    await p.waitForFunction((n) => recordings().length === n + 2, oldCount);
     await click("like");
     await click("options");
     await click("markRef");
