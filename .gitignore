@@ -30,3 +30,11 @@ password
 *.sqlite-*
 *.env
 *.env.*
+*.backup
+*.orig
+*.bak
+*.tmp
+*.old
+*.partial
+*.swp
+*~

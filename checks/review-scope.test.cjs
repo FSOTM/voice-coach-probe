@@ -64,6 +64,11 @@ test("个人数据库副本和原始音频路径不能混入代码", () => {
     "backup/password",
     "signing/cert.sha256",
     "paired.json.bak",
+    "copy/paired.json.orig",
+    "receiver/issuer.pem.backup",
+    "record.wav.backup",
+    "key.p12.20261216.bak",
+    "signing/password.orig",
     "copy.wav.tmp",
     "paired.json",
     "android/paired.part",
@@ -82,4 +87,5 @@ test("个人数据库副本和原始音频路径不能混入代码", () => {
   assert.equal(isPrivatePath("docs/unpaired.json"), false);
   assert.equal(isPrivatePath("sign-apk.sh"), false);
   assert.equal(isPrivatePath("environment.ts"), false);
+  assert.equal(isPrivatePath("manual.md.orig"), false);
 });

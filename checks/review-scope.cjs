@@ -12,7 +12,10 @@ function revision(ref) {
 }
 function isPrivatePath(path) {
   // Include backup copies without treating ordinary source files as private data.
-  path = path.replace(/(?:\.(?:bak|tmp|old|partial|swp)|~)+$/i, "");
+  path = path.replace(
+    /(?:\.(?:bak|backup|orig|tmp|old|partial|swp|copy|\d{8,14})|~)+$/i,
+    "",
+  );
   return (
     /^data\//i.test(path) ||
     /(^|\/)(signing|password)(\/|$)/i.test(path) ||
