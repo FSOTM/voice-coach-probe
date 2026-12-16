@@ -53,20 +53,25 @@ redirect("-A","100.90.0.1","18773")
 redirect("-A","10.0.2.2","18772")
 adb("install","-r",sys.argv[1])
 adb("shell","pm","grant",app,"android.permission.RECORD_AUDIO")
-adb("shell","am","start","-W","-n",app+"/.MainActivity")
-counter=0
-for attempt in range(30):
-    pid=adb("shell","pidof",app)
-    adb("forward","tcp:19222","localabstract:webview_devtools_remote_"+pid)
-    try:
-        page=json.load(urllib.request.urlopen("http://127.0.0.1:19222/json/list",timeout=3))[0]
-        ws=websocket.create_connection(page["webSocketDebuggerUrl"],timeout=25,suppress_origin=True)
-        break
-    except (OSError,IndexError,ValueError):
-        time.sleep(1)
-else:
-    raise RuntimeError("No debug WebView")
-wait("document.readyState === 'complete' && !!window.__TAURI__ && typeof window.act === 'function' && typeof document.getElementById('pair')?.onclick === 'function'")
+def launch():
+    global ws,counter
+    adb("shell","am","start","-W","-n",app+"/.MainActivity")
+    counter=0
+    for attempt in range(30):
+        pid=adb("shell","pidof",app)
+        adb("forward","tcp:19222","localabstract:webview_devtools_remote_"+pid)
+        try:
+            page=json.load(urllib.request.urlopen("http://127.0.0.1:19222/json/list",timeout=3))[0]
+            ws=websocket.create_connection(page["webSocketDebuggerUrl"],timeout=25,suppress_origin=True)
+            break
+        except (OSError,IndexError,ValueError):
+            time.sleep(1)
+    else:
+        raise RuntimeError("No debug WebView")
+    wait("document.readyState === 'complete' && !!window.__TAURI__ && typeof window.act === 'function' && typeof document.getElementById('pair')?.onclick === 'function'")
+    wait('!busy && !el("record").disabled')
+
+launch()
 print("Initial state:",ui('[el("pair").disabled, typeof el("pair").onclick, el("message").textContent]'),flush=True)
 wait('typeof el("pair").onclick==="function" && !el("pair").disabled')
 ui('document.querySelector("details").open=true')
@@ -77,27 +82,63 @@ print("Pair clicked:",ui('el("message").textContent'),flush=True)
 wait("paired===true")
 assert "Tailscale" in ui('el("message").textContent')
 print("TLS pairing fell back to simulated Tailscale",flush=True)
-ui('el("record").click()')
-wait("recording===true")
-time.sleep(1.4)
-ui('el("record").click()')
-wait('hasAudio && !el("play").disabled')
-ui('el("play").click()')
-wait('!el("play").disabled')
-assert "正在回放" in ui('el("message").textContent'), ui('el("message").textContent')
-print('Playback returned:',ui('el("message").textContent'),flush=True)
-for trial in range(2):
-    if trial==1:
-        redirect("-D","10.0.2.2","18772")
-    ui('el("send").click()')
-    wait('!el("send").disabled && el("message").textContent.includes("校验一致")',22)
-    expected=["Tailscale","家庭局域网"][trial]
-    assert expected in ui('el("message").textContent')
-    print("Selected route:",expected,flush=True)
+
+def record():
+    ui('el("record").click()')
+    wait('recording===true')
+    time.sleep(1.5)
+    assert ui('el("meter").value')>=0
+    ui('el("record").click()')
+    wait('!recording && !busy')
+
+assert ui('automatic.checked')
+record()
+wait('takes.length===1 && takes[0].status==="sent" && !sending',25)
+assert "Tailscale" in ui('el("message").textContent')
+print("Automatic send over simulated Tailscale",flush=True)
+ui('document.querySelector(".play").click()')
+wait('!busy && el("message").textContent.includes("回放")')
+redirect("-D","10.0.2.2","18772")
+ui('document.querySelector(".send").click()')
+wait('!sending && el("message").textContent.includes("家庭局域网")',25)
+assert len(list(Path("captures").glob("*.wav")))==1
+print("Playback, manual resend, LAN preference, single file",flush=True)
+ui('el("auto").click()')
+record()
+wait('takes.length===2 && takes[0].status==="local"')
+ui('el("auto").click()')
+redirect("-A","10.0.2.2","18772")
+redirect("-I","100.90.0.1","18772")
+record()
+wait('takes.length===3 && takes[0].status==="pending" && !sending && el("message").textContent.includes("失败")',25)
+assert len(list(Path("captures").glob("*.wav")))==1
+print("Offline recording persisted without sending the manual-only take",flush=True)
+ws.close()
+adb("shell","am","force-stop",app)
+redirect("-D","100.90.0.1","18772")
+launch()
+wait('paired && takes.length===3 && takes[0].status==="sent" && !sending',30)
+assert ui('takes[1].status==="local"')
+assert ui('el("state").textContent.includes("Tailscale")')
+print("Reconnect, persistent history, retry after process restart",flush=True)
+ui('document.querySelectorAll(".play")[2].click()')
+wait('!busy && el("message").textContent.includes("回放")')
+ui('el("auto").click()')
+ws.close()
+adb("shell","am","force-stop",app)
+launch()
+assert not ui("automatic.checked")
 recordings=list(Path("captures").glob("*.wav"))
-assert len(recordings)==1
-raw=recordings[0].read_bytes()
-assert raw[:4]==b"RIFF" and len(raw)>48000
-assert recordings[0].stem==hashlib.sha256(raw).hexdigest()
-print("AudioRecord, replay, double send, one matching file",len(raw),"bytes; nonzero PCM:",any(raw[44:]))
+assert len(recordings)==2
+for f in recordings:
+    raw=f.read_bytes()
+    assert raw[:4]==b"RIFF" and len(raw)>48000
+    assert f.stem==hashlib.sha256(raw).hexdigest()
+print("Two matching WAV files, auto-send preference survives restart",flush=True)
+page=urllib.request.urlopen("http://127.0.0.1:18774/").read().decode()
+nonce=re.search('name="nonce" value="([0-9a-f]+)"',page)[1]
+req=urllib.request.Request("http://127.0.0.1:18774/revoke",data=("nonce="+nonce).encode(),headers={"Origin":"http://127.0.0.1:18774"})
+assert 'textarea readonly' in urllib.request.urlopen(req).read().decode()
+wait('revoked===true',25)
+print("Desktop revocation detected on phone",flush=True)
 ws.close()
