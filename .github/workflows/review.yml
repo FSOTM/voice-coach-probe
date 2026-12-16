@@ -2,6 +2,7 @@ name: VoiceLink review checks
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,7 +15,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -22,7 +22,11 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           REVIEW_BASE: ${{ github.event.pull_request.base.sha }}
-        run: node checks/review-scope.cjs "$REVIEW_BASE"
+          REVIEW_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git switch --detach "$REVIEW_HEAD"
+          node checks/review-scope.cjs "$REVIEW_BASE"
+          git switch --detach "$GITHUB_SHA"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
