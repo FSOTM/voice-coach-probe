@@ -25,6 +25,8 @@ def ui(expr):
         data=json.loads(ws.recv())
         if data.get("id")!=counter:
             continue
+        if "error" in data:
+            raise RuntimeError(data["error"].get("message","WebView evaluation failed"))
         result=data["result"]
         if "exceptionDetails" in result:
             raise RuntimeError(result["exceptionDetails"].get("exception",{}).get("description",result["exceptionDetails"]["text"]))
@@ -63,7 +65,14 @@ def launch():
         try:
             page=json.load(urllib.request.urlopen("http://127.0.0.1:19222/json/list",timeout=3))[0]
             ws=websocket.create_connection(page["webSocketDebuggerUrl"],timeout=25,suppress_origin=True)
-            break
+            try:
+                if ui("document.readyState === 'complete' && typeof window.act === 'function'"):
+                    break
+            except (RuntimeError,websocket.WebSocketException) as err:
+                print("Waiting for WebView context:",err,flush=True)
+            ws.close()
+            time.sleep(.5)
+            continue
         except (OSError,IndexError,ValueError):
             time.sleep(1)
     else:
