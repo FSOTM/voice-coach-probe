@@ -46,7 +46,7 @@ jobs:
           python -m pip install -r ../requirements.txt pyinstaller
           python -B ../receiver.test.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -m PyInstaller --noconfirm --clean --onedir --console --distpath . --name receiver-bin ../receiver.py
+          python -m PyInstaller --noconfirm --clean --onedir --console --collect-all zeroconf --add-data "adapters.ps1;." --distpath . --name receiver-bin ../receiver.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./receiver-bin/receiver-bin.exe --help
       - name: Verify desktop and build executable

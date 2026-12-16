@@ -221,6 +221,7 @@ function nav(key) {
 const phoneText = () =>
   ({
     off: "连接手机",
+    waiting: "等待网络",
     ready: "等待配对",
     paired: "手机已配对",
     online: "手机在线",
@@ -231,7 +232,7 @@ function shell() {
  <div class="section-label">训练</div>${["plans", "growth"].map(nav).join("")}
  <div class="section-label">管理</div>${["devices", "settings"].map(nav).join("")}</nav>
  <div class="sidebottom"><button class="sidebtn" data-action="companion" aria-pressed="${prefs.friend}" title="切换日系陪伴模式">${icon("Flower2", 19)}<span>陪伴模式</span><em class="switch-art ${prefs.friend ? "yes" : ""}"></em></button>
- <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.0.0</small></div></div></div></aside>
+ <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.1.0</small></div></div></div></aside>
  <header class="spread"><div class="row">${ib("collapse", "PanelLeft", "折叠或展开导航")}<span class="divider"></span><h1>${pages[page][0]}</h1>
  ${
    page === "studio"
@@ -452,6 +453,7 @@ function growth() {
 const phoneInfo = () =>
   ({
     off: "未检测到本机 VoiceLink 接收端",
+    waiting: "网络恢复后自动启用",
     ready: "接收端已启动，请在手机上扫码配对",
     paired: "已配对 · 等待手机打开应用",
     online: "最近在线",

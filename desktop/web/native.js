@@ -88,9 +88,14 @@ async function checkPhone() {
 }
 function devicePanel() {
   if (phone.state === "off")
-    return `<p>请选择要启用的接收方式。只向配对手机开放，授权保存在本机。更换网络需先停止接收。</p>
- <div class="row">${button("network", "家庭局域网", "Wifi", "primary", "lan")}${button("network", "Tailscale", "Smartphone", "outline", "tailscale")}${button("network", "同时启用", "", "outline", "both")}</div>`;
-  return `${phone.qr ? `<img alt="配对二维码" style="max-width:100%;width:360px;align-self:center" src="data:image/png;base64,${phone.qr}"><p>用手机「VoiceLink 录音」扫码配对。请勿分享二维码，五分钟自动换码。</p>` : `<p>已授权一部手机。发送的原音会自动进入录音库，打开练习室时会归入当前练习。</p>`}
+    return `<p>推荐自动切换。优先家庭局域网，异地走 Tailscale。只允许已配对的手机发送。</p>
+ <div class="row">${button("network", "自动切换", "RefreshCw", "primary", "both")}${button("network", "仅本地网络", "Wifi", "outline", "lan")}${button("network", "仅 Tailscale", "Smartphone", "outline", "tailscale")}</div>`;
+  if (phone.state === "waiting")
+    return (
+      "<p>暂时没有可用网络，接收端会自动重试。已有授权保留。</p>" +
+      button("network", "停止接收", "Square", "outline", "stop")
+    );
+  return `<div class="legend">${phone.mode === "both" ? "自动切换 · 优先家庭局域网" : phone.mode === "lan" ? "仅本地网络" : phone.mode === "tailscale" ? "仅 Tailscale" : "独立接收端"}${phone.via ? " · 当前使用 " + esc(phone.via) : ""}</div>${phone.qr ? `<img alt="配对二维码" style="max-width:100%;width:360px;align-self:center" src="data:image/png;base64,${phone.qr}"><p>用手机「VoiceLink 录音」扫码配对。请勿分享二维码，五分钟自动换码。</p>` : `<p>已授权一部手机。发送的原音会自动进入录音库，打开练习室时会归入当前练习。</p>`}
  ${phone.last ? "<small>最近接收 · " + esc(phone.last) + "</small>" : ""}
  <div class="row">${phone.qr ? "" : button("confirmRevoke", "撤销配对", "Unplug", "outline")}${button("network", "停止接收", "Square", "outline", "stop")}</div>`;
 }

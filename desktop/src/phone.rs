@@ -43,7 +43,10 @@ pub fn status() -> Value {
             && s.bytes()
                 .all(|c| c.is_ascii_alphanumeric() || b"+/=".contains(&c))
     });
-    let state = if qr.is_some() {
+    let mode = between(&html, "name=\"network-mode\" content=\"", "\"").unwrap_or("legacy");
+    let state = if html.contains("<b></b>") {
+        "waiting"
+    } else if qr.is_some() {
         "ready"
     } else if html.contains("最近在线 ·") {
         "online"
@@ -54,7 +57,7 @@ pub fn status() -> Value {
         .unwrap_or("")
         .split(" · ")
         .collect::<Vec<_>>();
-    json!({"state":state,"routes":routes,"qr":qr,"last":between(&html,"<p>最近收到 ","</p>")})
+    json!({"state":state,"mode":mode,"routes":routes,"via":between(&html,"最近在线 · ","</h2>"),"qr":qr,"last":between(&html,"<p>最近收到 ","</p>")})
 }
 pub fn admin(action: &str) -> Res<()> {
     if !matches!(action, "revoke" | "stop") {
@@ -87,36 +90,12 @@ pub fn start(bin: &Path, root: &Path, mode: &str) -> Res<()> {
         if !ts.is_file() && mode == "tailscale" {
             return Err("电脑未安装 Tailscale，可使用家庭网络模式".into());
         }
-        if ts.is_file() {
+        if ts.is_file() || mode == "both" {
             c.arg("--tailscale").arg(ts);
         }
     }
     if matches!(mode, "lan" | "both") {
-        let addresses = command(&powershell())
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                include_str!("../adapters.ps1"),
-            ])
-            .output()
-            .map_err(err)?;
-        let mut count = 0;
-        for line in String::from_utf8_lossy(&addresses.stdout).lines() {
-            if let Some((kind, nic)) = line.trim().split_once(' ') {
-                if matches!(kind, "lan" | "easytier")
-                    && nic
-                        .bytes()
-                        .all(|v| v.is_ascii_digit() || v == b'.' || v == b'/')
-                {
-                    c.args(["--link", kind, nic]);
-                    count += 1;
-                }
-            }
-        }
-        if count == 0 && mode == "lan" {
-            return Err("未发现专用家庭网卡，请检查 Windows 网络属性".into());
-        }
+        c.arg("--auto-lan");
     }
     let mut p = c.spawn().map_err(err)?;
     for _ in 0..30 {

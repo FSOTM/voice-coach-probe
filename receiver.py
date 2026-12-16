@@ -81,10 +81,21 @@ class Pair:
         self.issued = 0
         self.count = 0
         self.code = None
+        self.mode="manual"
+
+    def set_routes(self,routes):
+        with self.lock:
+            if self.routes==routes:
+                return
+            self.routes=routes
+            self.labels=" · ".join(dict.fromkeys(self.names[r["kind"]] for r in routes))
+            self.code=None
+            if self.last_seen and self.via not in self.labels:
+                self.last_seen=None
 
     def ticket(self):
         with self.lock:
-            if self.session:
+            if self.session or not self.routes:
                 return None
             if self.code is None or time.monotonic() - self.issued >= 300:
                 self.issued = time.monotonic()
@@ -163,8 +174,10 @@ class Handler(BaseHTTPRequestHandler):
         <p>{last}</p><small>手机开启自动发送后，停止录音即可。此页每 6 秒更新。</small>
         <form method="post" action="/revoke"><input type="hidden" name="nonce" value="{pair.csrf}">
         <button>撤销手机授权并生成新配对码</button></form>"""
+        if not pair.routes:
+            content="<p>等待可用的专用网络，恢复后自动连接。</p>"
         if code:
-            refresh=min(30,max(1,301-int(time.monotonic()-pair.issued)))
+            refresh=min(8,max(1,301-int(time.monotonic()-pair.issued)))
             image = io.BytesIO()
             segno.make_qr(code).save(image,kind="png",scale=6)
             url = base64.b64encode(image.getvalue()).decode()
@@ -173,6 +186,7 @@ class Handler(BaseHTTPRequestHandler):
               <p>配对码每五分钟更新，请勿分享。扫码成功后可以关闭网页。</p>
               <details><summary>无法扫码？复制配对信息</summary><textarea readonly>{code}</textarea></details>"""
         page = f"""<!doctype html><meta charset="UTF-8"><title>VoiceLink 0.3 · 电脑接收端</title>
+        <meta name="network-mode" content="{pair.mode}">
         <meta http-equiv="refresh" content="{refresh}">
         <style>body{{font:16px system-ui;text-align:center;background:#f4f5fc;color:#192449;margin:3vh auto}}
         h1{{font-size:26px}}b{{color:#475abb}}img{{width:min(59vh,570px,92vw);image-rendering:pixelated}}
@@ -308,6 +322,149 @@ def forward(exe, port):
         raise
 
 
+def service_name(ca):
+    return "VoiceLink-"+hashlib.sha256(ca.encode("ascii")).hexdigest()[:16]
+
+
+def announce(ip,ca):
+    from zeroconf import Zeroconf,ServiceInfo,IPVersion
+    zc=Zeroconf(interfaces=[str(ip)],ip_version=IPVersion.V4Only)
+    name=service_name(ca)
+    service="_voicelink._tcp.local."
+    info=ServiceInfo(service,name+"."+service,addresses=[ip.packed],
+                     port=18773,server=name+".local.")
+    try:
+        zc.register_service(info)
+    except Exception:
+        zc.close()
+        raise
+    return zc
+
+
+def adapters():
+    script=Path(__file__).with_name("adapters.ps1")
+    if not script.is_file():
+        script=Path(__file__).parent.parent/"desktop"/"adapters.ps1"
+    shell=Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
+    result=subprocess.check_output([shell,"-NoProfile","-NonInteractive","-Command",
+                                    script.read_text(encoding="utf-8")],timeout=10)
+    links=[]
+    for line in result.decode("ascii").splitlines():
+        kind,addr=line.split()
+        if kind in ("lan","easytier"):
+            links.append((kind,str(private_interface(addr))))
+    return sorted(set(links))
+
+
+class LiveRoutes:
+    """Keep the control page, issuer, phone authorization and active transfers across changes."""
+    def __init__(self,pair,folder,state,ts):
+        self.pair,self.folder,self.state,self.ts=pair,folder,state,ts
+        self.active={}
+        self.tunnel=None
+        self.ads={}
+        self.renew=0
+
+    def retire(self,key):
+        server=self.active.pop(key)
+        if key in self.ads:
+            self.ads.pop(key).close()
+        if key[0]=="tailscale" and self.tunnel:
+            if self.tunnel.poll() is None:
+                self.tunnel.terminate()
+            self.tunnel.wait()
+            self.tunnel=None
+        server.shutdown()
+        server.server_close()
+
+    def close(self):
+        for key in list(self.active):
+            self.retire(key)
+
+    def update(self,links,tail):
+        desired=list(dict.fromkeys(links))[:7 if self.ts else 8]
+        if tail:
+            desired.append(("tailscale",str(tail)+"/32"))
+        for key in list(self.active):
+            if key not in desired or (key[0]=="tailscale" and self.tunnel.poll() is not None):
+                self.retire(key)
+        created={}
+        for key in desired:
+            if key in self.active:
+                continue
+            kind,address=key
+            nic=ipaddress.IPv4Interface("127.0.0.1/32") if kind=="tailscale" else private_interface(address)
+            server=None
+            try:
+                server=Receiver((str(nic.ip),0 if kind=="tailscale" else 18773),Handler)
+                server.kind,server.subnet,server.folder=kind,nic.network,self.folder
+                server.local,server.pair=False,self.pair
+                if kind=="tailscale":
+                    self.tunnel=forward(self.ts,server.server_port)
+                created[key]=server
+            except (OSError,RuntimeError,subprocess.SubprocessError,ValueError) as exc:
+                if server: server.server_close()
+                print(f"Will retry {kind}: {exc}",flush=True)
+        routes=[{"kind":kind,"host":addr.split("/")[0]} for kind,addr in desired
+                if (kind,addr) in self.active or (kind,addr) in created]
+        if routes and (created or routes!=self.pair.routes or time.monotonic()>=self.renew):
+            tls,ca=issue_tls(*(ipaddress.IPv4Address(r["host"]) for r in routes),state=self.state)
+            if ca!=self.pair.ca:
+                raise RuntimeError("Receiver identity changed while running")
+            for server in list(self.active.values())+list(created.values()):
+                server.tls=tls
+            self.renew=time.monotonic()+86400*90
+        for key,server in created.items():
+            self.active[key]=server
+            threading.Thread(target=server.serve_forever,kwargs={"poll_interval":.1},daemon=True).start()
+        self.pair.set_routes(routes)
+        for key in self.active:
+            if key[0]=="lan" and key not in self.ads:
+                try:
+                    self.ads[key]=announce(private_interface(key[1]).ip,self.pair.ca)
+                except Exception as exc:
+                    print(f"LAN discovery unavailable: {exc}",flush=True)
+
+    def refresh(self,auto,links,skip_easy):
+        if auto:
+            try:
+                links=adapters()
+            except (OSError,ValueError,subprocess.SubprocessError):
+                links=[]  # Do not retain a LAN listener after losing its trusted profile.
+        if skip_easy:
+            links=[key for key in links if key[0]!="easytier"]
+        tail=None
+        if self.ts:
+            try:
+                tail=tailscale_ip(self.ts)
+            except (OSError,KeyError,ValueError,subprocess.SubprocessError):
+                pass
+        self.update(links,tail)
+
+
+def serve_live(links,folder,launch,tailscale,state,auto,skip_easy):
+    if not state:
+        raise ValueError("Persistent identity required for automatic routing")
+    state.mkdir(parents=True,exist_ok=True,mode=0o700)
+    folder.mkdir(parents=True,exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1",18774),Handler) as control:
+        _,ca=issue_tls(ipaddress.IPv4Address("127.0.0.1"),state=state)
+        control.local=True
+        control.stop=threading.Event()
+        control.pair=Pair([],ca,state)
+        control.pair.mode="both" if auto and tailscale else "lan" if auto else "tailscale" if tailscale else "manual"
+        manager=LiveRoutes(control.pair,folder,state,tailscale)
+        threading.Thread(target=control.serve_forever,daemon=True).start()
+        try:
+            if launch: webbrowser.open("http://127.0.0.1:18774/")
+            while not control.stop.is_set():
+                manager.refresh(auto,links,skip_easy)
+                control.stop.wait(12)
+        finally:
+            manager.close()
+            control.shutdown()
+
+
 def serve(links, folder, launch=False, emulator=False, tailscale=None, state=None):
     if state:
         state.mkdir(parents=True,mode=0o700,exist_ok=True)
@@ -393,8 +550,17 @@ if __name__=="__main__":
     args.add_argument("--open",action="store_true")
     args.add_argument("--dir",type=Path,default=Path(__file__).resolve().parent/"captures")
     args.add_argument("--state",type=Path)
+    args.add_argument("--auto-lan",action="store_true")
+    args.add_argument("--skip-easytier",action="store_true")
     options=args.parse_args()
     state=options.state
     if not state and not options.emulator:
         state=Path(os.environ.get("LOCALAPPDATA",str(Path.home()/".local"/"share")))/"VoiceLink"/"receiver"
-    serve(options.link,options.dir,options.open,options.emulator,options.tailscale,state)
+    if options.emulator:
+        if options.auto_lan: args.error("Emulator mode is loopback only")
+        serve(options.link,options.dir,options.open,True,options.tailscale,state)
+    else:
+        if not (options.link or options.auto_lan or options.tailscale):
+            args.error("Select a trusted network")
+        serve_live([tuple(x) for x in options.link],options.dir,options.open,options.tailscale,state,
+                   options.auto_lan,options.skip_easytier)

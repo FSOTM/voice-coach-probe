@@ -15,6 +15,54 @@ from receiver import Pair, Receiver, Handler, issue_tls, valid_wave, private_int
 
 
 class Routes(unittest.TestCase):
+    def test_addresses_change_without_a_new_ticket(self):
+        from receiver import LiveRoutes,service_name
+        import receiver
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp)
+            _,ca=issue_tls(ipaddress.IPv4Address("127.0.0.1"),state=state)
+            p=Pair([],ca,state)
+            self.assertIsNone(p.ticket())
+            live=LiveRoutes(p,state,state,None)
+            self.addCleanup(live.close)
+            class Fixture(Receiver):
+                def __init__(self,addr,handler):
+                    super().__init__((addr[0],0),handler)
+            def loop(addr):
+                return ipaddress.IPv4Interface(addr)
+            with patch.object(receiver,"Receiver",Fixture),patch.object(receiver,"private_interface",loop),patch.object(receiver,"announce") as ad:
+                a=("lan","127.0.0.1/8")
+                b=("lan","127.0.0.2/8")
+                live.update([a],None)
+                original=json.loads(p.ticket())
+                token=p.redeem("Bearer "+original["token"])
+                def poll(key):
+                    srv=live.active[key]
+                    ctx=ssl.create_default_context(cadata=base64.b64decode(original["ca"]))
+                    con=http.client.HTTPSConnection(*srv.server_address,context=ctx,timeout=4)
+                    try:
+                        con.request("POST","/status",b"",{"Authorization":"Bearer "+token})
+                        response=con.getresponse()
+                        self.assertEqual(response.status,200)
+                        return json.loads(response.read())["routes"]
+                    finally:
+                        con.close()
+                live.update([a,b],None)
+                self.assertEqual(len(poll(a)),2)
+                live.update([b],None)
+                self.assertNotIn(a,live.active)
+                self.assertEqual(poll(b),[{"kind":"lan","host":"127.0.0.2"}])
+                live.update([],None)
+                self.assertFalse(live.active)
+                self.assertIsNone(p.ticket())
+                live.update([a],None)
+                self.assertEqual(poll(a),original["routes"])
+                self.assertEqual(p.ca,ca)
+                self.assertIsNone(p.ticket())
+                self.assertTrue(ad.called)
+                self.assertEqual(len(service_name(ca)),26)
+                live.close()
+
     def test_home_addresses_only(self):
         for addr in ["10.0.0.1/24","172.25.1.1/20","192.168.1.10/24"]:
             self.assertEqual(private_interface(addr).with_prefixlen,addr)
@@ -113,6 +161,7 @@ class Transport(unittest.TestCase):
         self.server.pair=p
         self.assertIsNone(p.ticket())
         self.assertEqual(self.request("status",token,ca=ca)[0],200)
+        self.assertEqual(self.request("status",token,ca=ca)[1]["routes"],routes)
         self.assertEqual(self.request("take",token,self.body,ca)[0],200)
         self.assertEqual(p.via,"家庭局域网")
         p.revoke()

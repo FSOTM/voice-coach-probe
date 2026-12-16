@@ -44,6 +44,12 @@ if (-not $Address -and (Test-Path -LiteralPath $ts)) {
         Write-Host 'Detected Tailscale'
     }
 }
+if (-not $Address -and -not $Check) {
+    $options = @()
+    if (-not $TailscaleOnly) { $options += "--auto-lan" }
+    if ($SkipEasyTier) { $options += "--skip-easytier" }
+    if (Test-Path -LiteralPath $ts) { $options += @("--tailscale",$ts) }
+}
 if (-not $options.Count) { throw 'No trusted adapter available. Connect Tailscale or a private home network.' }
 if ($Check) { exit 0 }
 $file = Join-Path $PSScriptRoot 'receiver.py'

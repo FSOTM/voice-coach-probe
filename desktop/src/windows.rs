@@ -82,8 +82,15 @@ async fn boot(state: State<'_, Studio>) -> Res<Value> {
             if net != "off" {
                 let _ = state.start_receiver(net);
             }
-        } else if phone::status()["state"] != "off" {
-            state.db()?.put("network", "tailscale")?;
+        } else {
+            let running = phone::status();
+            if running["state"] != "off" {
+                let mode = match running["mode"].as_str() {
+                    Some(m @ ("both" | "lan" | "tailscale")) => m,
+                    _ => "tailscale",
+                };
+                state.db()?.put("network", mode)?;
+            }
         }
     }
     Ok(
