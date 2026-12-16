@@ -35,11 +35,34 @@ jobs:
             src-tauri/target
           key: probe-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.toml', 'package-lock.json') }}-${{ github.run_id }}
           restore-keys: probe-${{ runner.os }}-
-      - name: Build ARM64
-        run: bash build.sh aarch64
+      - name: Build universal test APK
+        run: bash build.sh aarch64 x86_64
       - uses: actions/upload-artifact@v4
         with:
-          name: android-arm64
+          name: android-probe
           path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
           retention-days: 7
+  emulator:
+    needs: assemble
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-probe
+          path: android-test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install -r requirements.txt websocket-client
+          python receiver.test.py
+          bash checks/run-emulator.sh
+      - if: failure()
+        run: |
+          tail -n 40 /tmp/emu.log /tmp/receiver.log || true
+          timeout 6 adb logcat -d -t 350 | grep -E "AndroidRuntime|RustStdout|chromium|VoiceProbe|tauri|FATAL" | tail -50 || true

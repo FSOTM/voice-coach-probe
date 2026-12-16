@@ -6,3 +6,4 @@
 *.keystore
 *.wav
 __pycache__/
+/captures/
