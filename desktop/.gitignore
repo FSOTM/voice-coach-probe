@@ -1,0 +1,6 @@
+/target/
+/gen/
+/receiver-bin/
+/out/
+/build/
+*.spec
