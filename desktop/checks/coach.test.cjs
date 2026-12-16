@@ -32,8 +32,8 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
 });`,
       { mode: 0o700 },
     );
-    const report = path.join(dir, "report");
     for (const fail of ["", "yes"]) {
+      const report = path.join(dir, fail ? "error.json" : "success.json");
       const proc = spawnSync(
         process.execPath,
         [path.join(__dirname, "../coach.cjs")],
