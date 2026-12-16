@@ -28,4 +28,8 @@ done
 timeout 90 adb wait-for-device
 timeout 220 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
 adb shell input keyevent 82
+if [[ -n "${TEST_RELEASE:-}" ]]; then
+    python checks/release.py "$TEST_RELEASE"
+    exit 0
+fi
 python checks/emulator.py "$(find android-test -name '*.apk' -print -quit)"

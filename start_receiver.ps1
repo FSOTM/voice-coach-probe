@@ -3,6 +3,18 @@ $ErrorActionPreference = 'Stop'
 $python = Join-Path $PSScriptRoot '..\.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $python)) { throw 'Project .venv missing. See README.md.' }
 if ($TailscaleOnly -and $Address) { throw 'Choose -Address or -TailscaleOnly.' }
+$url = 'http://127.0.0.1:18774/'
+function Test-VoiceLinkReady {
+    try {
+        $reply = Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 2
+        return ($reply.StatusCode -eq 200 -and $reply.Content.Contains('<title>VoiceLink 0.3'))
+    } catch { return $false }
+}
+if (-not $Check -and (Test-VoiceLinkReady)) {
+    if (-not $NoOpen) { Start-Process $url }
+    Write-Host 'Reusing the active VoiceLink receiver.'
+    exit 0
+}
 $options = @()
 if (-not $TailscaleOnly) {
     foreach ($card in (Get-NetAdapter | Where-Object Status -eq 'Up')) {
@@ -34,6 +46,16 @@ if (-not $Address -and (Test-Path -LiteralPath $ts)) {
 }
 if (-not $options.Count) { throw 'No trusted adapter available. Connect Tailscale or a private home network.' }
 if ($Check) { exit 0 }
-if (-not $NoOpen) { $options += '--open' }
-& $python -B (Join-Path $PSScriptRoot 'receiver.py') @options
-exit $LASTEXITCODE
+$file = Join-Path $PSScriptRoot 'receiver.py'
+$quoted = @($file) + $options | ForEach-Object { '"' + $_ + '"' }
+$proc = Start-Process -FilePath $python -ArgumentList (@('-B') + $quoted) -WindowStyle Hidden -PassThru
+for ($i = 0; $i -lt 20; $i++) {
+    Start-Sleep -Milliseconds 400
+    if ($proc.HasExited) { throw 'Receiver exited. Check if an older receiver is using ports 18773 and 18774.' }
+    if (Test-VoiceLinkReady) {
+        if (-not $NoOpen) { Start-Process $url }
+        Write-Host 'VoiceLink is running. Open the local control page to revoke or stop.'
+        exit 0
+    }
+}
+throw 'Receiver did not become ready. Check Tailscale status and local ports.'

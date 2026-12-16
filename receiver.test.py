@@ -100,6 +100,58 @@ class Transport(unittest.TestCase):
                 c.close()
         self.assertEqual(self.request("pair",self.ticket["token"])[0],200)
 
+    def test_restart_and_revocation(self):
+        routes=self.ticket["routes"]
+        tls,ca=issue_tls(self.ip,state=self.folder)
+        first=Pair(routes,ca,self.folder)
+        token=first.redeem("Bearer "+json.loads(first.ticket())["token"])
+        self.assertNotIn(token,first.path.read_text())
+        renewed,ca2=issue_tls(self.ip,state=self.folder)
+        self.assertEqual(ca,ca2)
+        self.server.tls=renewed
+        p=Pair(routes,ca2,self.folder)
+        self.server.pair=p
+        self.assertIsNone(p.ticket())
+        self.assertEqual(self.request("status",token,ca=ca)[0],200)
+        self.assertEqual(self.request("take",token,self.body,ca)[0],200)
+        self.assertEqual(p.via,"家庭局域网")
+        p.revoke()
+        for route in ["status","take"]:
+            self.assertEqual(self.request(route,token,self.body if route=="take" else b"",ca)[0],403)
+        self.assertTrue(Pair(routes,ca,self.folder).ticket())
+        self.assertEqual(len(list(self.folder.glob("*.wav"))),1)
+
+    def test_control_only_local_and_matching_origin(self):
+        from http.server import ThreadingHTTPServer
+        from threading import Event
+        admin=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+        self.addCleanup(admin.server_close)
+        self.addCleanup(admin.shutdown)
+        admin.pair=self.server.pair
+        admin.local=True
+        admin.stop=Event()
+        Thread(target=admin.serve_forever,kwargs={"poll_interval":.01},daemon=True).start()
+        def control(path,nonce,origin="http://127.0.0.1:18774"):
+            c=http.client.HTTPConnection(*admin.server_address,timeout=5)
+            try:
+                c.request("POST",path,"nonce="+nonce,headers={"Host":"127.0.0.1:18774","Origin":origin})
+                resp=c.getresponse()
+                resp.read()
+                return resp.status
+            finally:
+                c.close()
+        key=self.request("pair",self.ticket["token"])[1]["session"]
+        nonce=admin.pair.csrf
+        self.assertEqual(control("/revoke","bad"),403)
+        self.assertEqual(control("/revoke",nonce,"https://example.org"),403)
+        self.assertEqual(self.request("revoke",key)[0],403)
+        self.assertEqual(self.request("status",key)[0],200)
+        self.assertEqual(control("/revoke",nonce),303)
+        self.assertEqual(self.request("status",key)[0],403)
+        self.assertEqual(control("/stop",nonce),403)
+        self.assertEqual(control("/stop",admin.pair.csrf),200)
+        self.assertTrue(admin.stop.is_set())
+
     def test_duplicate_and_integrity(self):
         key=self.request("pair",self.ticket["token"])[1]["session"]
         self.assertTrue(valid_wave(self.body))

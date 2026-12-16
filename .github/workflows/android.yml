@@ -59,7 +59,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   emulator:
-    if: ${{ !cancelled() && !inputs.release && (needs.assemble.result == 'success' || inputs.reuse != '') }}
+    if: ${{ !cancelled() && ((!inputs.release && needs.assemble.result == 'success') || inputs.reuse != '') }}
     needs: assemble
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -69,7 +69,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: android-probe
+          name: ${{ inputs.release && 'android-release' || 'android-probe' }}
           path: android-test
           run-id: ${{ inputs.reuse || github.run_id }}
           github-token: ${{ github.token }}
@@ -79,6 +79,13 @@ jobs:
       - run: |
           pip install -r requirements.txt websocket-client
           python receiver.test.py
+          if [ "${{ inputs.release }}" = true ]; then
+            input=$(find android-test -name '*.apk' -print -quit)
+            keytool -genkeypair -alias ephemeral -keyalg RSA -keystore /tmp/test.p12 -storepass emulator-only -dname 'CN=Emulator' -validity 2
+            signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+            "$signer" sign --ks /tmp/test.p12 --ks-pass pass:emulator-only --out /tmp/test.apk "$input"
+            export TEST_RELEASE=/tmp/test.apk
+          fi
           bash checks/run-emulator.sh
       - if: failure()
         run: |
