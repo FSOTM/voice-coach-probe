@@ -52,7 +52,7 @@ async function sync(full = false) {
     });
     for (const t of fresh) remember(t);
     const canRefresh =
-      !document.activeElement?.matches("input,textarea") && !modal.open;
+      !document.activeElement?.matches("input,textarea,select") && !modal.open;
 
     if (fresh.length) {
       libraryRefreshPending = true;

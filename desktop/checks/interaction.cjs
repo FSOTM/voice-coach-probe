@@ -286,6 +286,15 @@ function tone(hz) {
       await p.evaluate(() => buildLesson("listen").tracks[0].id),
       activeB,
     );
+    await p.focus("#sendMode");
+    assert(
+      await p.evaluate(async () => {
+        const menu = document.activeElement;
+        await sync();
+        return menu.isConnected && document.activeElement === menu;
+      }),
+      "Deferred refresh closed the active menu",
+    );
     await p.selectOption("#teacherUnit", "2");
     await click("chooseStyle");
     await p.locator("[data-action=setStyle][data-id=direct]").click();
