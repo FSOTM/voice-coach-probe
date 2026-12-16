@@ -30,9 +30,9 @@ function isPrivatePath(path) {
     )
   );
 }
-function inspect(ref = "origin/main") {
+function inspect(ref = "origin/main", submitted = "HEAD") {
   const target = revision(ref);
-  const head = revision("HEAD");
+  const head = revision(submitted);
   const base = git("merge-base", target, head);
   if (base === head) throw Error("没有待审提交，请核对目标分支");
   const status = git("status", "--porcelain", "--untracked-files=normal");
@@ -85,7 +85,7 @@ function inspect(ref = "origin/main") {
 }
 if (require.main === module) {
   try {
-    inspect(process.argv[2]);
+    inspect(process.argv[2], process.argv[3]);
   } catch (e) {
     console.error(e.message);
     process.exitCode = 1;

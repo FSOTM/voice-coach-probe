@@ -10,10 +10,10 @@ test("完整历史中的敏感路径、净差异以及工作树状态分开检�
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) =>
     execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-  const scope = () =>
+  const scope = (...args) =>
     execFileSync(
       process.execPath,
-      [path.join(__dirname, "review-scope.cjs"), "base"],
+      [path.join(__dirname, "review-scope.cjs"), "base", ...args],
       { cwd, encoding: "utf8", stdio: "pipe" },
     );
   const put = (name, data) => fs.writeFileSync(path.join(cwd, name), data);
@@ -29,6 +29,7 @@ test("完整历史中的敏感路径、净差异以及工作树状态分开检�
   put("note.md", "changes\n");
   git("commit", "-qam", "docs: example");
   assert.match(scope(), /仅 Markdown/);
+  const submitted = git("rev-parse", "HEAD");
   put("worker.js", "// test\n");
   assert.throws(scope, /还有改动/);
   git("add", "worker.js");
@@ -36,6 +37,9 @@ test("完整历史中的敏感路径、净差异以及工作树状态分开检�
   const report = scope();
   assert.match(report, /需要独立审查/);
   assert.match(report, /docs: example/);
+  const earlier = scope(submitted);
+  assert.match(earlier, /仅 Markdown/);
+  assert.doesNotMatch(earlier, /feat: example/);
   fs.mkdirSync(path.join(cwd, "src/data"), { recursive: true });
   put("src/data/example.json", "{}\n");
   git("add", "src/data/example.json");
