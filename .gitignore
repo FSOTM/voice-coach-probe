@@ -1,0 +1,8 @@
+/src-tauri/gen/
+/src-tauri/target/
+/node_modules/
+*.apk
+*.jks
+*.keystore
+*.wav
+__pycache__/

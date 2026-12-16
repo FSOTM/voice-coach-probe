@@ -1,0 +1,45 @@
+name: Android probe
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  assemble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_DEV_INCREMENTAL: 'false'
+      CARGO_BUILD_JOBS: '3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Toolchains
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          sdkmanager "ndk;27.2.12479018"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            src-tauri/target
+          key: probe-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.toml', 'package-lock.json') }}-${{ github.run_id }}
+          restore-keys: probe-${{ runner.os }}-
+      - name: Build ARM64
+        run: bash build.sh aarch64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 7

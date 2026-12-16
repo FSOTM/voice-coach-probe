@@ -1,0 +1,133 @@
+package io.voicecoach.probe
+
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import androidx.activity.result.ActivityResult
+import app.tauri.annotation.ActivityCallback
+import app.tauri.annotation.Command
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
+import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
+import app.tauri.plugin.Plugin
+import com.journeyapps.barcodescanner.ScanOptions
+import java.io.File
+import kotlin.concurrent.thread
+
+@TauriPlugin(permissions = [Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone")])
+class StudioPlugin(private val host: Activity) : Plugin(host) {
+    @Volatile private var reader: Thread? = null
+    private var player: MediaPlayer? = null
+    @Volatile private var running = false
+    @Volatile private var failure: String? = null
+    private val raw get() = File(host.cacheDir, "voice.pcm")
+    private val rate = 48000
+
+    @Command
+    fun start(invoke: Invoke) {
+        if (host.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissionForAlias("microphone", invoke, "allowed")
+        } else allowed(invoke)
+    }
+
+    @PermissionCallback
+    fun allowed(invoke: Invoke) {
+        if (host.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            invoke.reject("没有录音权限，请在系统设置中允许麦克风")
+            return
+        }
+        if (reader != null) { invoke.reject("请先结束上一段录音"); return }
+        player?.release()
+        player = null
+        val mono = AudioFormat.CHANNEL_IN_MONO
+        val pcm = AudioFormat.ENCODING_PCM_16BIT
+        val block = maxOf(AudioRecord.getMinBufferSize(rate, mono, pcm), 4096)
+        val mic = try {
+            AudioRecord(MediaRecorder.AudioSource.MIC, rate, mono, pcm, block * 2)
+        } catch (e: Exception) { invoke.reject("此设备无法初始化 48 kHz 输入"); return }
+        try {
+            mic.startRecording()
+            check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+        } catch (e: Exception) {
+            mic.release()
+            invoke.reject("麦克风不可用或被占用")
+            return
+        }
+        failure = null
+        running = true
+        reader = thread(name = "voice-pcm") {
+            try {
+                val data = ByteArray(block)
+                raw.outputStream().use { out ->
+                    var left = rate * 2 * 30
+                    while (running && left > 0) {
+                        val n = mic.read(data, 0, minOf(block, left))
+                        check(n > 0)
+                        out.write(data, 0, n)
+                        left -= n
+                    }
+                }
+            } catch (e: Exception) {
+                failure = "采集被中断，请重录"
+            } finally {
+                running = false
+                mic.release()
+            }
+        }
+        invoke.resolve(JSObject().apply { put("rate", rate) })
+    }
+
+    @Command
+    fun finish(invoke: Invoke) {
+        val previous = reader ?: return invoke.reject("没有进行中的录音")
+        running = false
+        thread {
+            previous.join(2500)
+            if (previous.isAlive) { invoke.reject("麦克风关闭超时，请重试"); return@thread }
+            reader = null
+            val err = failure
+            if (err != null) invoke.reject(err)
+            else invoke.resolve(JSObject().apply { put("path", raw.absolutePath) })
+        }
+    }
+
+    @Command
+    fun play(invoke: Invoke) {
+        player?.release()
+        val next = MediaPlayer()
+        player = next
+        try {
+            next.setDataSource(File(host.cacheDir, "voice.wav").absolutePath)
+            next.prepare()
+            next.start()
+            invoke.resolve()
+        } catch (e: Exception) { invoke.reject("回放失败，请重新录音") }
+    }
+
+    @Command
+    fun scan(invoke: Invoke) {
+        val intent = ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt("扫描电脑上的练习室二维码").setBeepEnabled(false)
+            .setOrientationLocked(false).createScanIntent(host)
+        startActivityForResult(invoke, intent, "scanned")
+    }
+
+    @ActivityCallback
+    fun scanned(invoke: Invoke, result: ActivityResult) {
+        val text = result.data?.getStringExtra("SCAN_RESULT")
+        if (text.isNullOrBlank()) invoke.reject("已取消扫码")
+        else invoke.resolve(JSObject().apply { put("text", text) })
+    }
+
+    override fun onStop() {
+        running = false
+        player?.release()
+        player = null
+    }
+}
