@@ -16,7 +16,8 @@ function isPrivatePath(path) {
   return (
     /^data\//i.test(path) ||
     /(^|\/)(signing|password)(\/|$)/i.test(path) ||
-    /(^|\/)(captures|\.venv|portable_tools|\.env(?:\.[^/]*)?|phone\.sha256|auth\.json|paired\.json|studio\.sqlite3[^/]*)(\/|$)/i.test(
+    /\.env(?:\.[^/]*)?(\/|$)/i.test(path) ||
+    /(^|\/)(captures|\.venv|portable_tools|phone\.sha256|auth\.json|paired\.json|studio\.sqlite3[^/]*)(\/|$)/i.test(
       path,
     ) ||
     /\.(sqlite3?|db)(-(wal|shm|journal))?$/i.test(path) ||

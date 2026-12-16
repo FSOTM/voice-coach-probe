@@ -53,6 +53,10 @@ test("个人数据库副本和原始音频路径不能混入代码", () => {
   const { isPrivatePath } = require("./review-scope.cjs");
   for (const file of [
     "data/session.json",
+    "dev.env",
+    "server/dev.env.bak",
+    ".env.local",
+    "prod.env.example",
     "nested/phone.sha256",
     "signing/password",
     "backup/signing/voicelink.p12",
@@ -77,4 +81,5 @@ test("个人数据库副本和原始音频路径不能混入代码", () => {
   assert.equal(isPrivatePath("src/data/definitions.json"), false);
   assert.equal(isPrivatePath("docs/unpaired.json"), false);
   assert.equal(isPrivatePath("sign-apk.sh"), false);
+  assert.equal(isPrivatePath("environment.ts"), false);
 });
