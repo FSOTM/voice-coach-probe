@@ -10,6 +10,15 @@ use std::{
 };
 pub type Res<T> = Result<T, String>;
 
+pub fn coach_result(stdout: &[u8]) -> Res<Value> {
+    // The WSL login shell can print a banner before the bridge's final JSON line.
+    let line = stdout
+        .rsplit(|b| *b == b'\n')
+        .find(|line| !line.iter().all(u8::is_ascii_whitespace))
+        .ok_or("老师未返回内容")?;
+    serde_json::from_slice(line).map_err(|_| "未收到可用的回复，请检查 WSL 中的 Codex。".into())
+}
+
 // IPC carries a JSON envelope, then at most two 24 kHz mono PCM16 blocks.
 pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
     use base64::{engine::general_purpose::STANDARD, Engine};
@@ -426,6 +435,15 @@ fn is_audio(p: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn coach_reply_after_login_banner() {
+        assert!(coach_result(b"welcome\r\n{}\r\n \r\n").is_ok());
+        assert_eq!(
+            coach_result(b"welcome\n{\"model\":\"fixture\"}\n").unwrap()["model"],
+            "fixture"
+        );
+        assert!(coach_result(b"welcome\n").is_err());
+    }
     #[test]
     fn coaching_payload_includes_only_selected_audio() {
         fn packet(lengths: Vec<usize>, len: usize) -> Vec<u8> {

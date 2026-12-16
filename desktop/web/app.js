@@ -25,7 +25,17 @@ const clock = (t) =>
   String(Math.floor((t || 0) / 60)).padStart(2, "0") +
   ":" +
   ((t || 0) % 60).toFixed(1).padStart(4, "0");
-const dur = (t) => (t?.duration || 0).toFixed(2) + "s";
+function knownDuration(t) {
+  return (
+    measurements.get(t?.id)?.duration ||
+    stats.get(t?.id)?.duration ||
+    t?.duration
+  );
+}
+const dur = (t) => {
+  const seconds = knownDuration(t);
+  return seconds > 0 ? seconds.toFixed(2) + "s" : "时长未知";
+};
 const fmt = (t, full = false) =>
   new Date(t).toLocaleString("zh-CN", {
     ...(full ? { month: "numeric", day: "numeric" } : {}),
@@ -234,7 +244,7 @@ function shell() {
  <div class="section-label">训练</div>${["classroom", "analysis", "plans", "growth"].map(nav).join("")}
  <div class="section-label">管理</div>${["devices", "settings"].map(nav).join("")}</nav>
  <div class="sidebottom"><button class="sidebtn" data-action="companion" aria-pressed="${prefs.friend}" title="切换日系陪伴模式">${icon("Flower2", 19)}<span>陪伴模式</span><em class="switch-art ${prefs.friend ? "yes" : ""}"></em></button>
- <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.3.0</small></div></div></div></aside>
+ <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.3.1</small></div></div></div></aside>
  <header class="spread"><div class="row">${ib("collapse", "PanelLeft", "折叠或展开导航")}<span class="divider"></span><h1>${pages[page][0]}</h1>
  ${
    page === "studio"
@@ -262,7 +272,7 @@ function takeRow(t, full = false) {
   const sel = picked === t.id;
   return `<div class="take ${sel ? "selected" : ""}" ${attrs("select", t.id)} tabindex="0">
  ${playButton(t.id)}
- <div class="grow"><div class="takename" title="${esc(t.name)}">${esc(t.name)}</div>${full ? `<small class="clip block">${esc(t.tag || lessons.find((l) => l[0] === t.lesson)?.[1] || "自由录音")}</small>` : ""}</div>
+ <div class="grow"><div class="takename" title="${esc(t.name)}">${esc(t.name)}</div>${full ? `<small class="clip block">${esc(t.tag || teacherLessonName(t.lesson) || lessons.find((l) => l[0] === t.lesson)?.[1] || "自由录音")}</small>` : ""}</div>
  ${waveform(t.id, sel ? "violet" : "gray")}<span class="num muted">${dur(t)}</span><span class="src row">${icon(t.source === "手机" ? "Smartphone" : t.source === "电脑" ? "Mic" : t.demo ? "AudioLines" : "FileAudio", 14)}${t.source}</span>
  <time>${fmt(t.time)}</time>${button("like", "", "Heart", "icon heart" + (t.liked ? " liked" : ""), t.id, t.liked ? "取消收藏" : "收藏")}
  ${ib("options", "Ellipsis", "更多操作", t.id)}</div>`;
@@ -362,6 +372,7 @@ function results(reference) {
     [
       t.name,
       t.tag,
+      teacherLessonName(t.lesson),
       lessons.find((l) => l[0] === t.lesson || t.file === l[0])?.[3],
     ]
       .join(" ")
@@ -540,6 +551,7 @@ function selectTake(t) {
       .querySelectorAll(".take")
       .forEach((r) => r.classList.toggle("selected", r.dataset.id === picked));
     if ($("sticky")) $("sticky").innerHTML = playerBar();
+    if (page === "growth") refreshTrend();
     redraw();
   } else render();
 }

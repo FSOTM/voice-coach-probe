@@ -1,6 +1,32 @@
 // Test the desktop web assets without touching any microphone, library or receiver.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
+const { join } = require("node:path");
+
+// A complete checkout must be testable without a developer's recordings or speech packs.
+function tone(hz) {
+  const rate = 16000,
+    frames = rate * 3.5;
+  const bytes = Buffer.alloc(44 + frames * 2);
+  bytes.write("RIFF");
+  bytes.writeUInt32LE(bytes.length - 8, 4);
+  bytes.write("WAVEfmt ", 8);
+  bytes.writeUInt32LE(16, 16);
+  bytes.writeUInt16LE(1, 20);
+  bytes.writeUInt16LE(1, 22);
+  bytes.writeUInt32LE(rate, 24);
+  bytes.writeUInt32LE(rate * 2, 28);
+  bytes.writeUInt16LE(2, 32);
+  bytes.writeUInt16LE(16, 34);
+  bytes.write("data", 36);
+  bytes.writeUInt32LE(frames * 2, 40);
+  for (let i = 0; i < frames; i++)
+    bytes.writeInt16LE(
+      Math.round(2000 * Math.sin((2 * Math.PI * i * hz) / rate)),
+      44 + 2 * i,
+    );
+  return bytes;
+}
 (async () => {
   const browser = await chromium.launch();
   try {
@@ -25,8 +51,9 @@ const assert = require("node:assert/strict");
         duration: 3.5,
         ref: false,
       });
-      window.feed = () => {
+      window.feed = (lesson = "morning") => {
         let v = entry("手机");
+        v.lesson = lesson;
         rows.unshift(v);
         fresh.push(v);
       };
@@ -53,6 +80,7 @@ const assert = require("node:assert/strict");
                 window.lastAsk = JSON.parse(
                   new TextDecoder().decode(args.slice(4, 4 + length)),
                 );
+                window.sentPCM = args.slice(4 + length);
                 window.askCount = (window.askCount || 0) + 1;
                 await new Promise((resolve) => (window.finishTest = resolve));
                 return {
@@ -136,11 +164,15 @@ const assert = require("node:assert/strict");
     });
     await p.route("http://studio.localhost/**", (r) => {
       const path = new URL(r.request().url()).pathname;
+      if (path === "/morning.wav")
+        return r.fulfill({ contentType: "audio/wav", body: tone(200) });
+      if (path === "/first.wav" || path === "/second.wav")
+        return r.fulfill({
+          contentType: "audio/wav",
+          body: tone(path === "/first.wav" ? 300 : 420),
+        });
       return r.fulfill({
-        path:
-          path === "/morning.wav"
-            ? "data/voice-prototype-demo/morning.wav"
-            : "desktop/web" + (path === "/" ? "/index.html" : path),
+        path: join(__dirname, "../web", path === "/" ? "index.html" : path),
       });
     });
     await p.goto("http://studio.localhost/");
@@ -206,6 +238,31 @@ const assert = require("node:assert/strict");
     await p.locator(".trendDot").first().click();
     assert.equal(await p.evaluate(() => page), "analysis");
     await nav("classroom");
+    const before = await p.evaluate(() => {
+      const t = byId(prefs.b),
+        old = t.duration;
+      t.duration = 0; // A migrated compressed file with a populated measurement cache.
+      const duration = buildLesson("listen").tracks[0].duration;
+      t.duration = old;
+      const other = recordings().find((row) => row.id !== t.id);
+      const prior = other.lesson;
+      other.lesson = "class-actor-0";
+      navigate("growth");
+      selectTake(other);
+      const scope = document.querySelector("#trend p").textContent;
+      navigate("library");
+      search = "日本声优表演";
+      const found = results(false).includes("对谁说这句话");
+      other.lesson = prior;
+      selectTake(t);
+      navigate("classroom");
+      return { duration, correctTrend: scope.includes("对谁说这句话"), found };
+    });
+    assert.deepEqual(before, {
+      duration: 3.5,
+      correctTrend: true,
+      found: true,
+    });
     const chooseTeacher = (key) =>
       p.locator('[data-action=teacher][data-id="' + key + '"]').click();
     assert.equal(await p.locator(".facultyCard").count(), 3);
@@ -225,11 +282,35 @@ const assert = require("node:assert/strict");
     }
     await p.fill("#teacherNote", "private-note");
     await p.fill("#teacherQuestion", "private-question");
+    // A phone upload must not replace the track while its old label remains on screen.
+    const activeB = await p.evaluate(() => prefs.b);
+    await p.evaluate(async () => {
+      feed(activeRecordingLesson());
+      await sync();
+    });
+    assert.equal(
+      await p.evaluate(() => buildLesson("listen").tracks[0].id),
+      activeB,
+    );
+    await p.focus("#sendMode");
+    assert(
+      await p.evaluate(async () => {
+        const menu = document.activeElement;
+        await sync();
+        return menu.isConnected && document.activeElement === menu;
+      }),
+      "Deferred refresh closed the active menu",
+    );
     await p.selectOption("#teacherUnit", "2");
     await click("chooseStyle");
     await p.locator("[data-action=setStyle][data-id=direct]").click();
     await click("reviewLesson");
     const preview = await p.textContent(".lessonPreview");
+    await p.evaluate(async () => {
+      feed(activeRecordingLesson());
+      await sync();
+    });
+    assert.equal(await p.evaluate(() => prefs.b), activeB);
     assert(
       preview.includes("private-note") && !preview.includes("日本声优表演"),
     );
@@ -252,10 +333,42 @@ const assert = require("node:assert/strict");
     assert(!(await p.textContent(".lessonPreview")).includes("中位音高"));
     await click("close");
     await p.selectOption("#sendMode", "pair");
+    await p.evaluate(async () => {
+      const b = byId(prefs.b),
+        a = byId(prefs.a);
+      b.blob = await (await fetch("/first.wav")).blob();
+      a.blob = await (await fetch("/second.wav")).blob();
+      window.expectedPCM = [await lessonBytes(b), await lessonBytes(a)];
+    });
     await click("reviewLesson");
+    const previewB = await p.evaluate(() => review.tracks[0].id);
+    await p.evaluate(async () => {
+      feed(activeRecordingLesson());
+      await sync();
+    });
+    assert.equal(await p.evaluate(() => prefs.b), previewB);
+    // Even if selection changes after the dialog opens, the authorized snapshot wins.
+    await p.evaluate(() => {
+      prefs.b = recordings()[0].id;
+    });
+    assert.notEqual(await p.evaluate(() => prefs.b), previewB);
     await click("sendLesson");
     await p.waitForFunction(() => window.askCount === 2);
     assert.equal(await p.evaluate(() => lastAsk.lengths.length), 2);
+    assert(
+      await p.evaluate(() => {
+        const [b, a] = expectedPCM;
+        return (
+          b.some((v, i) => v !== a[i]) &&
+          sentPCM.length === b.length + a.length &&
+          lastAsk.lengths[0] === b.length &&
+          lastAsk.lengths[1] === a.length &&
+          b.every((v, i) => sentPCM[i] === v) &&
+          a.every((v, i) => sentPCM[i + b.length] === v)
+        );
+      }),
+      "Audio bytes must match the two previewed tracks in order",
+    );
     await p.evaluate(() => finishTest());
     await p.waitForFunction(() => !pendingLessons.size);
     await chooseTeacher("switch");
@@ -284,8 +397,22 @@ const assert = require("node:assert/strict");
     await click("companion");
     await click("theme");
     await nav("library");
-    await p.setInputFiles("#files", "data/voice-prototype-demo/sea.wav");
-    await p.waitForFunction(() => recordings().length === 4);
+    // Don't destroy a query or leave the list stale when focus returns.
+    await p.focus("#query");
+    const oldCount = await p.locator(".take").count();
+    await p.evaluate(async () => {
+      feed();
+      await sync();
+      document.querySelector("#query").blur();
+      await sync();
+    });
+    assert.equal(await p.locator(".take").count(), oldCount + 1);
+    await p.setInputFiles("#files", {
+      name: "sea.wav",
+      mimeType: "audio/wav",
+      buffer: tone(320),
+    });
+    await p.waitForFunction((n) => recordings().length === n + 2, oldCount);
     await click("like");
     await click("options");
     await click("markRef");

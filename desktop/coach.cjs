@@ -1,6 +1,5 @@
 // Runs in WSL. One ephemeral App Server thread per request. stdin/stdout are JSON.
 const fs = require("node:fs");
-const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 const fields = ["observation", "evidence", "exercise", "check", "repair"];
@@ -22,24 +21,39 @@ function start(data) {
     if (done) return;
     done = true;
     clearTimeout(deadline);
-    child?.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
-    process.stdout.write(JSON.stringify(result), () => process.exit(0));
+    function reply() {
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+      } catch {
+        result = { error: "课堂临时目录清理失败，请检查 WSL。" };
+      }
+      // Start a new line even if a login profile printed a banner without a newline.
+      process.stdout.write("\n" + JSON.stringify(result) + "\n", () =>
+        process.exit(0),
+      );
+    }
+    if (!child?.pid || child.exitCode !== null || child.signalCode !== null)
+      return reply();
+    const timer = setTimeout(() => child.kill("SIGKILL"), 1500);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      reply();
+    });
+    child.kill();
   }
-  process.on("SIGTERM", () => finish({ error: "已中止" }));
+  for (const signal of ["SIGTERM", "SIGHUP", "SIGINT"])
+    process.on(signal, () => finish({ error: "已中止" }));
   const input = [
     { type: "text", text: JSON.stringify(data.lesson), text_elements: [] },
   ];
   for (const [i, encoded] of data.audio.entries()) {
-    const file = path.join(dir, i === 0 ? "B.wav" : "A.wav");
-    fs.writeFileSync(file, Buffer.from(encoded, "base64"), { mode: 0o600 });
     input.push(
       {
         type: "text",
         text: i === 0 ? "接下来是本轮 B" : "接下来是参考 A",
         text_elements: [],
       },
-      { type: "localAudio", path: file },
+      { type: "audio", url: "data:audio/wav;base64," + encoded },
     );
   }
   const args = [
@@ -82,7 +96,7 @@ function start(data) {
     } catch {
       return reject();
     }
-    if (r.error || (r.method && r.id != null)) return reject();
+    if (!r || r.error || (r.method && r.id != null)) return reject();
     if (r.id === 1) {
       send({ method: "initialized" });
       send({
@@ -98,6 +112,7 @@ function start(data) {
         },
       });
     } else if (r.id === 2) {
+      if (!r.result?.thread?.id) return reject();
       model = r.result.model;
       send({
         id: 3,
@@ -117,7 +132,8 @@ function start(data) {
       });
       sent = true;
     } else if (r.method === "item/started" || r.method === "item/completed") {
-      const it = r.params.item;
+      const it = r.params?.item;
+      if (!it) return reject();
       if (
         ![
           "userMessage",
@@ -130,7 +146,7 @@ function start(data) {
       if (r.method === "item/completed" && it.type === "agentMessage")
         answer = it.text;
     } else if (r.method === "turn/completed") {
-      if (!sent || r.params.turn.status !== "completed") return reject();
+      if (!sent || r.params?.turn?.status !== "completed") return reject();
       try {
         const advice = JSON.parse(answer);
         if (
@@ -155,7 +171,7 @@ function start(data) {
     id: 1,
     method: "initialize",
     params: {
-      clientInfo: { name: "voicelink_studio", version: "1.3.0" },
+      clientInfo: { name: "voicelink_studio", version: "1.3.1" },
       capabilities: { experimentalApi: true },
     },
   });

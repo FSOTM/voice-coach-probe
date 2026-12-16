@@ -155,7 +155,7 @@ function buildLesson(mode) {
       if (!result && mode === "metrics")
         throw Error(analysisErrors.get(t.id) || "本机分析尚未完成，请稍后再试");
       if (mode !== "metrics")
-        tracks.push({ id: t.id, name: t.name, duration: t.duration });
+        tracks.push({ id: t.id, name: t.name, duration: knownDuration(t) });
       if (result) {
         const values = {};
         for (const k of p.metrics)
@@ -519,6 +519,7 @@ function activeRecordingLesson() {
     : prefs.lesson;
 }
 function teacherLessonName(key) {
+  if (!key?.startsWith("class-")) return;
   for (const [id, p] of Object.entries({ ...teacherPacks, ...school.custom })) {
     const n = p.units.findIndex((_, i) => key === "class-" + id + "-" + i);
     if (n >= 0) return p.name + " · " + p.units[n].title;
