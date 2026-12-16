@@ -218,7 +218,8 @@ class Transport(unittest.TestCase):
         self.assertEqual(self.request("status",key)[0],403)
         self.assertEqual(control("/stop",nonce),403)
         self.assertEqual(control("/stop",admin.pair.csrf),200)
-        self.assertTrue(admin.stop.is_set())
+        # The handler flushes the HTTP response before signalling shutdown.
+        self.assertTrue(admin.stop.wait(timeout=2), "receiver did not signal shutdown")
 
     def test_duplicate_and_integrity(self):
         key=self.request("pair",self.ticket["token"])[1]["session"]
