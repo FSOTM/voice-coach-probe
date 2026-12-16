@@ -1,7 +1,13 @@
 name: Android probe
 on:
   push:
-    paths-ignore: ["**.md"]
+    paths-ignore:
+      - "**.md"
+      - "desktop/**"
+      - "checks/review-scope*.cjs"
+      - ".github/workflows/review.yml"
+      - ".github/workflows/windows.yml"
+      - ".agents/**"
   workflow_dispatch:
     inputs:
       release:
