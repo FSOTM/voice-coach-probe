@@ -13,14 +13,14 @@ function revision(ref) {
 function isPrivatePath(path) {
   // Strip recognized backups from the basename, never an arbitrary source extension.
   const original = path.replace(
-    /(?:[._-](?:(?:bak|backup|orig|tmp|old|partial|swp|copy|save|rej)\d*|\d+))+~*$/i,
+    /(?:[._-](?:(?:bak|backup|orig|tmp|old|partial|swp|copy|save|rej|tar|gz|gzip|tgz|zip|7z|rar|xz|bz2|zst|lz4)\d*|\d+))+~*$/i,
     "",
   );
   return (
     /^data\//i.test(path) ||
     /(^|\/)(signing|password)(?=$|[/~\s(])/i.test(original) ||
     /(^|\/)(phone\.sha256|auth\.json|paired\.json)(?=$|[./~\s(_-])/i.test(path) ||
-    /\.env(?=$|[./~\s(])/i.test(path) ||
+    /\.env(?=$|[./~\s(_-]|\d)/i.test(path) ||
     /(^|\/)(captures|\.venv|portable_tools|studio\.sqlite3[^/]*)(\/|$)/i.test(
       path,
     ) ||

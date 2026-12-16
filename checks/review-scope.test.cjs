@@ -77,6 +77,13 @@ test("个人数据库副本和原始音频路径不能混入代码", () => {
     "paired.json-old",
     "clip.wav2",
     "clip-old.1234.wav",
+    "clip.wav.gz",
+    "archive/voice.db.gz",
+    "issuer.pem.gz",
+    "clip.wav.2026-12-16.tar.xz",
+    "studio.db-wal.zip.bak.1",
+    "server/.env-20261216",
+    "dev.env_bak",
     "studio.db-wal.2",
     "voice.p12.rej",
     "copy/paired.json.orig",
@@ -103,6 +110,7 @@ test("个人数据库副本和原始音频路径不能混入代码", () => {
   assert.equal(isPrivatePath("sign-apk.sh"), false);
   assert.equal(isPrivatePath("environment.ts"), false);
   assert.equal(isPrivatePath("manual.md.orig"), false);
+  assert.equal(isPrivatePath("docs/manual.md.tar.gz"), false);
   assert.equal(isPrivatePath("lib/wave.waveform.js"), false);
   assert.equal(isPrivatePath("docs/keyboard.keys.md"), false);
   assert.equal(isPrivatePath("tests/unpaired.json.2026-12-16"), false);
