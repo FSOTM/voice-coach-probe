@@ -1,0 +1,12 @@
+[
+ ["morning","Haruka",-1,"おはよう。今日は、何するの？"],
+ ["morning1","Haruka",-3,"おはよう。今日は、何するの？"],
+ ["morning2","Haruka",0,"おはよう。今日は何するの？"],
+ ["morning3","Haruka",-2,"おはよう、今日は何するの？"],
+ ["arrive","Haruka",-1,"おかえり。今日は、どうだった？"],
+ ["night","Haruka",-2,"おやすみ。また明日ね。"],
+ ["sea","Huihui",-1,"听说，今天海边的风很轻。"],
+ ["rain","Huihui",-1,"下雨了，你带伞了吗？"],
+ ["en","Zira",-1,"Good morning. What would you like to do today?"],
+ ["slow","Huihui",-2,"没关系，我们可以慢慢来。"]
+]

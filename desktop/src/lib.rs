@@ -1,0 +1,410 @@
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::{Cursor, Write},
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+pub type Res<T> = Result<T, String>;
+pub fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+pub fn now() -> i64 {
+    millis(SystemTime::now())
+}
+fn millis(t: SystemTime) -> i64 {
+    t.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64
+}
+pub fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+const LIMIT: u64 = 64 * 1024 * 1024;
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub id: String,
+    pub name: String,
+    pub source: String,
+    pub lesson: String,
+    pub time: i64,
+    pub duration: f64,
+    pub suffix: String,
+    #[serde(rename = "ref")]
+    pub reference: bool,
+}
+pub fn identify(data: &[u8]) -> Res<(&'static str, f64)> {
+    if data.len() < 12 || data.len() as u64 > LIMIT {
+        return Err("音频过短或超过 64 MiB".into());
+    }
+    if data.starts_with(b"RIFF") && &data[8..12] == b"WAVE" {
+        let wav = hound::WavReader::new(Cursor::new(data)).map_err(err)?;
+        if wav.duration() == 0 || wav.spec().sample_rate == 0 {
+            return Err("空白 WAV 文件".into());
+        }
+        return Ok(("wav", wav.duration() as f64 / wav.spec().sample_rate as f64));
+    }
+    let ext = if data.starts_with(b"OggS") {
+        "ogg"
+    } else if &data[4..8] == b"ftyp" {
+        "m4a"
+    } else if data.starts_with(b"fLaC") {
+        "flac"
+    } else if data.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
+        "webm"
+    } else if data.starts_with(b"ID3") || (data[0] == 255 && data[1] & 224 == 224) {
+        "mp3"
+    } else {
+        return Err("不支持的音频格式".into());
+    };
+    Ok((ext, 0.))
+}
+pub fn wav(samples: &[i16], rate: u32) -> Res<Vec<u8>> {
+    if rate == 0 || samples.len() < rate as usize / 10 {
+        return Err("录音太短，请至少录制 0.1 秒".into());
+    }
+    let mut out = Cursor::new(Vec::new());
+    let mut file = hound::WavWriter::new(
+        &mut out,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: rate,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )
+    .map_err(err)?;
+    for s in samples {
+        file.write_sample(*s).map_err(err)?;
+    }
+    file.finalize().map_err(err)?;
+    Ok(out.into_inner())
+}
+
+pub struct Library {
+    pub root: PathBuf,
+    db: Connection,
+}
+impl Library {
+    pub fn open(root: PathBuf) -> Res<Self> {
+        for sub in ["audio", "samples"] {
+            fs::create_dir_all(root.join(sub)).map_err(err)?
+        }
+        let db = Connection::open(root.join("studio.sqlite3")).map_err(err)?;
+        db.execute_batch(
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+   CREATE TABLE IF NOT EXISTS recordings(id TEXT PRIMARY KEY,meta TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS origins(path TEXT PRIMARY KEY,stamp TEXT NOT NULL,id TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        )
+        .map_err(err)?;
+        Ok(Self { root, db })
+    }
+    pub fn get(&self, key: &str) -> Res<Option<String>> {
+        self.db
+            .query_row("SELECT value FROM settings WHERE key=?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(err)
+    }
+    pub fn put(&self, key: &str, val: &str) -> Res<()> {
+        self.db
+            .execute(
+                "INSERT OR REPLACE INTO settings(key,value) VALUES(?1,?2)",
+                params![key, val],
+            )
+            .map_err(err)?;
+        Ok(())
+    }
+    pub fn list(&self) -> Res<Vec<Entry>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT meta FROM recordings ORDER BY rowid DESC")
+            .map_err(err)?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(err)?;
+        rows.map(|s| serde_json::from_str(&s.map_err(err)?).map_err(err))
+            .collect()
+    }
+    pub fn find(&self, id: &str) -> Res<Option<Entry>> {
+        let row: Option<String> = self
+            .db
+            .query_row("SELECT meta FROM recordings WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(err)?;
+        row.map(|s| serde_json::from_str(&s).map_err(err))
+            .transpose()
+    }
+    fn path(&self, e: &Entry) -> PathBuf {
+        self.root
+            .join("audio")
+            .join(format!("{}.{}", e.id, e.suffix))
+    }
+    pub fn read(&self, id: &str) -> Res<Vec<u8>> {
+        let e = self.find(id)?.ok_or("录音未入库")?;
+        let bytes = fs::read(self.path(&e)).map_err(err)?;
+        if digest(&bytes) != id {
+            return Err("原音校验失败，文件可能已损坏".into());
+        }
+        Ok(bytes)
+    }
+    pub fn insert(&self, data: &[u8], mut entry: Entry) -> Res<(Entry, bool)> {
+        let (suffix, duration) = identify(data)?;
+        entry.id = digest(data);
+        entry.suffix = suffix.to_string();
+        if duration > 0. {
+            entry.duration = duration
+        }
+        if entry.name.chars().count() > 240
+            || entry.lesson.len() > 200
+            || !entry.duration.is_finite()
+            || entry.duration < 0.
+        {
+            return Err("录音信息无效".into());
+        }
+        let dest = self.path(&entry);
+        if dest.exists() {
+            if fs::read(&dest).map_err(err)? != data {
+                return Err("校验冲突，已保留原音".into());
+            }
+        } else {
+            let stage = dest.with_extension("part");
+            let mut f = fs::File::create(&stage).map_err(err)?;
+            f.write_all(data).and_then(|_| f.sync_all()).map_err(err)?;
+            drop(f);
+            fs::rename(stage, &dest).map_err(err)?;
+        }
+        if let Some(old) = self.find(&entry.id)? {
+            return Ok((old, false));
+        }
+        let meta = serde_json::to_string(&entry).map_err(err)?;
+        self.db
+            .execute(
+                "INSERT INTO recordings(id,meta) VALUES(?1,?2)",
+                params![entry.id, meta],
+            )
+            .map_err(err)?;
+        Ok((entry, true))
+    }
+    fn import_path(
+        &self,
+        path: &Path,
+        source: &str,
+        lesson: &str,
+        time: Option<i64>,
+    ) -> Res<Option<Entry>> {
+        let info = fs::symlink_metadata(path).map_err(err)?;
+        if !info.is_file() || info.len() > LIMIT {
+            return Err("音频类型或大小不支持".into());
+        }
+        let when = info.modified().map_err(err)?;
+        let stamp = format!("{}:{}", info.len(), millis(when));
+        let locator = path.to_string_lossy();
+        if self
+            .db
+            .query_row(
+                "SELECT 1 FROM origins WHERE path=?1 AND stamp=?2",
+                params![locator, stamp],
+                |r| r.get::<_, i32>(0),
+            )
+            .optional()
+            .map_err(err)?
+            .is_some()
+        {
+            return Ok(None);
+        }
+        let data = fs::read(path).map_err(err)?;
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        if source == "手机" && digest(&data) != stem {
+            return Err("手机录音尚未写完或校验失败".into());
+        }
+        let title = match source {
+            "手机" => "手机录音",
+            "历史训练" => "历史练习",
+            "网页" => "网页录音",
+            _ => stem.as_ref(),
+        };
+        let (e, new) = self.insert(
+            &data,
+            Entry {
+                id: String::new(),
+                name: title.into(),
+                source: source.into(),
+                lesson: lesson.into(),
+                time: time.unwrap_or_else(|| millis(when)),
+                duration: 0.,
+                suffix: String::new(),
+                reference: false,
+            },
+        )?;
+        self.db
+            .execute(
+                "INSERT OR REPLACE INTO origins(path,stamp,id) VALUES(?1,?2,?3)",
+                params![locator, stamp, e.id],
+            )
+            .map_err(err)?;
+        Ok(new.then_some(e))
+    }
+    pub fn scan(&self, project: Option<&Path>, initial: bool, lesson: &str) -> Value {
+        let mut fresh = Vec::new();
+        let mut skipped = 0;
+        let mut add =
+            |p: PathBuf, s: &str, l: &str, t: Option<i64>| match self.import_path(&p, s, l, t) {
+                Ok(Some(e)) => fresh.push(e),
+                Ok(None) => (),
+                Err(_) => skipped += 1,
+            };
+        let mut phone_dirs = vec![self.root.join("audio")];
+        if let Some(root) = project {
+            phone_dirs.push(root.join("mobile_probe/captures"))
+        }
+        for dir in phone_dirs {
+            for p in files(&dir) {
+                if p.extension().is_some_and(|x| x == "wav")
+                    && p.file_stem().is_some_and(|x| x.len() == 64)
+                {
+                    if dir == self.root.join("audio")
+                        && self
+                            .find(&p.file_stem().unwrap().to_string_lossy())
+                            .ok()
+                            .flatten()
+                            .is_some()
+                    {
+                        continue;
+                    }
+                    add(p, "手机", lesson, None)
+                }
+            }
+        }
+        if let Some(root) = project {
+            for d in files(&root.join("data/voice_coach")).filter(|p| p.is_dir()) {
+                if let Some(meta) = read_json(&d.join("info.json")) {
+                    let ext = meta["format"].as_str().unwrap_or_default();
+                    if supported(ext) {
+                        add(
+                            d.join(format!("audio.{ext}")),
+                            "网页",
+                            lesson,
+                            parse_time(&meta["created"]),
+                        )
+                    }
+                }
+            }
+            if initial {
+                for d in files(&root.join("data/sessions")).flat_map(|day| files(&day)) {
+                    let name = d.file_name().unwrap_or_default().to_string_lossy();
+                    if name.starts_with("smoke_") {
+                        continue;
+                    }
+                    if let Some(meta) = read_json(&d.join("manifest.json")) {
+                        for p in files(&d).filter(|p| is_audio(p)) {
+                            add(p, "历史训练", "history", parse_time(&meta["startedAt"]))
+                        }
+                    }
+                }
+                for p in files(root).filter(|p| is_audio(p)) {
+                    add(p, "导入", "history", None)
+                }
+            }
+        }
+        fresh.sort_by_key(|t| t.time);
+        json!({"fresh":fresh,"skipped":skipped})
+    }
+}
+fn files(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|f| f.path())
+        .filter(|p| !p.is_symlink())
+}
+fn read_json(path: &Path) -> Option<Value> {
+    serde_json::from_slice(&fs::read(path).ok()?).ok()
+}
+fn parse_time(val: &Value) -> Option<i64> {
+    val.as_i64().or_else(|| {
+        time::OffsetDateTime::parse(
+            val.as_str()?,
+            &time::format_description::well_known::Rfc3339,
+        )
+        .ok()
+        .map(|t| (t.unix_timestamp_nanos() / 1_000_000) as i64)
+    })
+}
+fn supported(s: &str) -> bool {
+    matches!(s, "wav" | "mp3" | "m4a" | "webm" | "ogg" | "flac")
+}
+fn is_audio(p: &Path) -> bool {
+    p.extension()
+        .is_some_and(|e| supported(&e.to_string_lossy().to_ascii_lowercase()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn migrate_without_overwriting() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let folder = root.join("data/sessions/2026/real");
+        let test = root.join("data/sessions/2026/smoke_skip");
+        let inbox = root.join("mobile_probe/captures");
+        let web = root.join("data/voice_coach/take");
+        for d in [&folder, &test, &inbox, &web] {
+            fs::create_dir_all(d).unwrap()
+        }
+        for (i, d) in [&folder, &test].iter().enumerate() {
+            fs::write(
+                d.join("manifest.json"),
+                r#"{"startedAt":"2026-01-01T00:00:00Z"}"#,
+            )
+            .unwrap();
+            fs::write(
+                d.join("raw.wav"),
+                wav(&vec![i as i16; 16000], 16000).unwrap(),
+            )
+            .unwrap();
+        }
+        let bytes = wav(&[23; 16000], 16000).unwrap();
+        fs::write(web.join("info.json"), r#"{"created":123,"format":"wav"}"#).unwrap();
+        fs::write(web.join("audio.wav"), wav(&[8; 16000], 16000).unwrap()).unwrap();
+        fs::write(inbox.join(format!("{}.wav", digest(&bytes))), &bytes).unwrap();
+        fs::write(root.join("copy.wav"), &bytes).unwrap();
+        let lib = Library::open(root.join("studio")).unwrap();
+        assert_eq!(
+            lib.scan(Some(root), true, "morning")["fresh"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(lib.scan(Some(root), true, "morning")["fresh"], json!([]));
+        assert_eq!(lib.read(&digest(&bytes)).unwrap(), bytes);
+        assert!(lib.read("../invalid").is_err());
+        assert!(lib.list().unwrap().iter().any(|e| e.time == 1767225600000));
+        assert_eq!(fs::read(root.join("copy.wav")).unwrap(), bytes);
+        lib.put("prefs", "test").unwrap();
+        drop(lib);
+        let lib = Library::open(root.join("studio")).unwrap();
+        assert_eq!(lib.get("prefs").unwrap().unwrap(), "test");
+        assert_eq!(lib.list().unwrap().len(), 3);
+    }
+    #[test]
+    fn damaged_files_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path().join("studio")).unwrap();
+        let bytes = wav(&[14; 16000], 16000).unwrap();
+        let p = dir.path().join("take.wav");
+        fs::write(&p, &bytes).unwrap();
+        let entry = lib.import_path(&p, "电脑", "test", None).unwrap().unwrap();
+        fs::write(lib.path(&entry), b"broken").unwrap();
+        assert!(lib.read(&entry.id).is_err());
+        assert!(lib.insert(&bytes, entry).is_err());
+        assert!(identify(b"not a recording").is_err());
+    }
+}

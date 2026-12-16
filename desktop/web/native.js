@@ -1,0 +1,269 @@
+const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
+let home = "",
+  verifying = false,
+  saving = Promise.resolve();
+async function loadBlob(t) {
+  if (t.blob) return t.blob;
+  const mime = {
+    wav: "audio/wav",
+    ogg: "audio/ogg",
+    mp3: "audio/mpeg",
+    webm: "audio/webm",
+    m4a: "audio/mp4",
+    flac: "audio/flac",
+  };
+  const raw = await invoke("audio_data", {
+    id: t.file ? "ref-" + t.file : t.id,
+  });
+  return new Blob([raw], { type: mime[t.suffix || "wav"] });
+}
+async function persist(blob, info) {
+  const meta = new TextEncoder().encode(JSON.stringify(info)),
+    msg = new Uint8Array(4 + meta.length + blob.size);
+  new DataView(msg.buffer).setUint32(0, meta.length, true);
+  msg.set(meta, 4);
+  msg.set(new Uint8Array(await blob.arrayBuffer()), 4 + meta.length);
+  return invoke("import_audio", msg);
+}
+function enrich(t) {
+  if (["手机录音", "电脑录音", "历史练习", "网页录音"].includes(t.name))
+    t.name +=
+      " " + new Date(t.time).toLocaleTimeString("zh-CN", { hour12: false });
+  return Object.assign(t, prefs.meta[t.id] || {});
+}
+function remember(t) {
+  const current = byId(t.id);
+  if (current) return current;
+  items.push(enrich(t));
+  return t;
+}
+async function sync(full = false) {
+  if (pendingPhone || verifying) return;
+  pendingPhone = true;
+  try {
+    const { fresh, skipped } = await invoke("sync_library", {
+      lesson: prefs.lesson,
+      full,
+    });
+    for (const t of fresh) remember(t);
+    if (fresh.length) {
+      const latest = fresh.at(-1);
+      if (!recorder && !playing && latest.lesson === prefs.lesson) {
+        picked = prefs.b = latest.id;
+        save();
+      }
+      if (!document.activeElement?.matches("input,textarea") && !modal.open)
+        render();
+      notify("已入库 " + fresh.length + " 条录音 · " + latest.source);
+    } else if (full)
+      notify(
+        skipped
+          ? "未能读取 " + skipped + " 个文件，原音未变"
+          : "已同步，未发现新录音",
+      );
+  } catch (e) {
+    notify("同步失败 · " + e);
+  } finally {
+    pendingPhone = false;
+  }
+}
+async function checkPhone() {
+  const prev = phone.state;
+  try {
+    phone = await invoke("device", { action: "status" });
+  } catch {
+    phone = { state: "off" };
+  }
+  const el = $("phoneState");
+  if (el) {
+    el.querySelector("span").textContent = phoneText();
+    el.querySelector("i").classList.toggle("good", phone.state === "online");
+  }
+  if (
+    page === "devices" &&
+    (!modal.open || prev !== phone.state) &&
+    !document.activeElement?.matches("input,textarea")
+  )
+    render();
+}
+function devicePanel() {
+  if (phone.state === "off")
+    return `<p>请选择要启用的接收方式。只向配对手机开放，授权保存在本机。更换网络需先停止接收。</p>
+ <div class="row">${button("network", "家庭局域网", "Wifi", "primary", "lan")}${button("network", "Tailscale", "Smartphone", "outline", "tailscale")}${button("network", "同时启用", "", "outline", "both")}</div>`;
+  return `${phone.qr ? `<img alt="配对二维码" style="max-width:100%;width:360px;align-self:center" src="data:image/png;base64,${phone.qr}"><p>用手机「VoiceLink 录音」扫码配对。请勿分享二维码，五分钟自动换码。</p>` : `<p>已授权一部手机。发送的原音会自动进入录音库，打开练习室时会归入当前练习。</p>`}
+ ${phone.last ? "<small>最近接收 · " + esc(phone.last) + "</small>" : ""}
+ <div class="row">${phone.qr ? "" : button("confirmRevoke", "撤销配对", "Unplug", "outline")}${button("network", "停止接收", "Square", "outline", "stop")}</div>`;
+}
+async function network(mode) {
+  modal.close();
+  notify("正在更新设备…");
+  try {
+    phone = await invoke("device", { action: mode });
+    render();
+    notify(
+      phone.state === "off" ? "接收已停止，授权保留" : "已更新手机接收状态",
+    );
+  } catch (e) {
+    notify("设备操作失败 · " + e);
+  }
+}
+async function inputDevices() {
+  let inputs = [];
+  try {
+    inputs = await invoke("input_devices");
+  } catch (e) {
+    notify(String(e));
+  }
+  showModal(
+    "选择麦克风",
+    `<div class="picklist">${pick("mic", "", "系统默认输入", "跟随 Windows 的默认麦克风", "Mic", !prefs.mic)}
+ ${inputs.map((d) => pick("mic", d, d, "", "Mic", prefs.mic === d)).join("")}</div>
+ <small>${inputs.length ? "使用设备采样率录制单声道 WAV。" : "未检测到麦克风。请检查 Windows 麦克风权限和远程桌面输入重定向，或使用手机录音。"}</small>`,
+    button("devices", "手机与设备管理", "Smartphone", "outline"),
+  );
+}
+async function startMic() {
+  if (starting || recorder) return;
+  starting = true;
+  stop();
+  try {
+    await invoke("record_start", { device: prefs.mic });
+    recorder = { lesson: prefs.lesson };
+    render();
+    const signal = new Float32Array(220);
+    recorder.timer = setInterval(async () => {
+      if (!recorder || recorder.pending || recorder.ending) return;
+      recorder.pending = true;
+      try {
+        const [peak, seconds] = await invoke("record_level");
+        if (!recorder || recorder.ending) return;
+        signal.copyWithin(0, 1);
+        signal[219] = Math.sqrt(peak);
+        document
+          .querySelectorAll(".level i")
+          .forEach(
+            (el, i) =>
+              (el.style.background =
+                i < Math.sqrt(peak) * 15 ? "var(--green)" : "var(--line)"),
+          );
+        if ($("clock")) $("clock").textContent = clock(seconds);
+        const c = document.querySelector(".wave");
+        if (c) drawWave(c, 0, signal);
+        if (seconds >= 120) endMic();
+      } catch (e) {
+        notify(String(e));
+      } finally {
+        if (recorder) recorder.pending = false;
+      }
+    }, 65);
+    recorder.limit = setTimeout(endMic, 120000);
+  } catch (e) {
+    showModal(
+      "电脑录音不可用",
+      "<p>" + esc(e) + "</p><p>可切换输入设备，或通过已配对手机发送录音。</p>",
+      button("input", "选择麦克风", "Mic", "primary") +
+        button("devices", "设备管理", "Smartphone", "outline"),
+    );
+  } finally {
+    starting = false;
+  }
+}
+async function endMic() {
+  if (!recorder || recorder.ending) return;
+  recorder.ending = true;
+  clearInterval(recorder.timer);
+  clearTimeout(recorder.limit);
+  try {
+    const t = remember(
+      await invoke("record_finish", { lesson: recorder.lesson }),
+    );
+    picked = prefs.b = t.id;
+    save();
+    notify("已保存原音 · " + dur(t));
+  } catch (e) {
+    notify("录音未保存 · " + e);
+  } finally {
+    recorder = null;
+    render();
+  }
+}
+async function verifyNative() {
+  const bytes = new Uint8Array(96044),
+    view = new DataView(bytes.buffer);
+  for (const [i, text] of [
+    [0, "RIFF"],
+    [8, "WAVEfmt "],
+    [36, "data"],
+  ])
+    bytes.set(new TextEncoder().encode(text), i);
+  for (const [i, value] of [
+    [4, 96036],
+    [16, 16],
+    [24, 48000],
+    [28, 96000],
+    [40, 96000],
+  ])
+    view.setUint32(i, value, true);
+  for (const [i, value] of [
+    [20, 1],
+    [22, 1],
+    [32, 2],
+    [34, 16],
+  ])
+    view.setUint16(i, value, true);
+  for (let i = 0; i < 48000; i++)
+    view.setInt16(
+      44 + i * 2,
+      Math.round(5000 * Math.sin((i * Math.PI) / 120)),
+      true,
+    );
+  const input = new Blob([bytes], { type: "audio/wav" });
+  const test = {
+    id: "",
+    name: "VoiceLink test",
+    source: "导入",
+    lesson: "morning",
+    time: Date.now(),
+    duration: 1,
+    suffix: "wav",
+    ref: false,
+  };
+  const first = await persist(input, test),
+    again = await persist(input, test);
+  const blob = await loadBlob(first.item),
+    values = new Uint8Array(await blob.arrayBuffer());
+  if (
+    !first.added ||
+    again.added ||
+    values.length !== bytes.length ||
+    !values.every((v, i) => v === bytes[i])
+  )
+    throw Error("Native library roundtrip failed");
+  const t = remember(first.item);
+  picked = prefs.b = t.id;
+  render();
+  audio.muted = true;
+  await playList([t.id]);
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(Error("Audio playback timeout")),
+      8000,
+    );
+    audio.addEventListener(
+      "ended",
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+  const screens = [];
+  for (const p of Object.keys(pages)) {
+    navigate(p);
+    if (!$("main").children.length) throw Error(p);
+    screens.push(p);
+  }
+  await invoke("save_settings", { data: JSON.stringify({ test: "ok" }) });
+  return { memory: true, playback: true, roundtrip: true, screens };
+}

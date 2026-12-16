@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="application-name" content="voicelink-studio" />
+    <title>VoiceLink · 声线练习室</title>
+    <link rel="icon" href="/logo.svg" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div id="app"><p class="pad">正在打开本机录音库…</p></div>
+    <input
+      type="file"
+      multiple
+      hidden
+      accept="audio/*,.webm,.m4a,.flac"
+      id="files"
+    />
+    <dialog id="modal"></dialog>
+    <div id="notice" role="status"></div>
+    <div id="drop">松开以导入音频</div>
+    <script src="/icons.js"></script>
+    <script src="/native.js"></script>
+    <script src="/audio.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>

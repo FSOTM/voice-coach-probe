@@ -1,0 +1,347 @@
+use crate::{mic, phone};
+use serde_json::{json, Value};
+use std::{
+    env, fs,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+};
+use tauri::{
+    ipc::{InvokeBody, Request, Response},
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Manager, State,
+};
+use voicelink_studio::{err, now, Entry, Library, Res};
+struct Studio {
+    library: Mutex<Library>,
+    root: PathBuf,
+    project: Option<PathBuf>,
+    bin: PathBuf,
+    verify: bool,
+    mic: Mutex<Option<mic::Recording>>,
+    owned: AtomicBool,
+    receiver: Mutex<()>,
+}
+impl Studio {
+    fn db(&self) -> Res<std::sync::MutexGuard<'_, Library>> {
+        self.library.lock().map_err(err)
+    }
+    fn start_receiver(&self, mode: &str) -> Res<Value> {
+        let _guard = self.receiver.lock().map_err(err)?;
+        if !matches!(mode, "lan" | "both" | "tailscale") {
+            return Err("无效网络".into());
+        }
+        if phone::status()["state"] == "off" {
+            phone::start(&self.bin, &self.root, mode)?;
+            self.owned.store(true, Ordering::Release);
+        }
+        self.db()?.put("network", mode)?;
+        Ok(phone::status())
+    }
+}
+#[tauri::command]
+async fn boot(state: State<'_, Studio>) -> Res<Value> {
+    let (prefs, rows, summary, mode) = {
+        let db = state.db()?;
+        let prefs = db
+            .get("prefs")?
+            .and_then(|p| serde_json::from_str::<Value>(&p).ok())
+            .unwrap_or(json!({}));
+        let summary = db.scan(state.project.as_deref(), true, "morning");
+        (prefs, db.list()?, summary, db.get("network")?)
+    };
+    let samples = state.root.join("samples");
+    if !samples.join("morning.wav").is_file() {
+        let _ = phone::command(&phone::powershell())
+            .env("VL_HOME", &state.root)
+            .env("VL_SAMPLES", include_str!("../samples.json"))
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                include_str!("../samples.ps1"),
+            ])
+            .status();
+    }
+    let available = fs::read_dir(samples)
+        .map_err(err)?
+        .flatten()
+        .filter_map(|f| {
+            let path = f.path();
+            if path.extension()?.to_str()? != "wav" {
+                return None;
+            }
+            Some(path.file_stem()?.to_string_lossy().into_owned())
+        })
+        .collect::<Vec<_>>();
+    if !state.verify {
+        if let Some(ref net) = mode {
+            if net != "off" {
+                let _ = state.start_receiver(net);
+            }
+        } else if phone::status()["state"] != "off" {
+            state.db()?.put("network", "tailscale")?;
+        }
+    }
+    Ok(
+        json!({"prefs":prefs,"rows":rows,"skipped":summary["skipped"],"imported":summary["fresh"].as_array().map(Vec::len),"samples":available,"verify":state.verify,"root":state.root}),
+    )
+}
+#[tauri::command]
+fn save_settings(state: State<'_, Studio>, data: String) -> Res<()> {
+    if data.len() > 4_000_000 || !serde_json::from_str::<Value>(&data).is_ok_and(|v| v.is_object())
+    {
+        return Err("无法保存设置".into());
+    }
+    state.db()?.put("prefs", &data)
+}
+#[tauri::command]
+async fn sync_library(state: State<'_, Studio>, lesson: String, full: bool) -> Res<Value> {
+    Ok(state.db()?.scan(state.project.as_deref(), full, &lesson))
+}
+#[tauri::command]
+fn import_audio(state: State<'_, Studio>, request: Request<'_>) -> Res<Value> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("缺少音频数据".into());
+    };
+    let len = u32::from_le_bytes(
+        bytes
+            .get(..4)
+            .ok_or("缺少文件头")?
+            .try_into()
+            .map_err(err)?,
+    ) as usize;
+    if len > 8192 || bytes.len() < 4 + len {
+        return Err("录音信息错误".into());
+    }
+    let mut entry: Entry = serde_json::from_slice(&bytes[4..4 + len]).map_err(err)?;
+    entry.source = "导入".to_owned();
+    entry.time = now();
+    let (item, new) = state.db()?.insert(&bytes[4 + len..], entry)?;
+    Ok(json!({"item":item,"added":new}))
+}
+#[tauri::command]
+async fn audio_data(state: State<'_, Studio>, id: String) -> Res<Response> {
+    let data = if let Some(name) = id.strip_prefix("ref-") {
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Err("参考音无效".into());
+        }
+        fs::read(state.root.join("samples").join(format!("{name}.wav"))).map_err(err)?
+    } else {
+        state.db()?.read(&id)?
+    };
+    Ok(Response::new(data))
+}
+#[tauri::command]
+fn input_devices() -> Res<Vec<String>> {
+    mic::devices()
+}
+#[tauri::command]
+async fn record_start(state: State<'_, Studio>, device: String) -> Res<()> {
+    let mut mic = state.mic.lock().map_err(err)?;
+    if mic.is_some() {
+        return Err("录音已开始".into());
+    }
+    *mic = Some(mic::start(device)?);
+    Ok(())
+}
+#[tauri::command]
+fn record_level(state: State<'_, Studio>) -> Res<(f32, f64)> {
+    Ok(state
+        .mic
+        .lock()
+        .map_err(err)?
+        .as_ref()
+        .ok_or("没有录音")?
+        .meter())
+}
+#[tauri::command]
+async fn record_finish(state: State<'_, Studio>, lesson: String) -> Res<Entry> {
+    let recording = state.mic.lock().map_err(err)?.take().ok_or("录音未开始")?;
+    let bytes = recording.finish()?;
+    let e = Entry {
+        id: String::new(),
+        name: "电脑录音".into(),
+        source: "电脑".into(),
+        lesson,
+        time: now(),
+        duration: 0.,
+        suffix: "wav".into(),
+        reference: false,
+    };
+    Ok(state.db()?.insert(&bytes, e)?.0)
+}
+#[tauri::command]
+async fn device(state: State<'_, Studio>, action: String) -> Res<Value> {
+    if state.verify && action != "status" {
+        return Err("验证模式".into());
+    }
+    match action.as_str() {
+        "status" => Ok(phone::status()),
+        "stop" | "revoke" => {
+            let _guard = state.receiver.lock().map_err(err)?;
+            phone::admin(&action)?;
+            if action == "stop" {
+                state.db()?.put("network", "off")?;
+                state.owned.store(false, Ordering::Release);
+                return Ok(json!({"state":"off","routes":[]}));
+            }
+            Ok(phone::status())
+        }
+        mode => state.start_receiver(mode),
+    }
+}
+#[tauri::command]
+fn reveal(state: State<'_, Studio>, id: Option<String>) -> Res<()> {
+    let dir = state.root.join("audio");
+    let mut c =
+        phone::command(&PathBuf::from(env::var_os("SystemRoot").unwrap()).join("explorer.exe"));
+    if let Some(key) = id {
+        let e = state.db()?.find(&key)?.ok_or("录音不存在")?;
+        c.arg(format!(
+            "/select,{}",
+            dir.join(format!("{}.{}", e.id, e.suffix)).display()
+        ));
+    } else {
+        c.arg(dir);
+    }
+    c.spawn().map_err(err)?;
+    Ok(())
+}
+#[tauri::command]
+fn diagnostics(state: State<'_, Studio>, report: Value) -> Res<()> {
+    let out =
+        json!({"version":env!("CARGO_PKG_VERSION"),"ts":now(),"verify":state.verify,"ui":report});
+    fs::write(
+        state.root.join("startup.json"),
+        serde_json::to_vec(&out).map_err(err)?,
+    )
+    .map_err(err)
+}
+fn show(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+pub fn run() {
+    let args = env::args_os().collect::<Vec<_>>();
+    let verify = args.iter().any(|s| s == "--verify");
+    let root = if verify {
+        env::temp_dir().join(format!("VoiceLink-verify-{}", std::process::id()))
+    } else {
+        PathBuf::from(env::var_os("LOCALAPPDATA").unwrap()).join("VoiceLink/Studio")
+    };
+    let mut builder = tauri::Builder::default();
+    if !verify {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+    }
+    let reporter = root.clone();
+    let result = builder
+        .setup(move |app| {
+            let db = Library::open(root.clone())?;
+            if let Some(idx) = args.iter().position(|v| v == "--import-project") {
+                let project = PathBuf::from(args.get(idx + 1).ok_or("未指定旧项目目录")?);
+                if !project.is_absolute()
+                    || !project.join("mobile_probe/receiver.py").is_file()
+                    || !project.join("voice_coach/server.py").is_file()
+                {
+                    return Err("旧版项目目录无法识别".into());
+                }
+                db.put("project", &project.to_string_lossy())?;
+            }
+            let project = db.get("project")?.map(PathBuf::from);
+            app.manage(Studio {
+                library: Mutex::new(db),
+                root,
+                project,
+                bin: app.path().resource_dir()?,
+                verify,
+                mic: Mutex::new(None),
+                owned: AtomicBool::new(false),
+                receiver: Mutex::new(()),
+            });
+            let open = MenuItem::with_id(app, "open", "打开声线练习室", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "exit", "退出 VoiceLink", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &quit])?;
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("VoiceLink · 声线练习室")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "open" => show(app),
+                    "exit" => {
+                        if app.state::<Studio>().mic.lock().unwrap().is_some() {
+                            show(app)
+                        } else {
+                            app.exit(0)
+                        }
+                    }
+                    _ => (),
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        show(tray.app_handle())
+                    }
+                })
+                .build(app)?;
+            if !verify {
+                show(app.handle())
+            }
+            Ok(())
+        })
+        .on_window_event(|w, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                if w.state::<Studio>().mic.lock().unwrap().is_none() {
+                    let _ = w.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            boot,
+            save_settings,
+            sync_library,
+            import_audio,
+            audio_data,
+            input_devices,
+            record_start,
+            record_level,
+            record_finish,
+            device,
+            reveal,
+            diagnostics,
+            verify_end
+        ])
+        .build(tauri::generate_context!());
+    match result {
+        Ok(app) => app.run(|handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                if handle.state::<Studio>().owned.load(Ordering::Acquire) {
+                    let _ = phone::admin("stop");
+                }
+            }
+        }),
+        Err(e) => {
+            let _ = fs::create_dir_all(&reporter);
+            let _ = fs::write(reporter.join("startup-error.txt"), err(e));
+            std::process::exit(1)
+        }
+    }
+}
+#[tauri::command]
+fn verify_end(app: tauri::AppHandle, state: State<'_, Studio>) {
+    if state.verify {
+        app.exit(0)
+    }
+}
