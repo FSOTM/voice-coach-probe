@@ -24,7 +24,7 @@ function inspect(ref = "origin/main") {
     target + ".." + head,
   ).split("\n");
   const forbidden =
-    /(^|\/)(data|captures|\.venv|portable_tools|\.env(?:\.[^/]*)?|phone\.sha256|auth\.json|studio\.sqlite3[^/]*)(\/|$)|\.(wav|mp3|webm|m4a|flac|ogg|aac|opus|pem|jks|keystore|pfx|key|apk|exe)$/i;
+    /(^|\/)(data|captures|\.venv|portable_tools|\.env(?:\.[^/]*)?|phone\.sha256|auth\.json|studio\.sqlite3[^/]*)(\/|$)|\.(wav|mp3|webm|m4a|flac|ogg|aac|opus|3gp|amr|aiff?|wma|mp4|sqlite3?|db|pem|jks|keystore|pfx|key|apk|exe)$/i;
   const touched = new Set();
   console.log({ target, base, head });
   for (const commit of history) {
