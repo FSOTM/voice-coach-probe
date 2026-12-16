@@ -54,6 +54,13 @@ test("个人数据库副本和原始音频路径不能混入代码", () => {
   for (const file of [
     "data/session.json",
     "nested/phone.sha256",
+    "signing/password",
+    "backup/signing/voicelink.p12",
+    "backup/voicelink.P12",
+    "backup/password",
+    "signing/cert.sha256",
+    "paired.json.bak",
+    "copy.wav.tmp",
     "paired.json",
     "android/paired.part",
     "phone/paired.JSON",
@@ -68,4 +75,6 @@ test("个人数据库副本和原始音频路径不能混入代码", () => {
   ])
     assert.ok(isPrivatePath(file), file);
   assert.equal(isPrivatePath("src/data/definitions.json"), false);
+  assert.equal(isPrivatePath("docs/unpaired.json"), false);
+  assert.equal(isPrivatePath("sign-apk.sh"), false);
 });
