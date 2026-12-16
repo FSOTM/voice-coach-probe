@@ -72,7 +72,7 @@ jobs:
         run: |
           npx --yes --package @tauri-apps/cli@2.13.1 tauri build --bundles nsis --ci -- --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $version = (Get-Content -Raw tauri.conf.json | ConvertFrom-Json).version
+          $version = (Get-Content -Encoding UTF8 -Raw tauri.conf.json | ConvertFrom-Json).version
           $packages = @(Get-ChildItem target/release/bundle/nsis -Filter "*_${version}_x64-setup.exe")
           if ($packages.Count -ne 1) { throw "Expected one Windows installer for $version" }
           New-Item -Type Directory installer-out | Out-Null
