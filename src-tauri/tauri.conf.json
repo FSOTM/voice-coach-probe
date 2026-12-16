@@ -1,12 +1,14 @@
 {
- "productName": "VoiceProbe",
- "identifier": "io.voicecoach.probe",
- "version": "0.1.0",
- "build": {"frontendDist":"../ui"},
- "app": {
-    "withGlobalTauri":true,
-    "windows":[{"title":"声线练习室","width":420,"height":760}],
-    "security":{"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'"}
- },
- "bundle":{"active":false}
+  "productName": "VoiceProbe",
+  "identifier": "io.voicecoach.probe",
+  "version": "0.1.0",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "title": "声线练习室", "width": 420, "height": 760 }],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": { "active": false }
 }

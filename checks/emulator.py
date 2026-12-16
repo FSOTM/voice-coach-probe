@@ -69,6 +69,7 @@ ui('el("record").click()')
 wait('hasAudio && !el("play").disabled')
 ui('el("play").click()')
 wait('!el("play").disabled')
+assert "正在回放" in ui('el("message").textContent'), ui('el("message").textContent')
 print('Playback returned:',ui('el("message").textContent'),flush=True)
 for trial in range(2):
     ui('el("send").click()')

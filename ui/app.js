@@ -48,6 +48,7 @@ async function act(name) {
       }
     } else if (name === "play") {
       await run("play");
+      say("正在回放上次录音。");
     } else if (name === "send") {
       say("正在传输原音…");
       const s = await run("send");

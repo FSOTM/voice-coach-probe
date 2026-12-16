@@ -1,9 +1,18 @@
 name: Android probe
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+    inputs:
+      reuse:
+        description: "Optional run ID to test an existing APK"
+        type: string
 permissions:
   contents: read
+  actions: read
 jobs:
   assemble:
+    if: ${{ !inputs.reuse }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -34,7 +43,7 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             src-tauri/target
-          key: probe-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.toml', 'package-lock.json') }}-${{ github.run_id }}
+          key: probe-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.toml', 'package-lock.json') }}-v2
           restore-keys: probe-${{ runner.os }}-
       - name: Build universal test APK
         run: bash build.sh aarch64 x86_64
@@ -45,6 +54,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   emulator:
+    if: ${{ !cancelled() && (needs.assemble.result == 'success' || inputs.reuse != '') }}
     needs: assemble
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -56,6 +66,8 @@ jobs:
         with:
           name: android-probe
           path: android-test
+          run-id: ${{ inputs.reuse || github.run_id }}
+          github-token: ${{ github.token }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -66,4 +78,4 @@ jobs:
       - if: failure()
         run: |
           tail -n 40 /tmp/emu.log /tmp/receiver.log || true
-          timeout 6 adb logcat -d -t 350 | grep -E "AndroidRuntime|RustStdout|chromium|VoiceProbe|tauri|FATAL" | tail -50 || true
+          timeout 6 "$ANDROID_HOME/platform-tools/adb" logcat -d -t 350 | grep -E "AndroidRuntime|RustStdout|chromium|VoiceProbe|tauri|FATAL" | tail -50 || true

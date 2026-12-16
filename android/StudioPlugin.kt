@@ -7,6 +7,8 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.os.Build
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.result.ActivityResult
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -20,7 +22,12 @@ import com.journeyapps.barcodescanner.ScanOptions
 import java.io.File
 import kotlin.concurrent.thread
 
-@TauriPlugin(permissions = [Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone")])
+private const val LAN = "android.permission.ACCESS_LOCAL_NETWORK"
+
+@TauriPlugin(permissions = [
+    Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone"),
+    Permission(strings = [LAN], alias = "lan")
+])
 class StudioPlugin(private val host: Activity) : Plugin(host) {
     @Volatile private var reader: Thread? = null
     private var player: MediaPlayer? = null
@@ -28,6 +35,20 @@ class StudioPlugin(private val host: Activity) : Plugin(host) {
     @Volatile private var failure: String? = null
     private val raw get() = File(host.cacheDir, "voice.pcm")
     private val rate = 48000
+
+    @Command
+    fun network(invoke: Invoke) {
+        if (Build.VERSION.SDK_INT >= 37 &&
+            host.checkSelfPermission(LAN) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissionForAlias("lan", invoke, "networkAllowed")
+        } else invoke.resolve()
+    }
+
+    @PermissionCallback
+    fun networkAllowed(invoke: Invoke) {
+        if (host.checkSelfPermission(LAN) == PackageManager.PERMISSION_GRANTED) invoke.resolve()
+        else invoke.reject("局域网访问未授权，请允许访问附近网络设备")
+    }
 
     @Command
     fun start(invoke: Invoke) {
@@ -125,7 +146,7 @@ class StudioPlugin(private val host: Activity) : Plugin(host) {
         else invoke.resolve(JSObject().apply { put("text", text) })
     }
 
-    override fun onStop() {
+    override fun onStop(activity: AppCompatActivity) {
         running = false
         player?.release()
         player = null
