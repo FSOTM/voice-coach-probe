@@ -79,8 +79,8 @@ qr=urllib.request.urlopen("http://127.0.0.1:18774/").read().decode()
 ticket=html.unescape(re.search(r'<textarea readonly>([^<]+)',qr)[1])
 ui('el("ticket").value='+json.dumps(ticket)+';el("pair").click();true')
 print("Pair clicked:",ui('el("message").textContent'),flush=True)
-wait("paired===true")
-assert "Tailscale" in ui('el("message").textContent')
+wait("paired===true && !busy")
+assert "Tailscale" in ui('el("state").textContent')
 print("TLS pairing fell back to simulated Tailscale",flush=True)
 
 def record():
