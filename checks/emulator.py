@@ -27,7 +27,7 @@ def ui(expr):
             continue
         result=data["result"]
         if "exceptionDetails" in result:
-            raise RuntimeError(result["exceptionDetails"]["text"])
+            raise RuntimeError(result["exceptionDetails"].get("exception",{}).get("description",result["exceptionDetails"]["text"]))
         return result["result"].get("value")
 
 
@@ -66,7 +66,7 @@ for attempt in range(30):
         time.sleep(1)
 else:
     raise RuntimeError("No debug WebView")
-wait("!!window.__TAURI__ && !!document.getElementById('record')")
+wait("document.readyState === 'complete' && !!window.__TAURI__ && typeof window.act === 'function' && typeof document.getElementById('pair')?.onclick === 'function'")
 print("Initial state:",ui('[el("pair").disabled, typeof el("pair").onclick, el("message").textContent]'),flush=True)
 wait('typeof el("pair").onclick==="function" && !el("pair").disabled')
 ui('document.querySelector("details").open=true')
