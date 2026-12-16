@@ -57,9 +57,13 @@ for attempt in range(30):
 else:
     raise RuntimeError("No debug WebView")
 wait("!!window.__TAURI__ && !!document.getElementById('record')")
+print("Initial state:",ui('[el("pair").disabled, typeof el("pair").onclick, el("message").textContent]'),flush=True)
+wait('typeof el("pair").onclick==="function" && !el("pair").disabled')
+ui('document.querySelector("details").open=true')
 qr=urllib.request.urlopen("http://127.0.0.1:18774/").read().decode()
 ticket=html.unescape(re.search(r'<textarea readonly>([^<]+)',qr)[1])
 ui('el("ticket").value='+json.dumps(ticket)+';el("pair").click();true')
+print("Pair clicked:",ui('el("message").textContent'),flush=True)
 wait("paired===true")
 print("Pair over TLS succeeded",flush=True)
 ui('el("record").click()')
@@ -73,7 +77,7 @@ assert "正在回放" in ui('el("message").textContent'), ui('el("message").text
 print('Playback returned:',ui('el("message").textContent'),flush=True)
 for trial in range(2):
     ui('el("send").click()')
-    wait('el("message").textContent.includes("校验一致")',22)
+    wait('!el("send").disabled && el("message").textContent.includes("校验一致")',22)
 recordings=list(Path("captures").glob("*.wav"))
 assert len(recordings)==1
 raw=recordings[0].read_bytes()
