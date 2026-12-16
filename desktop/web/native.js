@@ -41,6 +41,7 @@ function remember(t) {
   }
   return t;
 }
+let libraryRefreshPending = false;
 async function sync(full = false) {
   if (pendingPhone || verifying) return;
   pendingPhone = true;
@@ -50,12 +51,13 @@ async function sync(full = false) {
       full,
     });
     for (const t of fresh) remember(t);
+    const canRefresh =
+      !document.activeElement?.matches("input,textarea") && !modal.open;
+
     if (fresh.length) {
+      libraryRefreshPending = true;
       const latest = fresh.at(-1);
       // Keep the displayed label and the selected audio in sync during editing and consent.
-      const canRefresh =
-        !document.activeElement?.matches("input,textarea,select") &&
-        !modal.open;
       if (
         canRefresh &&
         !recorder &&
@@ -65,7 +67,6 @@ async function sync(full = false) {
         picked = prefs.b = latest.id;
         save();
       }
-      if (canRefresh) render();
       notify("已入库 " + fresh.length + " 条录音 · " + latest.source);
     } else if (full)
       notify(
@@ -73,6 +74,10 @@ async function sync(full = false) {
           ? "未能读取 " + skipped + " 个文件，原音未变"
           : "已同步，未发现新录音",
       );
+    if (libraryRefreshPending && canRefresh) {
+      render();
+      libraryRefreshPending = false;
+    }
   } catch (e) {
     notify("同步失败 · " + e);
   } finally {

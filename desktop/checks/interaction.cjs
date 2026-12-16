@@ -350,12 +350,22 @@ function tone(hz) {
     await click("companion");
     await click("theme");
     await nav("library");
+    // Don't destroy a query or leave the list stale when focus returns.
+    await p.focus("#query");
+    const oldCount = await p.locator(".take").count();
+    await p.evaluate(async () => {
+      feed();
+      await sync();
+      document.querySelector("#query").blur();
+      await sync();
+    });
+    assert.equal(await p.locator(".take").count(), oldCount + 1);
     await p.setInputFiles("#files", {
       name: "sea.wav",
       mimeType: "audio/wav",
       buffer: tone(320),
     });
-    await p.waitForFunction(() => recordings().length === 6);
+    await p.waitForFunction(() => recordings().length === 7);
     await click("like");
     await click("options");
     await click("markRef");
