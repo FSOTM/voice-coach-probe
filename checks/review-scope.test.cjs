@@ -54,6 +54,7 @@ test("个人数据库副本和原始音频路径不能混入代码", () => {
   for (const file of [
     "data/session.json",
     "dev.env",
+    "dev.env~",
     "server/dev.env.bak",
     ".env.local",
     "prod.env.example",
@@ -64,6 +65,15 @@ test("个人数据库副本和原始音频路径不能混入代码", () => {
     "backup/password",
     "signing/cert.sha256",
     "paired.json.bak",
+    "issuer.pem.2026-12-16",
+    "paired.json.2026-12-16",
+    "phone.sha256.bak.1",
+    "clip.wav.bak1",
+    "clip.wav (1)",
+    "clip.wav - 副本",
+    "clip.wav.save",
+    "studio.db-wal.2",
+    "voice.p12.rej",
     "copy/paired.json.orig",
     "receiver/issuer.pem.backup",
     "record.wav.backup",
@@ -88,4 +98,7 @@ test("个人数据库副本和原始音频路径不能混入代码", () => {
   assert.equal(isPrivatePath("sign-apk.sh"), false);
   assert.equal(isPrivatePath("environment.ts"), false);
   assert.equal(isPrivatePath("manual.md.orig"), false);
+  assert.equal(isPrivatePath("lib/wave.waveform.js"), false);
+  assert.equal(isPrivatePath("docs/keyboard.keys.md"), false);
+  assert.equal(isPrivatePath("tests/unpaired.json.2026-12-16"), false);
 });
