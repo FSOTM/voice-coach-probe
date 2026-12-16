@@ -17,6 +17,12 @@
       accept="audio/*,.webm,.m4a,.flac"
       id="files"
     />
+    <input
+      type="file"
+      accept=".json,application/json"
+      hidden
+      id="teacherFile"
+    />
     <dialog id="modal"></dialog>
     <div id="notice" role="status"></div>
     <div id="drop">松开以导入音频</div>
@@ -24,6 +30,8 @@
     <script src="/native.js"></script>
     <script src="/audio.js"></script>
     <script src="/analysis.js"></script>
+    <script src="/teachers.js"></script>
+    <script src="/classroom.js"></script>
     <script src="/app.js"></script>
   </body>
 </html>

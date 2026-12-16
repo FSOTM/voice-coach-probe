@@ -146,6 +146,7 @@ const pages = {
   library: ["录音库", "LibraryBig"],
   refs: ["参考库", "Headphones"],
   plans: ["训练计划", "ListChecks"],
+  classroom: ["AI 老师", "Speech"],
   analysis: ["声学分析", "Activity"],
   growth: ["成长记录", "ChartNoAxesCombined"],
   devices: ["设备管理", "MonitorSmartphone"],
@@ -230,10 +231,10 @@ const phoneText = () =>
 function shell() {
   return `<aside><div class="brand"><img src="logo.svg" alt=""><span>VoiceLink</span></div>
  <nav><div class="section-label">工作区</div>${["studio", "library", "refs"].map(nav).join("")}
- <div class="section-label">训练</div>${["analysis", "plans", "growth"].map(nav).join("")}
+ <div class="section-label">训练</div>${["classroom", "analysis", "plans", "growth"].map(nav).join("")}
  <div class="section-label">管理</div>${["devices", "settings"].map(nav).join("")}</nav>
  <div class="sidebottom"><button class="sidebtn" data-action="companion" aria-pressed="${prefs.friend}" title="切换日系陪伴模式">${icon("Flower2", 19)}<span>陪伴模式</span><em class="switch-art ${prefs.friend ? "yes" : ""}"></em></button>
- <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.2.0</small></div></div></div></aside>
+ <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.3.0</small></div></div></div></aside>
  <header class="spread"><div class="row">${ib("collapse", "PanelLeft", "折叠或展开导航")}<span class="divider"></span><h1>${pages[page][0]}</h1>
  ${
    page === "studio"
@@ -310,7 +311,7 @@ function assistant() {
     guide = prefs.mode === "guide";
   return `<div class="assistant">
  <section class="card stack guide"><div class="spread"><h2 class="row">${icon(prefs.friend ? "Flower2" : "Sparkles", 19)}${prefs.friend ? "小音 · 陪伴练习" : guide ? "练习助手" : "练习笔记"}</h2>
- ${button("note", "", "NotebookPen", "icon", "", "记录本次感受")}</div>
+ <div class="row">${button("nav", "AI 老师", "Speech", "textbtn", "classroom")}${button("note", "", "NotebookPen", "icon", "", "记录本次感受")}</div></div>
  ${prefs.friend ? '<img class="coach" src="coach.png" alt="小音，戴着耳机的练习伙伴">' : ""}
  ${
    guide
@@ -502,6 +503,7 @@ function render(reset = false) {
     plans,
     growth,
     analysis: analysisPage,
+    classroom,
     devices,
     settings,
   }[page]();
@@ -735,6 +737,25 @@ async function act(action, id = "", btn) {
   )
     return notify("录音中，请先停止录音");
   switch (action) {
+    case "teacher":
+    case "chooseStyle":
+    case "setStyle":
+    case "teacherDoc":
+    case "teacherHistory":
+    case "reviewLesson":
+    case "sendLesson":
+    case "packTools":
+    case "packCopy":
+    case "packExport":
+    case "packImport":
+    case "storePack":
+      try {
+        await teacherAction(action, id);
+      } catch (e) {
+        if (modal.open) $("error").textContent = String(e.message || e);
+        else notify(String(e.message || e));
+      }
+      break;
     case "inspectTake":
       if (!t) return;
       stop();
@@ -925,7 +946,7 @@ async function act(action, id = "", btn) {
       prefs.panel = true;
       save();
       modal.close();
-      navigate(page === "analysis" ? "analysis" : "studio");
+      navigate(["analysis", "classroom"].includes(page) ? page : "studio");
       notify(a ? "已设为参考音轨 A" : "已设为对比音轨 B");
       break;
     }
@@ -1222,6 +1243,11 @@ async function init() {
     home = data.root;
     verifying = data.verify;
     Object.assign(prefs, data.prefs);
+    try {
+      await loadSchool();
+    } catch {
+      schoolLoadError = true;
+    }
     lessons.push(...prefs.custom);
     items = items.filter((i) => data.samples.includes(i.file));
     items.push(...data.rows.map(enrich));
@@ -1248,7 +1274,7 @@ async function init() {
       phone: phone.state,
       samples: data.samples.length,
     };
-    if (verifying) Object.assign(report, await verifyNative());
+    if (verifying) Object.assign(report, await verifyNative(data.verifyCoach));
     else {
       if (picked) {
         const info = await decode(byId(picked));

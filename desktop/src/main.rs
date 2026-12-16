@@ -1,5 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #[cfg(windows)]
+mod coach;
+#[cfg(windows)]
 mod mic;
 #[cfg(windows)]
 mod phone;

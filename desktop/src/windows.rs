@@ -23,6 +23,7 @@ struct Studio {
     project: Option<PathBuf>,
     bin: PathBuf,
     verify: bool,
+    verify_coach: bool,
     mic: Mutex<Option<mic::Recording>>,
     owned: AtomicBool,
     receiver: Mutex<()>,
@@ -96,7 +97,7 @@ async fn boot(state: State<'_, Studio>) -> Res<Value> {
         }
     }
     Ok(
-        json!({"prefs":prefs,"rows":rows,"skipped":summary["skipped"],"imported":summary["fresh"].as_array().map(Vec::len),"samples":available,"verify":state.verify,"root":state.root}),
+        json!({"prefs":prefs,"rows":rows,"skipped":summary["skipped"],"imported":summary["fresh"].as_array().map(Vec::len),"samples":available,"verify":state.verify,"verifyCoach":state.verify_coach,"root":state.root}),
     )
 }
 #[tauri::command]
@@ -143,6 +144,31 @@ async fn audio_data(state: State<'_, Studio>, id: String) -> Res<Response> {
         state.db()?.read(&id)?
     };
     Ok(Response::new(data))
+}
+#[tauri::command]
+fn coach_read(state: State<'_, Studio>) -> Res<Option<String>> {
+    state.db()?.get("coach.v1")
+}
+#[tauri::command]
+fn coach_save(state: State<'_, Studio>, data: String) -> Res<()> {
+    if data.len() > 16_000_000 || !serde_json::from_str::<Value>(&data).is_ok_and(|v| v.is_object())
+    {
+        return Err("课堂记录过大或格式错误".into());
+    }
+    state.db()?.put("coach.v1", &data)
+}
+#[tauri::command]
+async fn coach_ask(state: State<'_, Studio>, request: Request<'_>) -> Res<Value> {
+    if state.verify && !state.verify_coach {
+        return Err("验证模式不发送请求".into());
+    }
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("缺少教学请求".into());
+    };
+    let packet = voicelink_studio::coach_packet(bytes)?;
+    tauri::async_runtime::spawn_blocking(move || crate::coach::run(packet))
+        .await
+        .map_err(err)?
 }
 #[tauri::command]
 fn measurement_cache(state: State<'_, Studio>) -> Res<Value> {
@@ -317,6 +343,7 @@ pub fn run() {
                 project,
                 bin: app.path().resource_dir()?,
                 verify,
+                verify_coach: verify && args.iter().any(|s| s == "--verify-coach"),
                 mic: Mutex::new(None),
                 owned: AtomicBool::new(false),
                 receiver: Mutex::new(()),
@@ -371,6 +398,9 @@ pub fn run() {
             import_audio,
             audio_data,
             measurement_cache,
+            coach_read,
+            coach_save,
+            coach_ask,
             measure_audio,
             input_devices,
             record_start,

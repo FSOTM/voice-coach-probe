@@ -236,7 +236,10 @@ function trendPanel() {
     base =
       cur && !cur.ref && !cur.demo ? cur : recordings().find((t) => !t.demo);
   if (!base) return empty("录下一句后，这里会显示同一练习的变化。");
-  const scope = lessons.find((l) => l[0] === base.lesson)?.[1] || "未分类";
+  const scope =
+    lessons.find((l) => l[0] === base.lesson)?.[1] ||
+    teacherLessonName(base.lesson) ||
+    "未分类";
   const points = recordings()
     .filter(
       (t) =>

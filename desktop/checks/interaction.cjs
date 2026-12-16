@@ -43,6 +43,29 @@ const assert = require("node:assert/strict");
                   samples: ["morning", "sea"],
                   root: "studio",
                 };
+              case "coach_read":
+                return sessionStorage.getItem("school");
+              case "coach_save":
+                sessionStorage.setItem("school", args.data);
+                return;
+              case "coach_ask": {
+                const length = new DataView(args.buffer).getUint32(0, true);
+                window.lastAsk = JSON.parse(
+                  new TextDecoder().decode(args.slice(4, 4 + length)),
+                );
+                window.askCount = (window.askCount || 0) + 1;
+                await new Promise((resolve) => (window.finishTest = resolve));
+                return {
+                  model: "test",
+                  advice: {
+                    observation: "private-answer",
+                    evidence: "e",
+                    exercise: "x",
+                    check: "c",
+                    repair: "r",
+                  },
+                };
+              }
               case "measurement_cache":
                 return {};
               case "measure_audio": {
@@ -182,6 +205,82 @@ const assert = require("node:assert/strict");
     await p.selectOption("#trendMode", "rms");
     await p.locator(".trendDot").first().click();
     assert.equal(await p.evaluate(() => page), "analysis");
+    await nav("classroom");
+    const chooseTeacher = (key) =>
+      p.locator('[data-action=teacher][data-id="' + key + '"]').click();
+    assert.equal(await p.locator(".facultyCard").count(), 3);
+    for (const width of [880, 1320]) {
+      await p.setViewportSize({ width, height: 810 });
+      assert(
+        await p.evaluate(
+          () =>
+            document.querySelector("main").scrollWidth <=
+            document.querySelector("main").clientWidth,
+        ),
+      );
+      if (process.env.VL_UI_PREVIEW)
+        await p.screenshot({
+          path: process.env.VL_UI_PREVIEW + width + ".png",
+        });
+    }
+    await p.fill("#teacherNote", "private-note");
+    await p.fill("#teacherQuestion", "private-question");
+    await p.selectOption("#teacherUnit", "2");
+    await click("chooseStyle");
+    await p.locator("[data-action=setStyle][data-id=direct]").click();
+    await click("reviewLesson");
+    const preview = await p.textContent(".lessonPreview");
+    assert(
+      preview.includes("private-note") && !preview.includes("日本声优表演"),
+    );
+    await click("close");
+    assert.equal(await p.evaluate(() => window.askCount), undefined);
+    await click("reviewLesson");
+    await click("sendLesson");
+    await p.waitForFunction(() => window.lastAsk);
+    assert.deepEqual(await p.evaluate(() => lastAsk.lengths), []);
+    await chooseTeacher("actor");
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => pendingLessons.size === 0);
+    assert(!(await p.textContent("main")).includes("private-answer"));
+    assert.equal(await p.inputValue("#teacherNote"), "");
+    const actor = await p.evaluate(() => JSON.stringify(buildLesson("text")));
+    assert(!actor.includes("private-") && !actor.includes("声线自由控制"));
+    assert.equal(await p.evaluate(() => room().style), "gentle");
+    await p.selectOption("#sendMode", "metrics");
+    await click("reviewLesson");
+    assert(!(await p.textContent(".lessonPreview")).includes("中位音高"));
+    await click("close");
+    await p.selectOption("#sendMode", "pair");
+    await click("reviewLesson");
+    await click("sendLesson");
+    await p.waitForFunction(() => window.askCount === 2);
+    assert.equal(await p.evaluate(() => lastAsk.lengths.length), 2);
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    await chooseTeacher("switch");
+    assert.equal(await p.inputValue("#teacherUnit"), "2");
+    assert.equal(await p.inputValue("#teacherNote"), "private-note");
+    assert.equal(await p.evaluate(() => room().style), "direct");
+    assert((await p.textContent("main")).includes("private-answer"));
+    await click("packTools");
+    await click("packCopy");
+    await click("storePack");
+    assert.equal(await p.locator(".facultyCard").count(), 4);
+    assert.equal(await p.inputValue("#teacherNote"), "");
+    assert.equal(await p.evaluate(() => room().turns.length), 0);
+    const stripped = await p.evaluate(() =>
+      JSON.stringify(
+        cleanPack({
+          ...teacherPack(),
+          turns: ["private-data"],
+          note: "private-data",
+        }),
+      ),
+    );
+    assert(!stripped.includes("private-"));
+    await chooseTeacher("feminine");
+    await nav("analysis");
     await click("companion");
     await click("theme");
     await nav("library");
@@ -204,7 +303,7 @@ const assert = require("node:assert/strict");
     await nav("studio");
     assert.equal(await p.evaluate(() => prefs.friend && prefs.dark), true);
     console.log(
-      "Desktop UI checks passed: 8 pages, acoustic comparison and trends, microphone and phone events, file import, favorites, reference and A/B, theme and revocation.",
+      "Desktop UI checks passed: 9 pages, teacher isolation, consent, audio modes, presets, acoustic comparison and trends, microphone and phone events, file import, favorites, reference and A/B, theme and revocation.",
     );
   } finally {
     await browser.close();

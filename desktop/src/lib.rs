@@ -9,6 +9,48 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 pub type Res<T> = Result<T, String>;
+
+// IPC carries a JSON envelope, then at most two 24 kHz mono PCM16 blocks.
+pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Envelope {
+        lesson: Value,
+        lengths: Vec<usize>,
+    }
+    let n = u32::from_le_bytes(
+        bytes
+            .get(..4)
+            .ok_or("缺少请求头")?
+            .try_into()
+            .map_err(err)?,
+    ) as usize;
+    if n > 120_000 || n + 4 > bytes.len() {
+        return Err("课堂资料过长或不完整".into());
+    }
+    let header: Envelope = serde_json::from_slice(&bytes[4..4 + n]).map_err(err)?;
+    if !header.lesson.is_object() || header.lengths.len() > 2 {
+        return Err("课堂请求格式无效".into());
+    }
+    let mut raw = &bytes[4 + n..];
+    let mut audio = Vec::new();
+    for size in header.lengths {
+        if !(4800..=120 * 48000).contains(&size) || size % 2 != 0 || raw.len() < size {
+            return Err("请使用 0.1 至 120 秒的可解码音频".into());
+        }
+        let samples = raw[..size]
+            .chunks_exact(2)
+            .map(|p| i16::from_le_bytes([p[0], p[1]]))
+            .collect::<Vec<_>>();
+        audio.push(STANDARD.encode(wav(&samples, 24000)?));
+        raw = &raw[size..];
+    }
+    if !raw.is_empty() {
+        return Err("附加数据与选中的音轨不一致".into());
+    }
+    Ok(json!({"lesson":header.lesson,"audio":audio}))
+}
 pub fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
@@ -384,6 +426,30 @@ fn is_audio(p: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn coaching_payload_includes_only_selected_audio() {
+        fn packet(lengths: Vec<usize>, len: usize) -> Vec<u8> {
+            let header = json!({"lesson":{"name":"test"},"lengths":lengths}).to_string();
+            let mut v = (header.len() as u32).to_le_bytes().to_vec();
+            v.extend(header.as_bytes());
+            v.resize(v.len() + len, 0);
+            v
+        }
+        assert_eq!(
+            coach_packet(&packet(vec![], 0)).unwrap()["audio"],
+            json!([])
+        );
+        assert!(coach_packet(&packet(vec![], 4800)).is_err());
+        assert!(coach_packet(&packet(vec![4800], 4799)).is_err());
+        assert!(coach_packet(&packet(vec![4800; 3], 14400)).is_err());
+        assert_eq!(
+            coach_packet(&packet(vec![4800; 2], 9600)).unwrap()["audio"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+    }
     #[test]
     fn migrate_without_overwriting() {
         let dir = tempfile::tempdir().unwrap();

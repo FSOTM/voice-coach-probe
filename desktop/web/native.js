@@ -46,13 +46,13 @@ async function sync(full = false) {
   pendingPhone = true;
   try {
     const { fresh, skipped } = await invoke("sync_library", {
-      lesson: prefs.lesson,
+      lesson: activeRecordingLesson(),
       full,
     });
     for (const t of fresh) remember(t);
     if (fresh.length) {
       const latest = fresh.at(-1);
-      if (!recorder && !playing && latest.lesson === prefs.lesson) {
+      if (!recorder && !playing && latest.lesson === activeRecordingLesson()) {
         picked = prefs.b = latest.id;
         save();
       }
@@ -137,7 +137,7 @@ async function startMic() {
   stop();
   try {
     await invoke("record_start", { device: prefs.mic });
-    recorder = { lesson: prefs.lesson };
+    recorder = { lesson: activeRecordingLesson() };
     render();
     const signal = new Float32Array(220);
     recorder.timer = setInterval(async () => {
@@ -196,7 +196,7 @@ async function endMic() {
     render();
   }
 }
-async function verifyNative() {
+async function verifyNative(verifyCoach) {
   const bytes = new Uint8Array(96044),
     view = new DataView(bytes.buffer);
   for (const [i, text] of [
@@ -285,7 +285,28 @@ async function verifyNative() {
     throw Error("Analysis roundtrip failed");
   navigate("analysis");
   if (!document.querySelector("#plotArea path")) throw Error("Missing curve");
+  navigate("classroom");
+  if (document.querySelectorAll(".facultyCard").length !== 3)
+    throw Error("Missing classrooms");
+  room().note = "isolated test";
+  await saveSchool();
+  const saved = JSON.parse(await invoke("coach_read"));
+  if (saved.rooms.switch.note !== "isolated test")
+    throw Error("Coach persistence failed");
+  school.active = "actor";
+  if (JSON.stringify(buildLesson("text")).includes("isolated test"))
+    throw Error("Shared memory detected");
+  let coachAnswer;
+  if (verifyCoach) {
+    prefs.b = "ref-night";
+    room().draft =
+      "只听本轮音频，请在第一项逐字写出听到的日语，再给一条简短指导。";
+    const reply = await askTeacher(buildLesson("listen"));
+    coachAnswer = reply.advice;
+  }
   return {
+    teachers: true,
+    coachAnswer,
     memory: true,
     playback: true,
     roundtrip: true,

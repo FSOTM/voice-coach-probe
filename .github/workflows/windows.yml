@@ -86,6 +86,14 @@ jobs:
           path: desktop/out
           retention-days: 7
           if-no-files-found: error
+      - name: Package desktop binary for incremental updates
+        if: ${{ !inputs.dependencies }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceLink-Desktop
+          path: desktop/out/VoiceLink.exe
+          retention-days: 7
+          if-no-files-found: error
       - name: Build per-user installer
         if: ${{ !inputs.dependencies }}
         run: |
