@@ -72,11 +72,16 @@ jobs:
         run: |
           npx --yes --package @tauri-apps/cli@2.13.1 tauri build --bundles nsis --ci -- --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Get-FileHash target/release/bundle/nsis/*.exe | Format-List
+          $version = (Get-Content -Raw tauri.conf.json | ConvertFrom-Json).version
+          $packages = @(Get-ChildItem target/release/bundle/nsis -Filter "*_${version}_x64-setup.exe")
+          if ($packages.Count -ne 1) { throw "Expected one Windows installer for $version" }
+          New-Item -Type Directory installer-out | Out-Null
+          Copy-Item -LiteralPath $packages[0].FullName -Destination installer-out
+          Get-FileHash installer-out/*.exe | Format-List
       - uses: actions/upload-artifact@v4
         if: ${{ !inputs.dependencies }}
         with:
           name: VoiceLink-Setup
-          path: desktop/target/release/bundle/nsis/*.exe
+          path: desktop/installer-out/*.exe
           retention-days: 7
           if-no-files-found: error
