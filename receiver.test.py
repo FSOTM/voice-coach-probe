@@ -9,8 +9,42 @@ import struct
 import tempfile
 from threading import Thread
 import unittest
+from unittest.mock import patch
 
-from receiver import Pair, Receiver, Handler, issue_tls, valid_wave
+from receiver import Pair, Receiver, Handler, issue_tls, valid_wave, private_interface, tailscale_ip
+
+
+class Routes(unittest.TestCase):
+    def test_home_addresses_only(self):
+        for addr in ["10.0.0.1/24","172.25.1.1/20","192.168.1.10/24"]:
+            self.assertEqual(private_interface(addr).with_prefixlen,addr)
+        for addr in ["100.90.0.1/32","192.168.0.1/12","8.8.8.8/32","127.0.0.1/8"]:
+            with self.assertRaises(ValueError):
+                private_interface(addr)
+
+    @patch("receiver.subprocess.check_output")
+    def test_tailscale_requires_running_node_and_usable_ip(self, status):
+        def node(state,ip):
+            status.return_value=json.dumps({"BackendState":state,"Self":{"TailscaleIPs":["fd00::1",ip]}})
+        node("Running","100.90.0.1")
+        self.assertEqual(str(tailscale_ip("ts")),"100.90.0.1")
+        for state,ip in [("Stopped","100.90.0.1"),("Running","100.100.100.100"),
+                         ("Running","100.115.92.1"),("Running","100.128.0.1")]:
+            node(state,ip)
+            with self.assertRaises(ValueError):
+                tailscale_ip("ts")
+
+    def test_one_code_all_routes_expires_together(self):
+        routes=[{"kind":"lan","host":"10.0.2.2"},{"kind":"tailscale","host":"100.90.0.1"}]
+        pair=Pair(routes,"ca")
+        old=json.loads(pair.ticket())
+        self.assertEqual(old["routes"],routes)
+        pair.issued-=301
+        self.assertIsNone(pair.redeem("Bearer "+old["token"]))
+        new=json.loads(pair.ticket())
+        self.assertNotEqual(new["token"],old["token"])
+        self.assertTrue(pair.redeem("Bearer "+new["token"]))
+        self.assertIsNone(pair.ticket())
 
 
 class Transport(unittest.TestCase):
@@ -52,6 +86,19 @@ class Transport(unittest.TestCase):
         self.assertEqual(self.request("pair",token)[0],403)
         self.assertIsNone(self.server.pair.ticket())
         self.assertFalse(self.server.verify_request(None,("192.168.0.5",1)))
+
+    def test_probe_has_no_ticket_and_does_not_redeem(self):
+        ctx=ssl.create_default_context(cadata=base64.b64decode(self.ca))
+        for path,status in [("/probe",204),("/",403),("/take",403)]:
+            c=http.client.HTTPSConnection(str(self.ip),self.server.server_port,context=ctx,timeout=5)
+            try:
+                c.request("GET",path)
+                r=c.getresponse()
+                self.assertEqual(r.status,status)
+                self.assertNotIn(self.ticket["token"].encode(),r.read())
+            finally:
+                c.close()
+        self.assertEqual(self.request("pair",self.ticket["token"])[0],200)
 
     def test_duplicate_and_integrity(self):
         key=self.request("pair",self.ticket["token"])[1]["session"]

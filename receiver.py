@@ -1,4 +1,4 @@
-"""One-phone, time-limited Android LAN test. Does not use the main library."""
+"""One-phone, time-limited Android private network test."""
 import argparse
 from contextlib import ExitStack
 import subprocess
@@ -110,19 +110,24 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403,{})
         pair = self.server.pair
         code = pair.ticket()
-        content = f"<p>已配对 · 已接收 {pair.count} 条。刷新查看接收数量。</p>"
+        refresh=8
+        content = f"<h2>已配对 · 已接收 {pair.count} 条新录音</h2><p>在手机上录音后点「发送到电脑」，这里会自动更新。</p>"
         if code:
+            refresh=max(1,301-int(time.monotonic()-pair.issued))
             image = io.BytesIO()
             segno.make_qr(code).save(image,kind="png",scale=6)
             url = base64.b64encode(image.getvalue()).decode()
-            content = f"""<p>用 VoiceLink 内的「扫描电脑二维码」配对 · 五分钟有效</p>
-              <img width="460" src="data:image/png;base64,{url}">
+            content = f"""<p>打开手机上的 VoiceLink，点「扫描电脑二维码」</p>
+              <img alt="临时配对二维码" src="data:image/png;base64,{url}">
+              <p>请勿分享。每五分钟自动换码，配对成功后可刷新查看收件数量。</p>
               <details><summary>无法扫码？复制配对信息</summary><textarea readonly>{code}</textarea></details>"""
         page = f"""<!doctype html><meta charset="UTF-8"><title>VoiceLink 配对</title>
-        <style>body{{font:16px system-ui;text-align:center;background:#f4f5fc;color:#192449;margin:6vh auto}}
-        img,textarea{{max-width:90%;border-radius:14px}}textarea{{width:460px;height:120px}}summary{{cursor:pointer;margin:12px}}</style>
-        <h1>声线练习室 · 连接电脑</h1><p>可选线路　{pair.labels}</p>{content}
-        <p>仅限本人设备。请勿分享二维码。过期请刷新。关闭接收端后配对失效。</p>"""
+        <meta http-equiv="refresh" content="{refresh}">
+        <style>body{{font:16px system-ui;text-align:center;background:#f4f5fc;color:#192449;margin:3vh auto}}
+        h1{{font-size:26px}}b{{color:#475abb}}img{{width:min(62vh,570px,92vw);image-rendering:pixelated}}
+        textarea{{width:min(460px,90vw);height:120px}}summary{{cursor:pointer;margin:12px}}small{{color:#576083}}</style>
+        <h1>声线练习室 · 连接电脑</h1><b>{pair.labels}</b>{content}
+        <small>仅限本人设备。关闭接收端后配对失效。</small>"""
         self.reply(200,page.encode(),"text/html; charset=utf-8")
 
     def do_POST(self):
@@ -144,6 +149,10 @@ class Handler(BaseHTTPRequestHandler):
         if not 9644<=size<=2880044:
             return self.reply(413,{})
         if not p.session or not secrets.compare_digest(auth,"Bearer "+p.session):
+            # Drain the bounded body before TLS close so Linux delivers the 403.
+            remaining=size
+            while remaining and (chunk:=self.rfile.read(min(remaining,65536))):
+                remaining-=len(chunk)
             return self.reply(403,{})
         data=self.rfile.read(size)
         if len(data)!=size or not valid_wave(data):

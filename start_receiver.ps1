@@ -1,4 +1,4 @@
-param([string]$Address, [switch]$Check, [switch]$NoOpen, [switch]$TailscaleOnly)
+param([string]$Address, [switch]$Check, [switch]$NoOpen, [switch]$TailscaleOnly, [switch]$SkipEasyTier)
 $ErrorActionPreference = 'Stop'
 $python = Join-Path $PSScriptRoot '..\.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $python)) { throw 'Project .venv missing. See README.md.' }
@@ -9,7 +9,10 @@ if (-not $TailscaleOnly) {
         $profile = Get-NetConnectionProfile -InterfaceIndex $card.ifIndex -ErrorAction SilentlyContinue
         if ($profile.NetworkCategory -ne 'Private') { continue }
         if ($card.HardwareInterface) { $kind = 'lan' }
-        elseif ($card.InterfaceDescription -match '^EasyTier') { $kind = 'easytier' }
+        elseif ($card.InterfaceDescription -match '^EasyTier') {
+            if ($SkipEasyTier) { continue }
+            $kind = 'easytier'
+        }
         elseif ($Address) { $kind = 'virtual' }
         else { continue }
         $addresses = Get-NetIPAddress -InterfaceIndex $card.ifIndex -AddressFamily IPv4 -AddressState Preferred -ErrorAction SilentlyContinue
