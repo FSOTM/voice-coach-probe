@@ -52,12 +52,20 @@ async function sync(full = false) {
     for (const t of fresh) remember(t);
     if (fresh.length) {
       const latest = fresh.at(-1);
-      if (!recorder && !playing && latest.lesson === activeRecordingLesson()) {
+      // Keep the displayed label and the selected audio in sync during editing and consent.
+      const canRefresh =
+        !document.activeElement?.matches("input,textarea,select") &&
+        !modal.open;
+      if (
+        canRefresh &&
+        !recorder &&
+        !playing &&
+        latest.lesson === activeRecordingLesson()
+      ) {
         picked = prefs.b = latest.id;
         save();
       }
-      if (!document.activeElement?.matches("input,textarea") && !modal.open)
-        render();
+      if (canRefresh) render();
       notify("已入库 " + fresh.length + " 条录音 · " + latest.source);
     } else if (full)
       notify(

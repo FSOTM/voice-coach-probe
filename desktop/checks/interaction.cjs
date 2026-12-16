@@ -51,8 +51,9 @@ function tone(hz) {
         duration: 3.5,
         ref: false,
       });
-      window.feed = () => {
+      window.feed = (lesson = "morning") => {
         let v = entry("手机");
+        v.lesson = lesson;
         rows.unshift(v);
         fresh.push(v);
       };
@@ -250,11 +251,26 @@ function tone(hz) {
     }
     await p.fill("#teacherNote", "private-note");
     await p.fill("#teacherQuestion", "private-question");
+    // A phone upload must not replace the track while its old label remains on screen.
+    const activeB = await p.evaluate(() => prefs.b);
+    await p.evaluate(async () => {
+      feed(activeRecordingLesson());
+      await sync();
+    });
+    assert.equal(
+      await p.evaluate(() => buildLesson("listen").tracks[0].id),
+      activeB,
+    );
     await p.selectOption("#teacherUnit", "2");
     await click("chooseStyle");
     await p.locator("[data-action=setStyle][data-id=direct]").click();
     await click("reviewLesson");
     const preview = await p.textContent(".lessonPreview");
+    await p.evaluate(async () => {
+      feed(activeRecordingLesson());
+      await sync();
+    });
+    assert.equal(await p.evaluate(() => prefs.b), activeB);
     assert(
       preview.includes("private-note") && !preview.includes("日本声优表演"),
     );
@@ -314,7 +330,7 @@ function tone(hz) {
       mimeType: "audio/wav",
       buffer: tone(320),
     });
-    await p.waitForFunction(() => recordings().length === 4);
+    await p.waitForFunction(() => recordings().length === 6);
     await click("like");
     await click("options");
     await click("markRef");
