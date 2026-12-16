@@ -154,6 +154,19 @@ const assert = require("node:assert/strict");
     await p.waitForFunction(
       () => document.querySelectorAll("#plotArea path").length === 2,
     );
+    for (const width of [880, 1320]) {
+      await p.setViewportSize({ width, height: 810 });
+      await p.locator("#plotArea").hover();
+      assert.equal(await p.locator("#cursorReadout").isVisible(), true);
+      assert.equal(
+        await p.evaluate(
+          () =>
+            document.getElementById("main").scrollWidth <=
+            document.getElementById("main").clientWidth,
+        ),
+        true,
+      );
+    }
     await p.locator("[data-action=curve][data-id=level]").click();
     assert.match(
       await p.locator("#acoustics h2").first().textContent(),

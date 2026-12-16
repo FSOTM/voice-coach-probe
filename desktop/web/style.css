@@ -881,6 +881,8 @@ kbd {
   min-width: 0;
 }
 .abline .mini {
+  flex: 1 1 0%;
+  min-width: 0;
   height: 30px;
 }
 .abline .label {
@@ -1967,4 +1969,15 @@ dialog::backdrop {
   .readings :is(th, td) {
     padding: 10px 6px;
   }
+}
+#cursorReadout {
+  position: absolute;
+  pointer-events: none;
+  top: -19px;
+  background: var(--ink);
+  color: var(--card);
+  border-radius: 6px;
+  padding: 4px 9px;
+  font-size: 12px;
+  white-space: nowrap;
 }

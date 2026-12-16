@@ -175,7 +175,7 @@ function curveGraph(a, b) {
   }
   return `<div class="plot num"><div class="axisY">${[0, 1, 2, 3, 4].map((i) => `<span>${max - ((max - min) * i) / 4}</span>`).join("")}</div>
     <div id="plotArea" data-span="${span}"><svg viewBox="0 0 1000 160" preserveAspectRatio="none" aria-label="两条音轨从原音起点对齐">
-    ${path(a, "pl")}${path(b, "warm")}</svg><i id="playHead" hidden></i></div>
+    ${path(a, "pl")}${path(b, "warm")}</svg><i id="playHead" hidden></i><output id="cursorReadout" hidden></output></div>
     <div class="axisX">${[0, 1, 2, 3, 4].map((i) => `<span>${((span * i) / 4).toFixed(2)}s</span>`).join("")}</div></div>`;
 }
 function moveHead() {
@@ -217,7 +217,7 @@ function analysisBody() {
   <div class="spread"><h2>${curveMode === "pitch" ? "音高轨迹 · Hz" : "相对音量 · dBFS"}</h2>
   <div class="segments">${["pitch", "level"].map((k) => button("curve", k === "pitch" ? "音高" : "音量", "", k === curveMode ? "sel" : "", k)).join("")}</div></div>
   ${curveGraph(a, b)}
-  <div class="spread chartNote"><span><b class="accent">━ A</b>　<b class="bColor">━ B</b>　原音起点对齐 · ${curveMode === "pitch" ? "断开处未测到可靠音高" : "按 10 毫秒分帧"}</span><span>分析整段原音，播放沿用截选范围</span></div>
+  <div class="spread chartNote"><span><b class="accent">━ A</b>　<b class="bColor">━ B</b>　原音起点对齐 · ${curveMode === "pitch" ? "断开处未测到可靠音高" : "按 10 毫秒分帧"}</span><span>悬停看读数，点击回听 · 整段测量，截选播放</span></div>
   </section>
   <section class="card pad readings"><div class="spread"><h2>测量明细</h2>${button("nav", "查看趋势", "ChartNoAxesCombined", "textbtn", "growth")}</div>
   <p class="muted">${same ? `如果两段台词相同，按整句用时估算，B 比 A ${Math.abs(ratio) < 0.05 ? "快慢相近" : (ratio > 0 ? "快 " : "慢 ") + Math.abs(ratio).toFixed(1) + "%"}（含停顿）。` : "选择两条不同的同句录音，可按句长对比语速。"} 音量与音色建议在相同设备、距离下比较。</p>
@@ -301,4 +301,35 @@ document.addEventListener("click", (e) => {
   );
   if (target) void playList([target], false, sec);
   else notify("所选位置在播放范围之外");
+});
+
+document.addEventListener("pointermove", (event) => {
+  const area = $("plotArea");
+  if (!area) return;
+  const readout = $("cursorReadout");
+  readout.hidden = !area.contains(event.target);
+  if (readout.hidden) return;
+  const box = area.getBoundingClientRect();
+  const x = Math.min(box.width, Math.max(0, event.clientX - box.left));
+  const time = (x / box.width) * Number(area.dataset.span);
+  function value(id) {
+    const r = measurements.get(id);
+    if (!r?.curve.length || time >= r.duration) return "—";
+    const index = Math.floor(time / (r.curve[1]?.[0] || 0.01));
+    const point = r.curve[index];
+    const v = point?.[curveMode === "pitch" ? 1 : 2];
+    return Number.isFinite(v) ? v.toFixed(1) : "—";
+  }
+  readout.textContent =
+    time.toFixed(2) +
+    "s　A " +
+    value(prefs.a) +
+    "　B " +
+    value(prefs.b) +
+    (curveMode === "pitch" ? " Hz" : " dBFS");
+  readout.style.left =
+    Math.min(
+      box.width - readout.offsetWidth,
+      Math.max(0, x - readout.offsetWidth / 2),
+    ) + "px";
 });
