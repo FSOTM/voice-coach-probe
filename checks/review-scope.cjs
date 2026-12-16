@@ -10,6 +10,18 @@ function git(...args) {
 function revision(ref) {
   return git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}");
 }
+function isPrivatePath(path) {
+  return (
+    /^data\//i.test(path) ||
+    /(^|\/)(captures|\.venv|portable_tools|\.env(?:\.[^/]*)?|phone\.sha256|auth\.json|studio\.sqlite3[^/]*)(\/|$)/i.test(
+      path,
+    ) ||
+    /\.(sqlite3?|db)(-(wal|shm|journal))?$/i.test(path) ||
+    /\.(wav|mp3|webm|m4a|flac|ogg|aac|opus|3gp|amr|aiff?|wma|mp4|pcm|caf|raw|mka|wv|pem|jks|keystore|pfx|key|apk|exe)$/i.test(
+      path,
+    )
+  );
+}
 function inspect(ref = "origin/main") {
   const target = revision(ref);
   const head = revision("HEAD");
@@ -23,8 +35,6 @@ function inspect(ref = "origin/main") {
     "--topo-order",
     target + ".." + head,
   ).split("\n");
-  const forbidden =
-    /(^|\/)(data|captures|\.venv|portable_tools|\.env(?:\.[^/]*)?|phone\.sha256|auth\.json|studio\.sqlite3[^/]*)(\/|$)|\.(wav|mp3|webm|m4a|flac|ogg|aac|opus|3gp|amr|aiff?|wma|mp4|sqlite3?|db|pem|jks|keystore|pfx|key|apk|exe)$/i;
   const touched = new Set();
   console.log({ target, base, head });
   for (const commit of history) {
@@ -41,7 +51,7 @@ function inspect(ref = "origin/main") {
     )
       .split("\0")
       .filter(Boolean);
-    if (paths.some((p) => forbidden.test(p)))
+    if (paths.some(isPrivatePath))
       throw Error(
         "提交 " +
           commit +
@@ -73,4 +83,4 @@ if (require.main === module) {
     process.exitCode = 1;
   }
 }
-module.exports = { inspect };
+module.exports = { inspect, isPrivatePath };

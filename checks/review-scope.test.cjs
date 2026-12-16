@@ -36,10 +36,30 @@ test("完整历史中的敏感路径、净差异以及工作树状态分开检�
   const report = scope();
   assert.match(report, /需要独立审查/);
   assert.match(report, /docs: example/);
+  fs.mkdirSync(path.join(cwd, "src/data"), { recursive: true });
+  put("src/data/example.json", "{}\n");
+  git("add", "src/data/example.json");
+  git("commit", "-qm", "example asset");
+  assert.match(scope(), /需要独立审查/);
   put("test.WAV", "fixture");
   git("add", "test.WAV");
   git("commit", "-qm", "intermediate");
   git("rm", "test.WAV");
   git("commit", "-qm", "remove fixture");
   assert.throws(scope, /禁止推送/);
+});
+
+test("个人数据库副本和原始音频路径不能混入代码", () => {
+  const { isPrivatePath } = require("./review-scope.cjs");
+  for (const file of [
+    "data/session.json",
+    "nested/phone.sha256",
+    "take.PCM",
+    "library.db-wal",
+    "dir/x.sqlite3-shm",
+    "x.db-journal",
+    "a.caf",
+  ])
+    assert.ok(isPrivatePath(file), file);
+  assert.equal(isPrivatePath("src/data/definitions.json"), false);
 });
