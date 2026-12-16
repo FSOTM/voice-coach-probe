@@ -7,3 +7,10 @@
 *.wav
 __pycache__/
 /captures/
+/data/
+paired.json
+phone.sha256
+*.part
+*.pcm
+*.pem
+*.sqlite3*

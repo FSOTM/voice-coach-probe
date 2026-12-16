@@ -3,6 +3,7 @@ on:
   push:
     paths-ignore:
       - "**.md"
+      - ".gitignore"
       - "desktop/**"
       - "checks/review-scope*.cjs"
       - ".github/workflows/review.yml"

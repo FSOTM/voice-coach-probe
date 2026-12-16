@@ -54,6 +54,12 @@ test("个人数据库副本和原始音频路径不能混入代码", () => {
   for (const file of [
     "data/session.json",
     "nested/phone.sha256",
+    "paired.json",
+    "android/paired.part",
+    "phone/paired.JSON",
+    "audio/" + "f".repeat(64) + ".part",
+    "takes/1735300000000-" + "f".repeat(64) + ".local.part",
+    "cache/voice.part",
     "take.PCM",
     "library.db-wal",
     "dir/x.sqlite3-shm",

@@ -13,11 +13,11 @@ function revision(ref) {
 function isPrivatePath(path) {
   return (
     /^data\//i.test(path) ||
-    /(^|\/)(captures|\.venv|portable_tools|\.env(?:\.[^/]*)?|phone\.sha256|auth\.json|studio\.sqlite3[^/]*)(\/|$)/i.test(
+    /(^|\/)(captures|\.venv|portable_tools|\.env(?:\.[^/]*)?|phone\.sha256|auth\.json|paired\.json|studio\.sqlite3[^/]*)(\/|$)/i.test(
       path,
     ) ||
     /\.(sqlite3?|db)(-(wal|shm|journal))?$/i.test(path) ||
-    /\.(wav|mp3|webm|m4a|flac|ogg|aac|opus|3gp|amr|aiff?|wma|mp4|pcm|caf|raw|mka|wv|pem|jks|keystore|pfx|key|apk|exe)$/i.test(
+    /\.(part|wav|mp3|webm|m4a|flac|ogg|aac|opus|3gp|amr|aiff?|wma|mp4|pcm|caf|raw|mka|wv|pem|jks|keystore|pfx|key|apk|exe)$/i.test(
       path,
     )
   );

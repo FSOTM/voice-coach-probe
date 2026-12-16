@@ -2,12 +2,6 @@ name: VoiceLink review checks
 on:
   pull_request:
     branches: [main]
-    paths:
-      - "desktop/**"
-      - "receiver*.py"
-      - "requirements.txt"
-      - "checks/review-scope*.cjs"
-      - ".github/workflows/review.yml"
   workflow_dispatch:
 permissions:
   contents: read
