@@ -9,7 +9,7 @@ struct Studio(PluginHandle<tauri::Wry>);
 
 #[derive(Serialize, Deserialize)]
 struct Connection {
-    host: Ipv4Addr,
+    routes: Vec<Endpoint>,
     ca: String,
     token: String,
 }
@@ -38,12 +38,55 @@ fn wav(pcm: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "lowercase")]
+enum Kind {
+    Lan,
+    Tailscale,
+    Easytier,
+    Virtual,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy)]
+struct Endpoint {
+    kind: Kind,
+    host: Ipv4Addr,
+}
+
+impl Endpoint {
+    fn valid(self) -> bool {
+        let [a, b, c, _] = self.host.octets();
+        match self.kind {
+            Kind::Tailscale => {
+                a == 100
+                    && (64..=127).contains(&b)
+                    && !matches!((b, c), (100, 0 | 100) | (115, 92 | 93))
+            }
+            _ => self.host.is_private(),
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self.kind {
+            Kind::Lan => "家庭局域网",
+            Kind::Tailscale => "Tailscale",
+            Kind::Easytier => "EasyTier",
+            Kind::Virtual => "虚拟内网",
+        }
+    }
+
+    fn url(self, route: &str) -> String {
+        format!("https://{}:18773/{}", self.host, route)
+    }
+}
+
 fn client(c: &Connection) -> Result<reqwest::Client, String> {
-    if !c.host.is_private()
+    if !(1..=8).contains(&c.routes.len())
+        || !c.routes.iter().all(|r| r.valid())
         || c.token.len() != 64
         || !c.token.bytes().all(|b| b.is_ascii_hexdigit())
     {
-        return Err("无效的局域网配对信息".into());
+        return Err("无效的私网配对信息，请刷新电脑二维码".into());
     }
     let ca = STANDARD.decode(&c.ca).map_err(|_| "证书格式不正确")?;
     let cert = reqwest::Certificate::from_der(&ca).map_err(|_| "无法读取证书")?;
@@ -53,26 +96,56 @@ fn client(c: &Connection) -> Result<reqwest::Client, String> {
         .redirect(reqwest::redirect::Policy::none())
         .tls_built_in_root_certs(false)
         .add_root_certificate(cert)
-        .timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| e.to_string())
 }
 
 async fn request(c: &Connection, route: &str, data: Vec<u8>) -> Result<Value, String> {
-    let resp = client(c)?
-        .post(format!("https://{}:18773/{}", c.host, route))
-        .bearer_auth(&c.token)
-        .body(data)
-        .send()
-        .await
-        .map_err(|_| "连接失败，请检查同一局域网、电脑接收端和配对证书")?;
-    if !resp.status().is_success() {
-        return Err(format!(
-            "电脑拒绝请求（{}），请检查配对是否过期",
-            resp.status()
-        ));
+    let http = client(c)?;
+    let mut routes = c.routes.clone();
+    routes.sort_by_key(|r| r.kind);
+    // Start the TLS checks together. Only the selected path gets credentials or audio.
+    let mut checks = Vec::new();
+    for endpoint in routes {
+        let probe = http
+            .get(endpoint.url("probe"))
+            .timeout(Duration::from_millis(if endpoint.kind == Kind::Lan {
+                1500
+            } else {
+                5000
+            }));
+        checks.push((endpoint,tauri::async_runtime::spawn(async move {
+            matches!(probe.send().await,Ok(response) if response.status()==reqwest::StatusCode::NO_CONTENT)
+        })));
     }
-    resp.json().await.map_err(|_| "回执无效".into())
+    for (endpoint, check) in checks {
+        if !check.await.map_err(|_| "检查网络时发生错误")? {
+            continue;
+        }
+        let result = http
+            .post(endpoint.url(route))
+            .bearer_auth(&c.token)
+            .body(data.clone())
+            .send()
+            .await;
+        let resp = match result {
+            Ok(resp) => resp,
+            Err(e) if e.is_connect() || route == "take" => continue,
+            Err(_) => return Err("配对回执丢失，请检查电脑状态并重新扫码".into()),
+        };
+        if !resp.status().is_success() {
+            return Err(format!(
+                "电脑拒绝请求（{}），请刷新电脑配对页后重新扫码",
+                resp.status()
+            ));
+        }
+        let mut reply: Value = resp.json().await.map_err(|_| "回执无效")?;
+        reply["network"] = json!(endpoint.label());
+        reply["host"] = json!(endpoint.host);
+        return Ok(reply);
+    }
+    Err("未能验证电脑。请检查接收端、家庭网络或 Tailscale 连接。接收端重启后需重新扫码。".into())
 }
 
 #[tauri::command]
@@ -122,13 +195,13 @@ async fn studio(
         "status" => Ok(json!({"audio":audio.is_file(),"paired":config.is_file()})),
         "pair" => {
             let mut c: Connection = serde_json::from_str(ticket.as_deref().unwrap_or(""))
-                .map_err(|_| "请扫描练习室局域网验证版二维码")?;
+                .map_err(|_| "请扫描电脑上的 VoiceLink 配对码")?;
             let reply = request(&c, "pair", vec![]).await?;
             c.token = reply["session"].as_str().ok_or("配对回执无效")?.to_owned();
             client(&c)?;
             fs::write(config, serde_json::to_vec(&c).map_err(|e| e.to_string())?)
                 .map_err(|e| e.to_string())?;
-            Ok(json!({"host":c.host}))
+            Ok(json!({"host":reply["host"],"network":reply["network"]}))
         }
         "send" => {
             let c: Connection = serde_json::from_slice(&fs::read(config).map_err(|_| "请先扫码")?)
@@ -152,9 +225,10 @@ pub fn run() {
             tauri::plugin::Builder::<tauri::Wry>::new("studio")
                 .setup(|app, api| {
                     #[cfg(target_os = "android")]
-                    app.manage(Studio(
-                        api.register_android_plugin("io.voicecoach.probe", "StudioPlugin")?,
-                    ));
+                    app.manage(Studio(api.register_android_plugin(
+                        "io.voicecoach.linkprobe",
+                        "StudioPlugin",
+                    )?));
                     Ok(())
                 })
                 .build(),

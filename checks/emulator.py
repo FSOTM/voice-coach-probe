@@ -40,7 +40,17 @@ def wait(expr,timeout=15):
     raise RuntimeError(expr+" | "+str(ui("document.getElementById('message')?.textContent")))
 
 
-app="io.voicecoach.probe"
+app="io.voicecoach.linkprobe"
+# Only the disposable emulator uses this fixture. Both aliases end at the
+# runner's loopback TLS server. The isolated AVD never joins a real tailnet.
+adb("root")
+adb("wait-for-device")
+assert adb("shell","id","-u")=="0"
+def redirect(op,ip,dest):
+    adb("shell","iptables","-t","nat",op,"OUTPUT","-d",ip,"-p","tcp","--dport","18773",
+        "-j","DNAT","--to-destination","10.0.2.2:"+dest)
+redirect("-A","100.90.0.1","18773")
+redirect("-A","10.0.2.2","18772")
 adb("install","-r",sys.argv[1])
 adb("shell","pm","grant",app,"android.permission.RECORD_AUDIO")
 adb("shell","am","start","-W","-n",app+"/.MainActivity")
@@ -65,7 +75,8 @@ ticket=html.unescape(re.search(r'<textarea readonly>([^<]+)',qr)[1])
 ui('el("ticket").value='+json.dumps(ticket)+';el("pair").click();true')
 print("Pair clicked:",ui('el("message").textContent'),flush=True)
 wait("paired===true")
-print("Pair over TLS succeeded",flush=True)
+assert "Tailscale" in ui('el("message").textContent')
+print("TLS pairing fell back to simulated Tailscale",flush=True)
 ui('el("record").click()')
 wait("recording===true")
 time.sleep(1.4)
@@ -76,8 +87,13 @@ wait('!el("play").disabled')
 assert "正在回放" in ui('el("message").textContent'), ui('el("message").textContent')
 print('Playback returned:',ui('el("message").textContent'),flush=True)
 for trial in range(2):
+    if trial==1:
+        redirect("-D","10.0.2.2","18772")
     ui('el("send").click()')
     wait('!el("send").disabled && el("message").textContent.includes("校验一致")',22)
+    expected=["Tailscale","家庭局域网"][trial]
+    assert expected in ui('el("message").textContent')
+    print("Selected route:",expected,flush=True)
 recordings=list(Path("captures").glob("*.wav"))
 assert len(recordings)==1
 raw=recordings[0].read_bytes()

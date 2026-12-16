@@ -22,7 +22,7 @@ class Transport(unittest.TestCase):
         self.tls, self.ca=issue_tls(self.ip)
         self.server=Receiver((str(self.ip),0),Handler)
         self.server.tls=self.tls
-        self.server.pair=Pair(self.ip,self.ca)
+        self.server.pair=Pair([{"kind":"lan","host":str(self.ip)}],self.ca)
         self.server.local=False
         self.server.folder=self.folder
         self.server.subnet=ipaddress.ip_network("127.0.0.1/32")

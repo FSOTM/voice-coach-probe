@@ -1,5 +1,7 @@
 """One-phone, time-limited Android LAN test. Does not use the main library."""
 import argparse
+from contextlib import ExitStack
+import subprocess
 import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -22,7 +24,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 import segno
 
 
-def issue_tls(ip):
+def issue_tls(ip, *others):
     now = datetime.now(timezone.utc)
     root, leaf = [ec.generate_private_key(ec.SECP256R1()) for _ in range(2)]
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Voice Probe")])
@@ -33,7 +35,7 @@ def issue_tls(ip):
     ca = (cert(root, name).add_extension(x509.BasicConstraints(ca=True,path_length=0), True)
           .sign(root, hashes.SHA256()))
     server_name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, str(ip))])
-    server_cert = (cert(leaf, server_name).add_extension(x509.SubjectAlternativeName([x509.IPAddress(ip)]),False)
+    server_cert = (cert(leaf, server_name).add_extension(x509.SubjectAlternativeName([x509.IPAddress(addr) for addr in (ip,*others)]),False)
                    .add_extension(x509.BasicConstraints(ca=False,path_length=None),True).sign(root,hashes.SHA256()))
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     with tempfile.TemporaryDirectory() as tmp:
@@ -45,8 +47,10 @@ def issue_tls(ip):
 
 
 class Pair:
-    def __init__(self, host, ca):
-        self.host, self.ca = str(host), ca
+    def __init__(self, routes, ca):
+        self.routes, self.ca = routes, ca
+        labels={"lan":"家庭局域网","tailscale":"Tailscale","easytier":"EasyTier","virtual":"虚拟内网"}
+        self.labels=" · ".join(dict.fromkeys(labels[r["kind"]] for r in routes))
         self.lock = threading.Lock()
         self.session = None
         self.issued = 0
@@ -60,7 +64,7 @@ class Pair:
             if self.code is None or time.monotonic() - self.issued >= 300:
                 self.issued = time.monotonic()
                 self.code = secrets.token_hex(32)
-            return json.dumps(dict(host=self.host, ca=self.ca, token=self.code),separators=(",",":"))
+            return json.dumps(dict(routes=self.routes, ca=self.ca, token=self.code),separators=(",",":"))
 
     def redeem(self, auth):
         with self.lock:
@@ -98,6 +102,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def do_GET(self):
+        if not self.server.local and self.path=="/probe":
+            self.send_response(204)
+            self.end_headers()
+            return
         if not self.server.local or self.headers.get("Host") != "127.0.0.1:18774" or self.path!="/":
             return self.reply(403,{})
         pair = self.server.pair
@@ -105,16 +113,16 @@ class Handler(BaseHTTPRequestHandler):
         content = f"<p>已配对 · 已接收 {pair.count} 条。刷新查看接收数量。</p>"
         if code:
             image = io.BytesIO()
-            segno.make_qr(code).save(image,kind="png",scale=5)
+            segno.make_qr(code).save(image,kind="png",scale=6)
             url = base64.b64encode(image.getvalue()).decode()
-            content = f"""<p>同一家庭网络 · 用 Android 验证版扫码 · 五分钟有效</p>
-              <img width="360" src="data:image/png;base64,{url}">
+            content = f"""<p>用 VoiceLink 内的「扫描电脑二维码」配对 · 五分钟有效</p>
+              <img width="460" src="data:image/png;base64,{url}">
               <details><summary>无法扫码？复制配对信息</summary><textarea readonly>{code}</textarea></details>"""
-        page = f"""<!doctype html><meta charset="UTF-8"><title>局域网录音验证</title>
+        page = f"""<!doctype html><meta charset="UTF-8"><title>VoiceLink 配对</title>
         <style>body{{font:16px system-ui;text-align:center;background:#f4f5fc;color:#192449;margin:6vh auto}}
         img,textarea{{max-width:90%;border-radius:14px}}textarea{{width:460px;height:120px}}summary{{cursor:pointer;margin:12px}}</style>
-        <h1>声线练习室 · 局域网验证</h1>{content}
-        <p>仅限本人设备。请勿分享二维码。关闭接收端后配对失效。</p>"""
+        <h1>声线练习室 · 连接电脑</h1><p>可选线路　{pair.labels}</p>{content}
+        <p>仅限本人设备。请勿分享二维码。过期请刷新。关闭接收端后配对失效。</p>"""
         self.reply(200,page.encode(),"text/html; charset=utf-8")
 
     def do_POST(self):
@@ -135,9 +143,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400,{})
         if not 9644<=size<=2880044:
             return self.reply(413,{})
-        data=self.rfile.read(size)
         if not p.session or not secrets.compare_digest(auth,"Bearer "+p.session):
             return self.reply(403,{})
+        data=self.rfile.read(size)
         if len(data)!=size or not valid_wave(data):
             return self.reply(415,{})
         digest=hashlib.sha256(data).hexdigest()
@@ -166,45 +174,121 @@ class Receiver(ThreadingHTTPServer):
             pass
 
 
-def serve(address, folder, launch=False, emulator=False):
-    nic=ipaddress.IPv4Interface(address)
-    if emulator:
-        if str(nic)!="127.0.0.1/32":
-            raise ValueError("Emulator mode requires loopback")
-        ip=ipaddress.IPv4Address("10.0.2.2")
-    else:
-        ip=nic.ip
-        if not any(nic.network.subnet_of(ipaddress.ip_network(net)) for net in
-                   ("10.0.0.0/8","192.168.0.0/16","172.16.0.0/12")):
-            raise ValueError("Use the home adapter's private IPv4 address and prefix")
+def private_interface(value):
+    nic=ipaddress.IPv4Interface(value)
+    if not any(nic.network.subnet_of(ipaddress.ip_network(net)) for net in
+               ("10.0.0.0/8","192.168.0.0/16","172.16.0.0/12")):
+        raise ValueError("Use the trusted adapter's private IPv4 address and prefix")
+    return nic
+
+
+def tailscale_ip(exe):
+    state=json.loads(subprocess.check_output([exe,"status","--json"],timeout=6))
+    if state["BackendState"]!="Running":
+        raise ValueError("Tailscale is offline")
+    for address in state["Self"]["TailscaleIPs"]:
+        ip=ipaddress.ip_address(address)
+        if ip in ipaddress.ip_network("100.64.0.0/10") and not any(
+                ip in ipaddress.ip_network(net) for net in
+                ("100.100.0.0/24","100.100.100.0/24","100.115.92.0/23")):
+            return ip
+    raise ValueError("No supported Tailscale IPv4 address")
+
+
+def forward(exe, port):
+    target=f"tcp://127.0.0.1:{port}"
+    proc=subprocess.Popen([exe,"serve","--tcp=18773","--yes",target],stdin=subprocess.DEVNULL)
+    try:
+        for _ in range(20):
+            if proc.poll() is not None:
+                raise RuntimeError("Tailscale Serve stopped")
+            config=json.loads(subprocess.check_output([exe,"serve","status","--json"],timeout=4))
+            if any(s.get("TCP",{}).get("18773",{}).get("TCPForward")==target.removeprefix("tcp://")
+                   for s in config.get("Foreground",{}).values()):
+                return proc
+            time.sleep(.2)
+        raise RuntimeError("Tailscale did not confirm the temporary TCP forward")
+    except BaseException:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait()
+        raise
+
+
+def serve(links, folder, launch=False, emulator=False, tailscale=None):
     folder.mkdir(parents=True,exist_ok=True)
-    tls,ca=issue_tls(ip)
-    with Receiver((str(nic.ip),18773),Handler) as lan, ThreadingHTTPServer(("127.0.0.1",18774),Handler) as control:
-        lan.tls,lan.subnet,lan.folder=tls,nic.network,folder
-        lan.local,control.local=False,True
-        lan.pair=control.pair=Pair(ip,ca)
-        for service in (control,lan):
+    with ExitStack() as stack:
+        control=stack.enter_context(ThreadingHTTPServer(("127.0.0.1",18774),Handler))
+        control.local=True
+        servers=[]
+        routes=[]
+        tunnel=None
+
+        def attach(nic,kind,ip,port):
+            server=stack.enter_context(Receiver((str(nic.ip),port),Handler))
+            server.subnet,server.folder,server.local=nic.network,folder,False
+            servers.append(server)
+            routes.append({"kind":kind,"host":str(ip)})
+            return server
+
+        loop=ipaddress.IPv4Interface("127.0.0.1/32")
+        if emulator:
+            if links or tailscale:
+                raise ValueError("Emulator mode is loopback only")
+            attach(loop,"lan","10.0.2.2",18773)
+            routes.append({"kind":"tailscale","host":"100.90.0.1"})
+        for kind,addr in links:
+            nic=private_interface(addr)
+            if kind not in ("lan","easytier","virtual"):
+                raise ValueError("Unknown adapter")
+            try:
+                attach(nic,kind,nic.ip,18773)
+            except OSError as exc:
+                print(f"Skipping unavailable {kind} adapter: {exc}",flush=True)
+        if tailscale:
+            try:
+                ip=tailscale_ip(tailscale)
+                proxy=attach(loop,"tailscale",ip,0)
+                try:
+                    tunnel=forward(tailscale,proxy.server_port)
+                    stack.callback(tunnel.wait)
+                    stack.callback(tunnel.terminate)
+                except BaseException:
+                    servers.pop()
+                    routes.pop()
+                    raise
+            except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as exc:
+                print(f"Tailscale unavailable: {exc}",flush=True)
+        if not 1<=len(routes)<=8:
+            raise RuntimeError("Select 1 to 8 reachable trusted adapters")
+        tls,ca=issue_tls(*(ipaddress.IPv4Address(r["host"]) for r in routes))
+        pair=Pair(routes,ca)
+        for service in servers+[control]:
+            service.pair=pair
+            service.tls=tls
             threading.Thread(target=service.serve_forever,daemon=True).start()
+            stack.callback(service.shutdown)
         url="http://127.0.0.1:18774/"
-        print(f"Pair locally: {url} | {nic.ip}:18773 | 60 minutes",flush=True)
+        print(f"Pair locally: {url} | {pair.labels} | 60 minutes",flush=True)
         if launch:
             webbrowser.open(url)
         try:
-            time.sleep(3600)
+            end=time.monotonic()+3600
+            while time.monotonic()<end:
+                if tunnel and tunnel.poll() is not None:
+                    print("Tailscale forwarding ended. Restart the receiver to restore this route.",flush=True)
+                    tunnel=None
+                time.sleep(1)
         except KeyboardInterrupt:
             pass
-        finally:
-            for service in (control,lan):
-                service.shutdown()
 
 
 if __name__=="__main__":
     args=argparse.ArgumentParser()
-    args.add_argument("--lan",help="private LAN IPv4/prefix")
+    args.add_argument("--link",action="append",nargs=2,default=[],metavar=("TYPE","IP/PREFIX"))
+    args.add_argument("--tailscale",type=Path,help="Tailscale executable for tailnet-only TCP forwarding")
     args.add_argument("--emulator",action="store_true")
     args.add_argument("--open",action="store_true")
     args.add_argument("--dir",type=Path,default=Path(__file__).resolve().parent/"captures")
     options=args.parse_args()
-    if bool(options.lan)==options.emulator:
-        args.error("choose --lan or --emulator")
-    serve(options.lan or "127.0.0.1/32",options.dir,options.open,options.emulator)
+    serve(options.link,options.dir,options.open,options.emulator,options.tailscale)

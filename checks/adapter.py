@@ -23,7 +23,7 @@ def check(nic,folder):
     with receiver.Receiver((str(ip),18773),receiver.Handler) as server:
         server.tls,server.subnet,server.folder=tls,nic.network,folder
         server.local=False
-        server.pair=receiver.Pair(ip,ca)
+        server.pair=receiver.Pair([{"kind":"lan","host":str(ip)}],ca)
         thread=Thread(target=server.serve_forever,daemon=True)
         thread.start()
         try:

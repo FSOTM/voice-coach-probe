@@ -50,16 +50,16 @@ async function act(name) {
       await run("play");
       say("正在回放上次录音。");
     } else if (name === "send") {
-      say("正在传输原音…");
+      say("正在选择线路并传输原音…");
       const s = await run("send");
-      say("电脑已接收，校验一致 · " + s.sha256.slice(0, 10));
+      say("通过 " + s.network + " 发送，电脑已接收，校验一致 · " + s.sha256.slice(0, 10));
     } else {
       const code = name === "scan" ? (await run("scan")).text : el("ticket").value.trim();
-      say("正在验证电脑…");
+      say("正在检查可用线路并验证电脑…");
       const r = await run("pair", code);
       paired = true;
       el("ticket").value = "";
-      say("已连接 " + r.host + "。点击发送才会传输录音。");
+      say("已连接 " + r.network + " · " + r.host + "。点击发送才会传输录音。");
     }
   } catch (e) {
     say(String(e));

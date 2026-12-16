@@ -1,4 +1,4 @@
-package io.voicecoach.probe
+package io.voicecoach.linkprobe
 
 import android.Manifest
 import android.app.Activity

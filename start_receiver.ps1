@@ -1,21 +1,36 @@
-param([string]$Address, [switch]$Check)
+param([string]$Address, [switch]$Check, [switch]$NoOpen, [switch]$TailscaleOnly)
 $ErrorActionPreference = 'Stop'
 $python = Join-Path $PSScriptRoot '..\.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $python)) { throw 'Project .venv missing. See README.md.' }
-$links = @(Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | ForEach-Object {
-    $index = $_.ifIndex
-    $profile = Get-NetConnectionProfile -InterfaceIndex $index -ErrorAction SilentlyContinue
-    if ($profile.NetworkCategory -eq 'Private') {
-        Get-NetIPAddress -InterfaceIndex $index -AddressFamily IPv4 -AddressState Preferred |
-          Where-Object { $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' -and
-                         (-not $Address -or $_.IPAddress -eq $Address) }
+if ($TailscaleOnly -and $Address) { throw 'Choose -Address or -TailscaleOnly.' }
+$options = @()
+if (-not $TailscaleOnly) {
+    foreach ($card in (Get-NetAdapter | Where-Object Status -eq 'Up')) {
+        $profile = Get-NetConnectionProfile -InterfaceIndex $card.ifIndex -ErrorAction SilentlyContinue
+        if ($profile.NetworkCategory -ne 'Private') { continue }
+        if ($card.HardwareInterface) { $kind = 'lan' }
+        elseif ($card.InterfaceDescription -match '^EasyTier') { $kind = 'easytier' }
+        elseif ($Address) { $kind = 'virtual' }
+        else { continue }
+        $addresses = Get-NetIPAddress -InterfaceIndex $card.ifIndex -AddressFamily IPv4 -AddressState Preferred -ErrorAction SilentlyContinue
+        foreach ($ip in $addresses) {
+            if ($Address -and $ip.IPAddress -ne $Address) { continue }
+            if ($ip.IPAddress -notmatch '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)') { continue }
+            $options += @('--link', $kind, "$($ip.IPAddress)/$($ip.PrefixLength)")
+            Write-Host "Detected $kind on $($card.InterfaceAlias)"
+        }
     }
-})
-if ($links.Count -ne 1) {
-    $links | Select-Object InterfaceAlias,IPAddress | Format-Table
-    throw 'Select one trusted home adapter with -Address. Public and virtual networks are excluded.'
 }
-$lan = "$($links[0].IPAddress)/$($links[0].PrefixLength)"
-if ($Check) { Write-Host "Selected home network: $lan"; exit 0 }
-& $python -B (Join-Path $PSScriptRoot 'receiver.py') --lan $lan --open
+$ts = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
+if (-not $Address -and (Test-Path -LiteralPath $ts)) {
+    $state = & $ts status --json | ConvertFrom-Json
+    if ($LASTEXITCODE -eq 0 -and $state.BackendState -eq 'Running') {
+        $options += @('--tailscale', $ts)
+        Write-Host 'Detected Tailscale'
+    }
+}
+if (-not $options.Count) { throw 'No trusted adapter available. Connect Tailscale or a private home network.' }
+if ($Check) { exit 0 }
+if (-not $NoOpen) { $options += '--open' }
+& $python -B (Join-Path $PSScriptRoot 'receiver.py') @options
 exit $LASTEXITCODE
