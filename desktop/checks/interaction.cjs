@@ -232,6 +232,31 @@ function tone(hz) {
     await p.locator(".trendDot").first().click();
     assert.equal(await p.evaluate(() => page), "analysis");
     await nav("classroom");
+    const before = await p.evaluate(() => {
+      const t = byId(prefs.b),
+        old = t.duration;
+      t.duration = 0; // A migrated compressed file with a populated measurement cache.
+      const duration = buildLesson("listen").tracks[0].duration;
+      t.duration = old;
+      const other = recordings().find((row) => row.id !== t.id);
+      const prior = other.lesson;
+      other.lesson = "class-actor-0";
+      navigate("growth");
+      selectTake(other);
+      const scope = document.querySelector("#trend p").textContent;
+      navigate("library");
+      search = "日本声优表演";
+      const found = results(false).includes("对谁说这句话");
+      other.lesson = prior;
+      selectTake(t);
+      navigate("classroom");
+      return { duration, correctTrend: scope.includes("对谁说这句话"), found };
+    });
+    assert.deepEqual(before, {
+      duration: 3.5,
+      correctTrend: true,
+      found: true,
+    });
     const chooseTeacher = (key) =>
       p.locator('[data-action=teacher][data-id="' + key + '"]').click();
     assert.equal(await p.locator(".facultyCard").count(), 3);
