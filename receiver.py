@@ -10,6 +10,7 @@ import io
 import os
 import ipaddress
 import json
+import queue
 from pathlib import Path
 import secrets
 import ssl
@@ -341,19 +342,66 @@ def announce(ip,ca):
     return zc
 
 
-def adapters():
-    script=Path(__file__).with_name("adapters.ps1")
-    if not script.is_file():
-        script=Path(__file__).parent.parent/"desktop"/"adapters.ps1"
-    shell=Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
-    result=subprocess.check_output([shell,"-NoProfile","-NonInteractive","-Command",
-                                    script.read_text(encoding="utf-8")],timeout=10)
-    links=[]
-    for line in result.decode("ascii").splitlines():
-        kind,addr=line.split()
-        if kind in ("lan","easytier"):
-            links.append((kind,str(private_interface(addr))))
-    return sorted(set(links))
+class AdapterProbe:
+    """Pay the Windows PowerShell startup cost once. Recheck trust on every scan."""
+    def __init__(self):
+        self.proc = None
+
+    def start(self):
+        script = Path(__file__).with_name("adapters.ps1")
+        if not script.is_file():
+            script = Path(__file__).parent.parent/"desktop"/"adapters.ps1"
+        shell = Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
+        code = ("$ErrorActionPreference='Stop'\nwhile ([Console]::ReadLine() -eq 'scan') {\n"
+                + script.read_text(encoding="utf-8") +
+                "\n[Console]::WriteLine('END')\n}")
+        self.proc = subprocess.Popen([shell, "-NoProfile", "-NonInteractive", "-Command", code],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.lines = queue.Queue()
+        threading.Thread(target=self.read, args=(self.proc.stdout, self.lines), daemon=True).start()
+
+    @staticmethod
+    def read(stream, lines):
+        try:
+            for line in stream:
+                lines.put(line.strip())
+        finally:
+            lines.put(None)
+
+    def close(self):
+        proc, self.proc = self.proc, None
+        if proc is not None:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+            proc.stdin.close()
+            proc.stdout.close()
+
+    def scan(self, stop):
+        # Allow a slow initial shell launch only while there are no trusted LAN routes.
+        deadline = time.monotonic() + (65 if self.proc is None else 10)
+        try:
+            if self.proc is None:
+                self.start()
+            self.proc.stdin.write(b"scan\n")
+            self.proc.stdin.flush()
+            links = []
+            while not stop.is_set() and time.monotonic() < deadline:
+                try:
+                    line = self.lines.get(timeout=.2)
+                except queue.Empty:
+                    continue
+                if line is None:
+                    break
+                if line == b"END":
+                    return sorted(set(links))
+                kind, addr = line.decode("ascii").split()
+                if kind in ("lan", "easytier"):
+                    links.append((kind, str(private_interface(addr))))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        self.close()
+        return []
 
 
 class LiveRoutes:
@@ -425,12 +473,7 @@ class LiveRoutes:
                 except Exception as exc:
                     print(f"LAN discovery unavailable: {exc}",flush=True)
 
-    def refresh(self,auto,links,skip_easy):
-        if auto:
-            try:
-                links=adapters()
-            except (OSError,ValueError,subprocess.SubprocessError):
-                links=[]  # Do not retain a LAN listener after losing its trusted profile.
+    def refresh(self,links,skip_easy):
         if skip_easy:
             links=[key for key in links if key[0]!="easytier"]
         tail=None
@@ -454,13 +497,20 @@ def serve_live(links,folder,launch,tailscale,state,auto,skip_easy):
         control.pair=Pair([],ca,state)
         control.pair.mode="both" if auto and tailscale else "lan" if auto else "tailscale" if tailscale else "manual"
         manager=LiveRoutes(control.pair,folder,state,tailscale)
+        probe=AdapterProbe()
         threading.Thread(target=control.serve_forever,daemon=True).start()
         try:
             if launch: webbrowser.open("http://127.0.0.1:18774/")
+            if auto and tailscale:
+                manager.refresh([],skip_easy)
             while not control.stop.is_set():
-                manager.refresh(auto,links,skip_easy)
+                current=probe.scan(control.stop) if auto else links
+                if control.stop.is_set():
+                    break
+                manager.refresh(current,skip_easy)
                 control.stop.wait(12)
         finally:
+            probe.close()
             manager.close()
             control.shutdown()
 

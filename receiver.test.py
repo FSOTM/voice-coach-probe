@@ -15,6 +15,25 @@ from receiver import Pair, Receiver, Handler, issue_tls, valid_wave, private_int
 
 
 class Routes(unittest.TestCase):
+    def test_scans_are_fresh_and_fail_closed(self):
+        from receiver import AdapterProbe
+        from threading import Event
+        from unittest.mock import Mock
+        import queue
+        probe = AdapterProbe()
+        proc = probe.proc = Mock()
+        proc.poll.return_value = None
+        probe.lines = queue.Queue()
+        for line in [b"lan 192.168.1.3/24", b"END", b"END",
+                     b"lan 192.168.1.3/24", b"lan 8.8.8.8/24", b"END"]:
+            probe.lines.put(line)
+        stop = Event()
+        self.assertEqual(probe.scan(stop), [("lan","192.168.1.3/24")])
+        self.assertEqual(probe.scan(stop), [])
+        self.assertEqual(probe.scan(stop), [])
+        self.assertIsNone(probe.proc)
+        proc.kill.assert_called_once()
+
     def test_addresses_change_without_a_new_ticket(self):
         from receiver import LiveRoutes,service_name
         import receiver
