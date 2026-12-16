@@ -24,7 +24,7 @@ jobs:
       - name: Toolchains
         run: |
           rustup target add aarch64-linux-android x86_64-linux-android
-          sdkmanager "ndk;27.2.12479018"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" > /tmp/ndk.log
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
