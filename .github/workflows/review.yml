@@ -27,7 +27,7 @@ jobs:
           python-version: "3.12"
       - name: Run local-only checks with synthetic inputs
         run: |
-          node --test checks/review-scope.test.cjs
+          node --test checks/review-scope.test.cjs desktop/checks/coach.test.cjs
           python -m pip install -r requirements.txt numpy==2.2.6 praat-parselmouth==0.4.7
           python -B desktop/acoustics.test.py
           python -B receiver.test.py

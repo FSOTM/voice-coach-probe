@@ -29,8 +29,7 @@ pub fn run(packet: Value) -> Res<Value> {
     if written.is_err() || !output.status.success() {
         return Err("无法连接老师。请确认默认 WSL 中的 Node.js 与 Codex 已安装且已登录。".into());
     }
-    let result: Value = serde_json::from_slice(&output.stdout)
-        .map_err(|_| "未收到可用的回复，请检查 WSL 中的 Codex。")?;
+    let result = voicelink_studio::coach_result(&output.stdout)?;
     if let Some(message) = result["error"].as_str() {
         return Err(message.to_owned());
     }
