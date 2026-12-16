@@ -1,5 +1,10 @@
 package io.voicecoach.voicelink
 
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.atomic.AtomicBoolean
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
@@ -42,6 +47,49 @@ class StudioPlugin(private val host: Activity) : Plugin(host) {
 
     private val raw get() = File(host.cacheDir, "voice.pcm")
     private val rate = 48000
+
+    // Discovery returns a candidate only. Rust checks its address and pinned TLS identity.
+    @Suppress("DEPRECATION")
+    @Command
+    fun discover(invoke: Invoke) {
+        val expected = invoke.getArgs().getString("service")
+        val manager = host.getSystemService(android.content.Context.NSD_SERVICE) as NsdManager
+        val handler = Handler(Looper.getMainLooper())
+        val done = AtomicBoolean()
+        val resolving = AtomicBoolean()
+        lateinit var listener: NsdManager.DiscoveryListener
+        fun finish(address: String? = null) {
+            if (!done.compareAndSet(false, true)) return
+            runCatching { manager.stopServiceDiscovery(listener) }
+            invoke.resolve(JSObject().apply { put("host", address ?: "") })
+        }
+        listener = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(type: String) {}
+            override fun onDiscoveryStopped(type: String) { finish() }
+            override fun onServiceLost(info: NsdServiceInfo) {}
+            override fun onStartDiscoveryFailed(type: String, code: Int) { finish() }
+            override fun onStopDiscoveryFailed(type: String, code: Int) { finish() }
+            override fun onServiceFound(info: NsdServiceInfo) {
+                if (info.serviceName != expected || done.get() || !resolving.compareAndSet(false,true)) return
+                runCatching {
+                    manager.resolveService(info, object : NsdManager.ResolveListener {
+                        override fun onResolveFailed(service: NsdServiceInfo, code: Int) { resolving.set(false) }
+                        override fun onServiceResolved(service: NsdServiceInfo) {
+                            if (service.port != 18773 || service.serviceName != expected) return
+                            val address = if (Build.VERSION.SDK_INT >= 34) {
+                                service.hostAddresses.firstOrNull { it is java.net.Inet4Address }
+                            } else service.host
+                            finish(address?.hostAddress)
+                        }
+                    })
+                }.onFailure { finish() }
+            }
+        }
+        handler.postDelayed({ finish() }, 3200)
+        runCatching {
+            manager.discoverServices("_voicelink._tcp.", NsdManager.PROTOCOL_DNS_SD, listener)
+        }.onFailure { finish() }
+    }
 
     @Command
     fun network(invoke: Invoke) {

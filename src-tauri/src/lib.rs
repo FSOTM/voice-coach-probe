@@ -47,7 +47,7 @@ enum Kind {
     Virtual,
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 struct Endpoint {
     kind: Kind,
     host: Ipv4Addr,
@@ -101,7 +101,7 @@ fn client(c: &Connection) -> Result<reqwest::Client, String> {
         .map_err(|e| e.to_string())
 }
 
-async fn request(c: &Connection, route: &str, data: Vec<u8>) -> Result<Value, String> {
+async fn request(c: &Connection, route: &str, data: &[u8]) -> Result<Value, String> {
     let http = client(c)?;
     let mut routes = c.routes.clone();
     routes.sort_by_key(|r| r.kind);
@@ -126,7 +126,7 @@ async fn request(c: &Connection, route: &str, data: Vec<u8>) -> Result<Value, St
         let result = http
             .post(endpoint.url(route))
             .bearer_auth(&c.token)
-            .body(data.clone())
+            .body(data.to_vec())
             .send()
             .await;
         let resp = match result {
@@ -148,7 +148,73 @@ async fn request(c: &Connection, route: &str, data: Vec<u8>) -> Result<Value, St
         reply["host"] = json!(endpoint.host);
         return Ok(reply);
     }
-    Err("未能验证电脑。请检查接收端、家庭网络或 Tailscale 连接。".into())
+    Err(OFFLINE.into())
+}
+
+static CONFIG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+const OFFLINE: &str = "暂时无法连接电脑，正在等待网络恢复。请检查电脑接收端和私网连接。";
+
+fn updated(c: &Connection, reply: &Value) -> Option<Vec<Endpoint>> {
+    let mut live: Vec<Endpoint> = serde_json::from_value(reply.get("routes")?.clone()).ok()?;
+    if !(1..=8).contains(&live.len()) || live.iter().any(|r| !r.valid()) {
+        return None;
+    }
+    // Retain a fallback per missing transport while a network is temporarily down.
+    for old in &c.routes {
+        if live.len() < 8 && !live.iter().any(|r| r.kind == old.kind) {
+            live.push(*old)
+        }
+    }
+    live.sort_by_key(|r| r.kind);
+    Some(live)
+}
+
+async fn connected(
+    plugin: &PluginHandle<tauri::Wry>,
+    config: &std::path::Path,
+    mut c: Connection,
+    route: &str,
+    data: Vec<u8>,
+) -> Result<Value, String> {
+    let response = request(&c, route, &data).await;
+    let reply = match response {
+        Err(e) if e == OFFLINE => {
+            let service = format!("VoiceLink-{}", &digest(c.ca.as_bytes())[..16]);
+            let hint: Value = plugin
+                .run_mobile_plugin_async("discover", json!({"service":service}))
+                .await
+                .map_err(|_| OFFLINE)?;
+            let host: Ipv4Addr = hint["host"]
+                .as_str()
+                .unwrap_or("")
+                .parse()
+                .map_err(|_| OFFLINE)?;
+            if !host.is_private() {
+                return Err(OFFLINE.into());
+            }
+            let candidate = Connection {
+                routes: vec![Endpoint {
+                    host,
+                    kind: Kind::Lan,
+                }],
+                ca: c.ca.clone(),
+                token: c.token.clone(),
+            };
+            request(&candidate, route, &data).await?
+        }
+        r => r?,
+    };
+    if let Some(routes) = updated(&c, &reply) {
+        if routes != c.routes {
+            let _guard = CONFIG_LOCK.lock().map_err(|_| "保存连接失败")?;
+            let current = connection(config)?;
+            if current.token == c.token && current.ca == c.ca && current.routes == c.routes {
+                c.routes = routes;
+                save(config, &serde_json::to_vec(&c).map_err(|e| e.to_string())?)?;
+            }
+        }
+    }
+    Ok(reply)
 }
 
 fn io_error(err: std::io::Error) -> String {
@@ -313,13 +379,17 @@ async fn studio(
         "pair" => {
             let mut c: Connection = serde_json::from_str(ticket.as_deref().unwrap_or(""))
                 .map_err(|_| "请扫描电脑的配对码，下载码无法配对")?;
-            let reply = request(&c, "pair", vec![]).await?;
+            let reply = request(&c, "pair", &[]).await?;
             c.token = reply["session"].as_str().ok_or("配对回执无效")?.to_owned();
+            if let Some(routes) = updated(&c, &reply) {
+                c.routes = routes;
+            }
             client(&c)?;
+            let _guard = CONFIG_LOCK.lock().map_err(|_| "保存连接失败")?;
             save(&config, &serde_json::to_vec(&c).map_err(|e| e.to_string())?)?;
             Ok(json!({"network":reply["network"]}))
         }
-        "ping" => request(&connection(&config)?, "status", vec![]).await,
+        "ping" => connected(plugin, &config, connection(&config)?, "status", vec![]).await,
         "play" | "send" => {
             let take = history(&folder, &target)?
                 .into_iter()
@@ -343,7 +413,7 @@ async fn studio(
             {
                 return Err("自动发送目标已改变，请手动确认".into());
             }
-            let reply = request(&c, "take", data).await?;
+            let reply = connected(plugin, &config, c, "take", data).await?;
             if reply["sha256"] != hash {
                 return Err("电脑回执校验失败".into());
             }

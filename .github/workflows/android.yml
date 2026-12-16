@@ -48,9 +48,11 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             src-tauri/target
-          key: probe-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.toml', 'package-lock.json') }}-${{ env.BUILD_PROFILE }}-v3
-          restore-keys: probe-${{ runner.os }}-
-      - name: Build universal test APK
+          key: probe-${{ runner.os }}-${{ env.BUILD_PROFILE }}-${{ hashFiles('src-tauri/Cargo.toml', 'package-lock.json') }}-v4
+          restore-keys: |
+            probe-${{ runner.os }}-${{ env.BUILD_PROFILE }}-
+            probe-${{ runner.os }}-
+      - name: Build Android APK
         run: bash build.sh aarch64 x86_64
       - uses: actions/upload-artifact@v4
         with:

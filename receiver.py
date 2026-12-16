@@ -212,13 +212,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403,{})
         if self.path=="/pair":
             result = p.redeem(auth)
-            return self.reply(200, {"session":result}) if result else self.reply(403,{})
+            return self.reply(200, {"session":result,"routes":p.routes}) if result else self.reply(403,{})
         if self.path=="/status":
             with p.lock:
                 if not p.authorized(auth):
                     return self.reply(403,{})
                 p.seen(self.server.kind)
-            return self.reply(200,{"ok":True})
+            return self.reply(200,{"ok":True,"routes":p.routes})
         if self.path!="/take":
             return self.reply(403,{})
         try:
@@ -250,7 +250,7 @@ class Handler(BaseHTTPRequestHandler):
                     out.write(data)
                 p.count+=1
             p.last_received=datetime.now().strftime("%H:%M:%S")+" · "+p.via+" · "+digest[:10]
-        self.reply(200,dict(sha256=digest))
+        self.reply(200,dict(sha256=digest,routes=p.routes))
 
 
 class Receiver(ThreadingHTTPServer):
