@@ -147,9 +147,11 @@ let unavailableSelection,
   settingsReady = false;
 function save() {
   if (!settingsReady) return;
-  const data = JSON.stringify(
-    unavailableSelection ? { ...prefs, ...unavailableSelection } : prefs,
-  );
+  const data = JSON.stringify({
+    ...prefs,
+    ...guide?.selection,
+    ...unavailableSelection,
+  });
   saving = saving
     .then(() => invoke("save_settings", { data }))
     .catch(() => notify("设置写入失败，请检查磁盘空间"));
@@ -253,7 +255,7 @@ function shell() {
  <div class="section-label">训练</div>${["classroom", "plans", "growth"].map(nav).join("")}
  <div class="section-label">管理</div>${["devices", "settings"].map(nav).join("")}</nav>
  <div class="sidebottom"><button class="sidebtn" data-action="companion" aria-pressed="${prefs.friend}" title="切换日系陪伴模式">${icon("Flower2", 19)}<span>陪伴模式</span><em class="switch-art ${prefs.friend ? "yes" : ""}"></em></button>
- <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.5.0</small></div></div></div></aside>
+ <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.6.0</small></div></div></div></aside>
  <header class="spread ${guiding ? "guiding" : ""}"><div class="row">${ib("collapse", "PanelLeft", "折叠或展开导航")}<span class="divider"></span><h1>${pages[page][0]}</h1>
  ${
    page === "studio"
@@ -499,9 +501,13 @@ function render(reset = false) {
   updatePlayers();
   redraw();
 }
-function navigate(name) {
+function navigate(name, selection) {
   if (!pages[name]) return;
-  if (name !== "studio") stopGuide();
+  if (name !== "studio" && page === "studio" && guide) {
+    guide.selection = selection ?? { a: prefs.a, b: prefs.b };
+    suspendForPage();
+  }
+  if (name === "studio") restoreStudioSelection();
   page = name;
   search = "";
   filter = "全部";
@@ -509,6 +515,8 @@ function navigate(name) {
   render(true);
 }
 function chooseLesson(key) {
+  if (guide && guide.course === key && guide.id === school.active)
+    return navigate("studio");
   stop();
   stopGuide();
   restoreTracks(key);
@@ -526,6 +534,7 @@ function restoreTracks(key) {
 }
 function selectTake(t) {
   if (!t) return;
+  if (page === "studio" && receivingFeedback()) guide.keepSelection = true;
   if (t.id !== picked) stop();
   picked = t.id;
   prefs.b = t.id;
@@ -759,6 +768,10 @@ async function act(action, id = "", btn) {
   )
     return notify("录音中，请先停止录音");
   switch (action) {
+    case "openProgress":
+      return openProgress(id);
+    case "recover":
+      return proposeGuide(courseProgress());
     case "authorize":
       return proposeGuide();
     case "beginGuide":
@@ -766,6 +779,11 @@ async function act(action, id = "", btn) {
     case "pauseGuide":
       return pauseGuide("已暂停。期间的录音不补交，已发出的请求无法撤回。");
     case "resumeGuide":
+      if (guide && !allowed(guide)) {
+        stopGuide();
+        render();
+        return notify("授权过期，请重新确认本轮");
+      }
       if (guide?.state === "paused" && !pendingLessons.size)
         return armGuide(guide);
       return notify("请等待本轮返回");
@@ -846,7 +864,6 @@ async function act(action, id = "", btn) {
       try {
         if (
           [
-            "teacher",
             "setStyle",
             "restartLesson",
             "clearMemory",
@@ -861,13 +878,15 @@ async function act(action, id = "", btn) {
         else notify(String(e.message || e));
       }
       break;
-    case "inspectTake":
+    case "inspectTake": {
       if (!t) return;
+      const selection = { a: prefs.a, b: prefs.b };
       stop();
       picked = prefs.b = t.id;
+      navigate("analysis", selection);
       save();
-      navigate("analysis");
       break;
+    }
     case "curve":
       curveMode = id;
       refreshMeasurements();
@@ -1031,7 +1050,7 @@ async function act(action, id = "", btn) {
       togglePlay(id);
       break;
     case "compareCourse":
-      if (guide?.state !== "done") return;
+      if (guide?.state !== "done" || !byId(guide.turns[0].track)) return;
       stop();
       prefs.a = guide.turns[0].track;
       picked = prefs.b = guide.turns[2].track;
@@ -1064,6 +1083,10 @@ async function act(action, id = "", btn) {
       if (!t) return;
       stop();
       const a = action.endsWith("A");
+      if (receivingFeedback() && page !== "analysis")
+        guide.keepSelection = true;
+      if (guide?.selection && page !== "analysis")
+        guide.selection[a ? "a" : "b"] = id;
       if (a) prefs.a = id;
       else prefs.b = picked = id;
       prefs.panel = true;
@@ -1076,6 +1099,7 @@ async function act(action, id = "", btn) {
     case "swap":
       if (!byId(prefs.b) || !byId(prefs.a)) return notify("请先选好两条音轨");
       stop();
+      if (page === "studio" && receivingFeedback()) guide.keepSelection = true;
       [prefs.a, prefs.b] = [prefs.b, prefs.a];
       picked = prefs.b;
       save();
@@ -1206,6 +1230,10 @@ async function act(action, id = "", btn) {
       const list = recordings().filter((t) => !t.demo);
       if (list.length < 2) return notify("需要至少两条自己的录音");
       stop();
+      if (guide) {
+        delete guide.selection;
+        if (receivingFeedback()) guide.keepSelection = true;
+      }
       prefs.a = list.at(-1).id;
       prefs.b = picked = list[0].id;
       prefs.panel = true;
@@ -1266,6 +1294,7 @@ document.addEventListener("change", async (e) => {
   if (!key) return;
   const on = e.target.checked;
   {
+    if (key === "panel" && !on) stopGuide();
     prefs[key] = on;
     if (key === "showDemo") {
       stop();
@@ -1439,16 +1468,33 @@ async function init() {
     };
     if (verifying) Object.assign(report, await verifyNative(data.verifyCoach));
     else {
+      // A damaged preview must not disable phone discovery or inbox polling.
+      setInterval(checkPhone, 7000);
+      setInterval(() => sync(), 3500);
       if (picked) {
-        const info = await decode(byId(picked));
-        report.decoded = info.duration > 0;
+        const id = picked;
+        try {
+          const info = await decode(byId(id));
+          report.decoded = info.duration > 0;
+        } catch {
+          report.decoded = false;
+          if (
+            prefs.b === id &&
+            picked === id &&
+            page === "studio" &&
+            !recorder &&
+            !modal.open
+          ) {
+            prefs.b = picked = "";
+            render();
+          }
+          notify("上次选中的录音无法读取，请重新选轨。手机接收仍可使用。");
+        }
       }
       if (data.skipped)
         notify("有 " + data.skipped + " 个文件暂时未读入，原文件已保留");
       else if (data.imported)
         notify("已合并 " + data.imported + " 条原音，旧文件保留在原处");
-      setInterval(checkPhone, 7000);
-      setInterval(() => sync(), 3500);
     }
   } catch (e) {
     report.error = String(e);

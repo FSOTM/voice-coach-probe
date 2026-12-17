@@ -70,7 +70,7 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
     fs.rmSync(dir, { recursive: true, force: true });
   });
   const lines = createInterface({ input: proc.stdout })[Symbol.asyncIterator]();
-  async function ask(teacher, question, key = "k", audio = []) {
+  async function ask(teacher, question, key = "k", audio = [], extra = {}) {
     proc.stdin.write(
       JSON.stringify(
         question === "forget"
@@ -79,6 +79,7 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
               session: { teacher, key },
               lesson: { 专业: teacher, 问题: question, 近期对话: ["recent"] },
               audio,
+              ...extra,
             },
       ) + "\n",
     );
@@ -188,5 +189,34 @@ test(
       assert.equal(next.advice.exercise, "x");
     }
     await close();
+  },
+);
+test(
+  "resume labels historical takes only once and refuses silent cold restart",
+  opts,
+  async (t) => {
+    const { ask, setTime, close } = fixture(t);
+    const next = {
+      lesson: { 专业: "actor", 问题: "continue", 要求原会话: true },
+    };
+    const result = await ask(
+      "actor",
+      "resume",
+      "course",
+      ["Qg==", "MQ==", "Mg=="],
+      { historyCount: 2 },
+    );
+    assert(!result.reused);
+    assert((await ask("actor", "continue", "course", ["Qw=="], next)).reused);
+    setTime(3600000);
+    assert.match(
+      (await ask("actor", "continue", "course", ["Qw=="], next)).error,
+      /原会话已失效/,
+    );
+    const rows = await close();
+    assert.equal(rows.length, 2);
+    assert.match(rows[0].input[3].text, /历史第 1/);
+    assert.match(rows[0].input[5].text, /历史第 2/);
+    assert.equal(rows[1].input.length, 3);
   },
 );

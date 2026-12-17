@@ -126,7 +126,7 @@ async function connect() {
   child.on("close", () => shutdown(rejectMessage));
   createInterface({ input: child.stdout }).on("line", receive);
   await rpc("initialize", {
-    clientInfo: { name: "voicelink_studio", version: "1.5.0" },
+    clientInfo: { name: "voicelink_studio", version: "1.6.0" },
     capabilities: { experimentalApi: true },
   });
   child.stdin.write(JSON.stringify({ method: "initialized" }) + "\n");
@@ -144,19 +144,27 @@ function expired(s) {
 async function sweep() {
   for (const [teacher, s] of rooms) if (expired(s)) await discard(teacher);
 }
-async function ask({ session, lesson, audio }) {
+async function ask({ session, lesson, audio, historyCount = 0 }) {
   const { teacher, key } = session;
   const started = Date.now();
   if (!child) await connect();
   await sweep();
   let s = rooms.get(teacher);
-  const { 本轮输入, 测量, 问题, 近期对话, 教学记忆, ...profile } = lesson;
+  const { 本轮输入, 测量, 问题, 近期对话, 教学记忆, 要求原会话, ...profile } =
+    lesson;
   const signature = JSON.stringify(profile);
   if (s && (!key || s.key !== key || s.signature !== signature)) {
     await discard(teacher);
     s = null;
   }
   const reused = !!s;
+  if (要求原会话 && !reused)
+    return {
+      error: "原会话已失效，未发送本轮。请确认续课范围后再录。",
+      ended: true,
+    };
+  if (historyCount && (reused || historyCount !== audio.length - 1))
+    return { error: "请重新确认续课范围", ended: true };
   if (!s) {
     const result = await rpc("thread/start", {
       ephemeral: true,
@@ -193,7 +201,12 @@ async function ask({ session, lesson, audio }) {
     input.push(
       {
         type: "text",
-        text: i === 0 ? "接下来是本轮 B" : "接下来是参考 A",
+        text:
+          i === 0
+            ? "接下来是本轮 B"
+            : historyCount
+              ? "接下来是历史第 " + i + " 轮录音"
+              : "接下来是参考 A",
         text_elements: [],
       },
       { type: "audio", url: "data:audio/wav;base64," + encoded },

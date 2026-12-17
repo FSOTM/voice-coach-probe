@@ -7,6 +7,7 @@ let progressFrame,
   inCompare = false,
   pos = 0,
   seekId = "";
+const unreadableTakes = new Set();
 const stats = new Map(),
   decoding = new Map(),
   urls = new Map();
@@ -49,7 +50,12 @@ async function decode(item) {
   })();
   decoding.set(item.id, task);
   try {
-    return await task;
+    const result = await task;
+    unreadableTakes.delete(item.id);
+    return result;
+  } catch (error) {
+    if (!item.blob) unreadableTakes.add(item.id);
+    throw error;
   } finally {
     decoding.delete(item.id);
   }

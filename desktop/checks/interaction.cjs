@@ -64,6 +64,10 @@ function tone(hz) {
         fresh.push(v);
       };
       window.feed();
+      if (sessionStorage.getItem("legacyRows")) {
+        window.feed("class-actor-0");
+        window.feed("class-actor-0");
+      }
       window.__TAURI__ = {
         core: {
           invoke: async (cmd, args) => {
@@ -136,10 +140,13 @@ function tone(hz) {
               }
               case "save_settings":
                 settings = JSON.parse(args.data);
+                window.savedTracks = [settings.a, settings.b];
                 return;
               case "input_devices":
                 return ["USB"];
               case "audio_data":
+                if (args.id === sessionStorage.getItem("broken"))
+                  throw Error("unreadable");
                 return (
                   data.get(args.id) ||
                   (await (await fetch("/morning.wav")).arrayBuffer())
@@ -861,6 +868,25 @@ function tone(hz) {
       await p.waitForFunction(() => !pendingLessons.size);
       assert.equal(await p.evaluate(() => guide.turns.length), i + 1);
       if (i === 0) {
+        await p
+          .getByText("详细分析", { exact: true })
+          .first()
+          .click({ timeout: 4000 });
+        assert(
+          await p.evaluate(
+            () =>
+              page === "analysis" &&
+              guide?.state === "paused" &&
+              !guideTicket(),
+          ),
+        );
+        await upload();
+        await nav("studio");
+        assert(
+          await p.evaluate(() => guide?.turns.length === 1 && askCount === 4),
+        );
+        await click("resumeGuide");
+        await p.waitForFunction(() => guide.state === "ready");
         await click("pauseGuide");
         await click("resumeGuide");
         await p.waitForFunction(() => guide.state === "ready");
@@ -870,6 +896,7 @@ function tone(hz) {
       await p.evaluate(
         () =>
           guide.state === "done" &&
+          !guide.reason &&
           prefs.a === guide.turns[0].track &&
           prefs.b === guide.turns[2].track,
       ),
@@ -949,8 +976,9 @@ function tone(hz) {
     await mode("lead");
     await startLead();
     await nav("library");
-    assert(await p.evaluate(() => guide === null));
+    assert(await p.evaluate(() => guide?.state === "paused" && !guideTicket()));
     await nav("studio");
+    await click("finishGuide");
     await startLead();
     await p.evaluate(() => {
       const original = lessonBytes;
@@ -1003,6 +1031,42 @@ function tone(hz) {
     }
     await p.evaluate(() => (window.rejectLocal = false));
     await click("finishGuide");
+    await startLead();
+    const previousB = await p.evaluate(() => prefs.b);
+    await p.evaluate(() => act("inspectTake", "ref-sea"));
+    await p.locator('[data-wave="ref-sea"]').first().click();
+    assert(await p.evaluate(() => seekId === "ref-sea"));
+    await nav("studio");
+    assert(await p.evaluate(() => !seekId && !playing));
+    assert.equal(await p.evaluate(() => prefs.b), previousB);
+    await nav("growth");
+    await click("compareLast");
+    assert(
+      await p.evaluate(() => {
+        const rows = recordings().filter((t) => !t.demo);
+        return prefs.a === rows.at(-1).id && prefs.b === rows[0].id;
+      }),
+    );
+    const beforeRevoke = await p.evaluate(() => [prefs.a, prefs.b]);
+    await p.evaluate(() => act("inspectTake", "ref-sea"));
+    assert.deepEqual(
+      await p.evaluate(async () => {
+        await saving;
+        return window.savedTracks;
+      }),
+      beforeRevoke,
+    );
+    await nav("settings");
+    await p.uncheck("[data-switch=panel]");
+    await p.check("[data-switch=panel]");
+    await nav("studio");
+    assert.deepEqual(await p.evaluate(() => [prefs.a, prefs.b]), beforeRevoke);
+    assert(
+      await p.evaluate(() => !guide && !guideTicket()),
+      "Settings must revoke the old grant",
+    );
+    await upload();
+    assert.equal(await p.evaluate(() => askCount), 7);
     await mode("assist");
     await chooseTeacher("feminine");
 
@@ -1128,6 +1192,194 @@ function tone(hz) {
           !prefs.lesson.startsWith("class-"),
       ),
     );
+    // Resume two v1.5 steps after a process restart. Session keys and grants
+    // must never be restored. Only a newly confirmed request can carry old audio.
+    await p.evaluate(() => {
+      const course = "class-actor-0";
+      const turns = [1, 2].map((n) => ({
+        at: Date.now() - 1000 * (3 - n),
+        title: "lesson",
+        question: "AI 主导 · 第 " + n + " 轮",
+        mode: "listen",
+        style: "gentle",
+        course,
+        track: String(n + 1).padStart(64, "0"),
+        isolated: true,
+        advice: {
+          observation: "history" + n,
+          exercise: "next" + n,
+          check: "check",
+          repair: "repair",
+          evidence: "evidence",
+        },
+      }));
+      sessionStorage.setItem("legacyRows", "yes");
+      sessionStorage.setItem(
+        "restore",
+        JSON.stringify({ lesson: course, mode: "lead", panel: true }),
+      );
+      sessionStorage.setItem(
+        "school",
+        JSON.stringify({
+          active: "actor",
+          custom: {},
+          rooms: {
+            actor: {
+              style: "gentle",
+              unit: 0,
+              draft: "unsent-draft",
+              note: "unsent-note",
+              turns,
+              context: true,
+            },
+          },
+        }),
+      );
+    });
+    await p.evaluate(() => {
+      const saved = JSON.parse(sessionStorage.getItem("restore"));
+      saved.b = "3".padStart(64, "0");
+      sessionStorage.setItem("broken", saved.b);
+      sessionStorage.setItem("restore", JSON.stringify(saved));
+    });
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
+    assert(await p.evaluate(() => report.decoded === false && !report.error));
+    await click("recover");
+    await p.check("#grantText");
+    await click("beginGuide");
+    await p.waitForFunction(() => guide?.state === "ready");
+    assert(await p.evaluate(() => !prefs.b));
+    await p.evaluate(() => feed(prefs.lesson));
+    await p.waitForFunction(() => !!byId(marker.split(":")[4]), null, {
+      timeout: 10000,
+    });
+    assert(await p.evaluate(() => !window.askCount));
+    await p.evaluate(() => sessionStorage.removeItem("broken"));
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
+    assert(
+      await p.evaluate(
+        () => !guide && !window.askCount && courseProgress().turns.length === 2,
+      ),
+    );
+    assert.equal(
+      await p.locator("[data-action=recover]").innerText(),
+      "继续第 3 轮",
+    );
+    await click("recover");
+    for (const id of ["grantPhone", "grantText", "grantHistory"])
+      assert(!(await p.isChecked("#" + id)));
+    await p.keyboard.press("Escape");
+    await p.evaluate(() => {
+      const original = window.__TAURI__.core.invoke;
+      window.__TAURI__.core.invoke = (cmd, args) => {
+        if (cmd === "audio_data") throw Error("broken audio");
+        return original(cmd, args);
+      };
+    });
+    await click("recover");
+    await p.click("#grantHistory");
+    await p.waitForFunction(
+      () =>
+        document.getElementById("grantHistory").disabled &&
+        !document.getElementById("grantHistory").checked,
+    );
+    assert(await p.isChecked("#grantText"));
+    assert(await p.evaluate(() => !window.askCount));
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
+    // A cold recovery without historical consent does not include old
+    // feedback or audio, even with continuity turned on.
+    for (const scenario of ["compare", "swap", "broken"]) {
+      const text = scenario === "broken";
+      await click("recover");
+      if (text) await p.check("#grantText");
+      await click("beginGuide");
+      await p.waitForFunction(() => guide.state === "ready");
+      await click("record");
+      await p.waitForFunction(() => !!recorder);
+      await click("record");
+      await p.waitForFunction(() => !!window.lastAsk);
+      const packet = await p.evaluate(() => lastAsk);
+      assert.equal(packet.lengths.length, 1);
+      assert.equal(packet.lesson.近期对话?.length || 0, text ? 2 : 0);
+      if (text) {
+        await p.evaluate(() => {
+          const original = window.__TAURI__.core.invoke;
+          window.__TAURI__.core.invoke = (cmd, args) => {
+            if (cmd === "audio_data" && args.id.endsWith("2"))
+              throw Error("missing");
+            return original(cmd, args);
+          };
+        });
+      } else if (scenario === "swap") {
+        await nav("analysis");
+        await nav("studio");
+        await click("swap");
+      } else {
+        await nav("growth");
+        await click("compareLast");
+      }
+      const selected = await p.evaluate(() => [prefs.a, prefs.b]);
+      const restored = await p.evaluate(() => sessionStorage.getItem("school"));
+      await p.evaluate(() => finishTest());
+      await p.waitForFunction(() => guide?.state === "done");
+      if (text)
+        assert(
+          await p.evaluate(
+            () =>
+              !prefs.a &&
+              !document.querySelector("[data-action=compareCourse]"),
+          ),
+        );
+      else
+        assert.deepEqual(await p.evaluate(() => [prefs.a, prefs.b]), selected);
+      await p.evaluate(
+        (saved) => sessionStorage.setItem("school", saved),
+        restored,
+      );
+      await p.reload();
+      await p.waitForFunction(() => window.report?.ready);
+    }
+    await p.evaluate(() => {
+      seekId = "ref-sea";
+      pos = 0.5;
+    });
+    await click("teacherHistory");
+    await click("openProgress");
+    await p.check("#grantHistory");
+    assert(await p.isChecked("#grantText"));
+    await click("beginGuide");
+    await p.waitForFunction(() => guide.state === "ready");
+    assert(await p.evaluate(() => !seekId && !playing));
+    await click("record");
+    await p.waitForFunction(() => !!recorder);
+    await click("record");
+    await p.waitForFunction(() => !!window.lastAsk);
+    const rebuilt = await p.evaluate(() => lastAsk);
+    assert.equal(rebuilt.historyCount, 2);
+    assert.equal(rebuilt.lengths.length, 3);
+    assert(!JSON.stringify(rebuilt).includes("unsent-"));
+    assert.deepEqual(
+      rebuilt.lesson.近期对话.map((t) => t.反馈.observation),
+      ["history1", "history2"],
+    );
+    await nav("analysis");
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    await nav("studio");
+    assert(
+      await p.evaluate(
+        () =>
+          guide.state === "done" &&
+          prefs.a === guide.turns[0].track &&
+          prefs.b === guide.turns[2].track,
+      ),
+    );
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
+    assert(await p.evaluate(() => !guide && !courseProgress()));
     console.log(
       "Desktop UI checks passed: 9 pages, teacher isolation, consent, audio modes, presets, acoustic comparison and trends, microphone and phone events, file import, favorites, reference and A/B, theme and revocation.",
     );

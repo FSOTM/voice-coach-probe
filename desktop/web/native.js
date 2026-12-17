@@ -67,6 +67,7 @@ async function sync(full = false) {
       if (
         canRefresh &&
         guide?.state !== "done" &&
+        !guide?.selection &&
         !recorder &&
         !playing &&
         latest.lesson === activeRecordingLesson()
