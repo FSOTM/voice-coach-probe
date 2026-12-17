@@ -169,6 +169,25 @@ async fn coach_forget(teacher: String) -> Res<()> {
     Ok(())
 }
 #[tauri::command]
+async fn guide_ready(app: tauri::AppHandle, generation: Option<String>) -> Res<()> {
+    if let Some(id) = generation {
+        let status = phone::status();
+        if status["receipt"]
+            .as_str()
+            .and_then(|m| m.split_once(':'))
+            .map(|m| m.0)
+            != Some(id.as_str())
+        {
+            return Err("手机已断开或配对发生变化，请重新授权。".into());
+        }
+    }
+    let view = app.get_webview_window("main").ok_or("练习室不可用")?;
+    if !view.is_visible().map_err(err)? || view.is_minimized().map_err(err)? {
+        return Err("练习室已隐藏，送审已暂停。".into());
+    }
+    Ok(())
+}
+#[tauri::command]
 async fn coach_ask(state: State<'_, Studio>, request: Request<'_>) -> Res<Value> {
     if state.verify && !state.verify_coach {
         return Err("验证模式不发送请求".into());

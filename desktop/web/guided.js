@@ -53,6 +53,7 @@ function pauseGuide(reason) {
 function guidePrompt(u) {
   const status = {
     arming: "正在准备，请稍后再录",
+    baseline: "等待新录音",
     ready: "等待新录音",
     sending: "正在请教",
     paused: "已暂停",
@@ -159,7 +160,19 @@ async function armGuide(g) {
       const m = await receipt();
       if (!m || m.generation !== g.marker.generation)
         throw Error("手机配对或接收端已变化，请结束后重新授权。");
-      ticket.after = m.started;
+      if (!allowed(g) || ticket !== g.ticket) return;
+      // The first status response can be stale before the UI becomes ready.
+      // Paint the waiting state first, then exclude everything already in flight.
+      g.state = "baseline";
+      render();
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+      if (!allowed(g) || ticket !== g.ticket) return;
+      const baseline = await receipt();
+      if (!baseline || baseline.generation !== g.marker.generation)
+        throw Error("手机配对已变化，请重新授权。");
+      ticket.after = baseline.started;
     }
     if (!allowed(g) || ticket !== g.ticket) return;
     g.state = "ready";
@@ -224,6 +237,7 @@ async function guideTake(t, ticket, fromPhone) {
       测量: task.lesson.测量,
       问题: question,
     };
+    task.generation = fromPhone ? g.marker.generation : null;
     task.canSend = () => {
       if (!valid()) return false;
       g.sent = true;

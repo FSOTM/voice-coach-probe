@@ -2,7 +2,7 @@
 const classKey = (id = school.active, i = room(id).unit) =>
   "class-" + id + "-" + i;
 function professional() {
-  return prefs.lesson === classKey();
+  return !schoolLoadError && prefs.lesson === classKey();
 }
 function currentUnit() {
   if (professional()) return teacherPack().units[room().unit];
@@ -44,7 +44,7 @@ function referenceId(key) {
   return "ref-" + key;
 }
 function openUnit(index) {
-  if (recorder || starting) return;
+  if (schoolLoadError || recorder || starting) return;
   stopGuide();
   room().unit = index;
   saveSchool();

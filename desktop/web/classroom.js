@@ -54,6 +54,7 @@ function saveStatus(failed) {
   return !failed;
 }
 function saveSchool() {
+  if (schoolLoadError) return Promise.resolve(false);
   const data = JSON.stringify(school);
   schoolSave = schoolSave
     .then(() => invoke("coach_save", { data }))
@@ -271,7 +272,10 @@ async function askTeacher(task) {
     packet.set(c, offset);
     offset += c.length;
   }
-  if (task.canSend && !task.canSend()) throw Error("授权已结束");
+  if (task.canSend) {
+    await invoke("guide_ready", { generation: task.generation || null });
+    if (!task.canSend()) throw Error("授权已结束");
+  }
   return invoke("coach_ask", packet);
 }
 async function sendLesson() {

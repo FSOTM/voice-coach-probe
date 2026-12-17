@@ -83,6 +83,13 @@ function tone(hz) {
               case "coach_forget":
                 window.forgot = args.teacher;
                 return;
+              case "guide_ready":
+                if (
+                  args.generation &&
+                  !window.marker.startsWith(args.generation + ":")
+                )
+                  throw Error("pair changed");
+                return;
               case "coach_ask": {
                 const length = new DataView(args.buffer).getUint32(0, true);
                 window.lastAsk = JSON.parse(
@@ -583,6 +590,20 @@ function tone(hz) {
       });
     await upload();
     assert.equal(await p.evaluate(() => askCount), 3);
+    await p.evaluate(() => {
+      const original = receipt;
+      receipt = async () => {
+        const snapshot = await original();
+        receipt = original;
+        feed(activeRecordingLesson());
+        return snapshot;
+      };
+    });
+    await startLead();
+    await p.evaluate(() => sync());
+    await p.waitForFunction(() => guide.state === "paused");
+    assert.equal(await p.evaluate(() => askCount), 3);
+    await click("finishGuide");
     await startLead(false);
     for (const width of [880, 1100, 1320]) {
       await p.setViewportSize({ width, height: width === 880 ? 600 : 780 });
@@ -693,6 +714,20 @@ function tone(hz) {
     await nav("library");
     assert(await p.evaluate(() => guide === null));
     await nav("studio");
+    await startLead();
+    await p.evaluate(() => {
+      const original = lessonBytes;
+      lessonBytes = async (t) => {
+        const data = await original(t);
+        lessonBytes = original;
+        window.marker = "";
+        return data;
+      };
+    });
+    await upload();
+    await p.waitForFunction(() => guide.state === "paused");
+    assert.equal(await p.evaluate(() => askCount), 7);
+    await click("finishGuide");
     await mode("assist");
     await chooseTeacher("feminine");
 
@@ -732,6 +767,22 @@ function tone(hz) {
     await nav("settings");
     await nav("studio");
     assert.equal(await p.evaluate(() => prefs.friend && prefs.dark), true);
+    assert(
+      await p.evaluate(async () => {
+        await schoolSave;
+        const original = sessionStorage.getItem("school");
+        schoolLoadError = true;
+        prefs.lesson = classKey();
+        const previous = room().unit;
+        await act("next");
+        await saveSchool();
+        await schoolSave;
+        return (
+          room().unit === previous &&
+          sessionStorage.getItem("school") === original
+        );
+      }),
+    );
     console.log(
       "Desktop UI checks passed: 9 pages, teacher isolation, consent, audio modes, presets, acoustic comparison and trends, microphone and phone events, file import, favorites, reference and A/B, theme and revocation.",
     );
