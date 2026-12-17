@@ -6,7 +6,7 @@ if ($Coach) { $launchArgs+='--verify-coach' }
 $test=Start-Process -FilePath $exe -ArgumentList $launchArgs -PassThru
 $folder=Join-Path $env:TEMP "VoiceLink-verify-$($test.Id)"
 Write-Host "Verification PID $($test.Id)"
-if (-not $test.WaitForExit(235000)) { throw "The isolated check did not exit. Inspect $folder." }
+if (-not $test.WaitForExit(320000)) { throw "The isolated check did not exit. Inspect $folder." }
 if (Test-Path "$folder\startup-error.txt") { throw (Get-Content -Raw "$folder\startup-error.txt") }
 $report=Get-Content -Encoding UTF8 -Raw "$folder\startup.json" | ConvertFrom-Json
 $report.ui | ConvertTo-Json -Depth 5

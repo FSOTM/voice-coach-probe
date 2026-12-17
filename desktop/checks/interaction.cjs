@@ -75,6 +75,9 @@ function tone(hz) {
               case "coach_save":
                 sessionStorage.setItem("school", args.data);
                 return;
+              case "coach_forget":
+                window.forgot = args.teacher;
+                return;
               case "coach_ask": {
                 const length = new DataView(args.buffer).getUint32(0, true);
                 window.lastAsk = JSON.parse(
@@ -85,6 +88,11 @@ function tone(hz) {
                 await new Promise((resolve) => (window.finishTest = resolve));
                 return {
                   model: "test",
+                  active: !!lastAsk.session.key,
+                  usage: { input: 120, cached: 90 },
+                  elapsedMs: 1300,
+                  round: 1,
+                  reused: false,
                   advice: {
                     observation: "private-answer",
                     evidence: "e",
@@ -371,11 +379,70 @@ function tone(hz) {
     );
     await p.evaluate(() => finishTest());
     await p.waitForFunction(() => !pendingLessons.size);
+    const actorKey = await p.evaluate(() => lastAsk.session.key);
+    await click("reviewLesson");
+    assert((await p.textContent(".dbody")).includes("历史录音包括"));
+    assert.equal(await p.evaluate(() => review.session.key), actorKey);
+    assert.equal(await p.evaluate(() => review.tracks.length), 0);
+    await click("close");
+    await click("restartLesson");
+    assert.equal(await p.evaluate(() => forgot), "actor");
+    assert(
+      await p.evaluate(
+        () =>
+          !buildLesson("text").prior &&
+          !buildLesson("text").lesson.近期对话.length,
+      ),
+    );
     await chooseTeacher("switch");
     assert.equal(await p.inputValue("#teacherUnit"), "2");
     assert.equal(await p.inputValue("#teacherNote"), "private-note");
     assert.equal(await p.evaluate(() => room().style), "direct");
     assert((await p.textContent("main")).includes("private-answer"));
+    assert((await p.textContent("main")).includes("缓存读取 90"));
+    assert(
+      await p.evaluate(
+        () => room().memory.includes("x") && !!buildLesson("text").prior,
+      ),
+    );
+    await click("memoryEditor");
+    await p.fill("#teacherMemory", "private-memory");
+    await click("storeMemory");
+    await p.evaluate(() => schoolSave);
+    assert(
+      await p.evaluate(
+        () =>
+          JSON.parse(sessionStorage.getItem("school")).rooms.switch.memory ===
+          "private-memory",
+      ),
+    );
+    await click("reviewLesson");
+    assert(
+      await p.evaluate(
+        () =>
+          review.lesson.教学记忆 === "private-memory" &&
+          !review.prior &&
+          !review.lesson.近期对话.length,
+      ),
+    );
+    await click("close");
+    await click("teacherHistory");
+    await p.uncheck("#teacherContext");
+    assert(
+      await p.evaluate(
+        () =>
+          !buildLesson("text").session.key &&
+          !buildLesson("text").lesson.教学记忆,
+      ),
+    );
+    await p.check("#teacherContext");
+    await click("close");
+    await chooseTeacher("actor");
+    assert(!(await p.textContent("main")).includes("private-memory"));
+    await chooseTeacher("switch");
+    await click("memoryEditor");
+    await click("clearMemory");
+    assert(await p.evaluate(() => !room().memory && !room().pinned));
     await click("packTools");
     await click("packCopy");
     await click("storePack");
