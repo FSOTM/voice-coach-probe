@@ -52,7 +52,7 @@ function stopGuide() {
   if (g) {
     clearTimeout(g.timer);
     endLive(g.id);
-    if (page === "analysis") render();
+    if (["analysis", "library", "growth"].includes(page)) render();
   }
 }
 function pauseGuide(reason) {
@@ -219,6 +219,7 @@ function beginGuide() {
     saveSchool();
   }
   if (previous.length) {
+    stop();
     prefs.a =
       !p.missingFirst && byId(previous[0].track) ? previous[0].track : "";
     const last = previous.at(-1).track;

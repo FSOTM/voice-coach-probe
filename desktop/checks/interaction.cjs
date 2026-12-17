@@ -1342,12 +1342,17 @@ function tone(hz) {
       await p.reload();
       await p.waitForFunction(() => window.report?.ready);
     }
+    await p.evaluate(() => {
+      seekId = "ref-sea";
+      pos = 0.5;
+    });
     await click("teacherHistory");
     await click("openProgress");
     await p.check("#grantHistory");
     assert(await p.isChecked("#grantText"));
     await click("beginGuide");
     await p.waitForFunction(() => guide.state === "ready");
+    assert(await p.evaluate(() => !seekId && !playing));
     await click("record");
     await p.waitForFunction(() => !!recorder);
     await click("record");
