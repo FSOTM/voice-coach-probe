@@ -3,65 +3,190 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
-const { spawnSync } = require("node:child_process");
+const { spawn } = require("node:child_process");
+const { once } = require("node:events");
+const { createInterface } = require("node:readline");
 
-// WSL/Linux fixture: replace Codex with an offline protocol peer, never an installed CLI.
-test(
-  "teacher bridge keeps B/A in memory and handles malformed replies",
-  { skip: process.platform === "win32" },
-  (t) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vl-peer-"));
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    const tool = path.join(dir, "codex");
-    fs.writeFileSync(
-      tool,
-      `#!/usr/bin/env node
-const fs=require('node:fs');
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vl-peer-"));
+  const report = path.join(dir, "report");
+  fs.writeFileSync(
+    path.join(dir, "codex"),
+    `#!/usr/bin/env node
+const fs=require("fs");
 const send=x=>console.log(JSON.stringify(x));
-require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
- const msg=JSON.parse(line);
- if(msg.id===1)send({id:1,result:{}});
- if(msg.id===2)send({id:2,result:{thread:{id:"isolated"},model:"fixture"}});
- if(msg.id!==3)return;
- const input=msg.params.input;
- fs.writeFileSync(process.env.REPORT,JSON.stringify({files:fs.readdirSync("."),input,cwd:process.cwd()}));
- if(process.env.FAIL)return send({method:"turn/completed",params:{}});
+let n=0,closed=[];
+require("readline").createInterface({input:process.stdin}).on("line",line=>{
+ const {id,method,params:p}=JSON.parse(line);
+ const reply=result=>send({id,result});
+ if(method==="initialize")return reply({});
+ if(method==="thread/start")return reply({thread:{id:"thread"+(++n)},model:"fixture"});
+ if(method==="thread/unsubscribe"){closed.push(p.threadId);return reply({status:"unsubscribed"})}
+ if(method!=="turn/start")return;
+ const {threadId,input}=p,turnId="turn"+id;
+ const question=JSON.parse(input[0].text).问题;
+ fs.appendFileSync(process.env.REPORT,JSON.stringify({pid:process.pid,closed,files:fs.readdirSync("."),threadId,input,cwd:process.cwd()})+"\\n");
+ if(question==="denied")return send({id,error:{code:-1}});
+ reply({turn:{id:turnId}});
+ const emit=(method,params)=>send({method,params:{threadId,turnId,...params}});
+ if(question==="bad")return send({error:{code:-1},id});
  const advice={observation:"o",evidence:"e",exercise:"x",check:"c",repair:"r"};
- send({method:"item/completed",params:{item:{type:"agentMessage",text:JSON.stringify(advice)}}});
- send({method:"turn/completed",params:{turn:{status:"completed"}}});
+ if(question==="blank")advice.check="";
+ const item={type:"agentMessage",text:JSON.stringify(advice)};
+ emit("item/completed",{item});
+ if(question==="late")emit("item/completed",{turnId:"previous",item:{...item,text:"old"}});
+ if(question==="failed")return emit("turn/completed",{turn:{id:turnId,status:"failed"}});
+ emit("item/completed",{threadId:"other",item:{...item,text:"not valid"}});
+ if(question!=="missing")emit("thread/tokenUsage/updated",{tokenUsage:{modelContextWindow:100,last:{inputTokens:60,totalTokens:question==="partial"?undefined:question==="full"?80:64,cachedInputTokens:45,outputTokens:4}}});
+ if(question==="full")emit("thread/tokenUsage/updated",{turnId:"older",tokenUsage:{modelContextWindow:100,last:{totalTokens:2}}});
+ if(question==="malformed")return emit("turn/completed",{});
+ emit("turn/completed",{turn:{id:question==="wrong"?"other":turnId,status:"completed"}});
 });`,
-      { mode: 0o700 },
+    { mode: 0o700 },
+  );
+  // Advance wall time deterministically, leaving the actual idle policy unchanged.
+  fs.writeFileSync(
+    path.join(dir, "clock.cjs"),
+    `const fs=require("fs"); Date.now=()=>Number(fs.readFileSync(process.env.CLOCK,"utf8"))`,
+  );
+  const clock = path.join(dir, "clock");
+  const setTime = (n) => fs.writeFileSync(clock, String(n));
+  setTime(0);
+  const proc = spawn(
+    process.execPath,
+    ["-r", path.join(dir, "clock.cjs"), path.join(__dirname, "../coach.cjs")],
+    {
+      env: {
+        PATH: dir + ":" + path.dirname(process.execPath),
+        CLOCK: clock,
+        REPORT: report,
+      },
+      stdio: ["pipe", "pipe", "inherit"],
+    },
+  );
+  const exit = once(proc, "exit");
+  t.after(() => {
+    proc.kill();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const lines = createInterface({ input: proc.stdout })[Symbol.asyncIterator]();
+  async function ask(teacher, question, key = "k", audio = []) {
+    proc.stdin.write(
+      JSON.stringify(
+        question === "forget"
+          ? { forget: teacher }
+          : {
+              session: { teacher, key },
+              lesson: { 专业: teacher, 问题: question, 近期对话: ["recent"] },
+              audio,
+            },
+      ) + "\n",
     );
-    for (const fail of ["", "yes"]) {
-      const report = path.join(dir, fail ? "error.json" : "success.json");
-      const proc = spawnSync(
-        process.execPath,
-        [path.join(__dirname, "../coach.cjs")],
-        {
-          input: JSON.stringify({
-            lesson: { question: "test" },
-            audio: ["Qg==", "QQ=="],
-          }),
-          env: {
-            PATH: dir + ":" + path.dirname(process.execPath),
-            REPORT: report,
-            FAIL: fail,
-          },
-          encoding: "utf8",
-          timeout: 8000,
-        },
-      );
-      assert.equal(proc.status, 0, proc.stderr);
-      const seen = JSON.parse(fs.readFileSync(report));
-      assert.deepEqual(seen.files, []);
-      assert(!fs.existsSync(seen.cwd));
-      assert.deepEqual(
-        seen.input.filter((x) => x.type === "audio").map((x) => x.url),
-        ["data:audio/wav;base64,Qg==", "data:audio/wav;base64,QQ=="],
-      );
-      const reply = JSON.parse(proc.stdout.trim().split("\n").at(-1));
-      if (fail) assert.ok(reply.error);
-      else assert.equal(reply.advice.exercise, "x");
+    for (;;) {
+      const { value, done } = await lines.next();
+      assert(!done, "bridge closed without a response");
+      if (value.startsWith("VL1 ")) return JSON.parse(value.slice(4));
     }
+  }
+  return {
+    ask,
+    setTime,
+    async close() {
+      proc.stdin.end();
+      assert.equal((await exit)[0], 0);
+      const rows = fs
+        .readFileSync(report, "utf8")
+        .trim()
+        .split("\n")
+        .map((x) => JSON.parse(x));
+      assert(rows.every((x) => x.files.length === 0 && !fs.existsSync(x.cwd)));
+      return rows;
+    },
+  };
+}
+const opts = { skip: process.platform === "win32", timeout: 12000 };
+test(
+  "B/A in memory, hot turns, teacher isolation, expiry, capacity, consent and usage",
+  opts,
+  async (t) => {
+    const { ask, setTime, close } = fixture(t);
+    const first = await ask("actor", "one", "k", ["Qg==", "QQ=="]);
+    assert.equal(first.advice.exercise, "x");
+    assert.equal(first.reused, false);
+    assert.equal(first.usage.cached, 45);
+    assert.equal((await ask("second", "two")).reused, false);
+    setTime(3599999);
+    assert.equal((await ask("actor", "three")).reused, true);
+    setTime(7199999);
+    assert.equal((await ask("actor", "four")).reused, false);
+    assert.equal((await ask("actor", "full")).active, false);
+    assert.equal((await ask("actor", "five")).reused, false);
+    assert.equal((await ask("actor", "six", "new")).reused, false);
+    assert.equal((await ask("actor", "forget")).ok, true);
+    assert.equal((await ask("actor", "seven", "new")).reused, false);
+    assert.equal((await ask("actor", "off", "")).active, false);
+    assert.equal((await ask("actor", "missing")).usage, null);
+    const rows = await close();
+    assert.equal(new Set(rows.map((x) => x.pid)).size, 1);
+    assert.equal(rows[0].threadId, rows[2].threadId);
+    assert.notEqual(rows[0].threadId, rows[1].threadId);
+    assert.deepEqual(
+      rows[0].input.filter((x) => x.type === "audio").map((x) => x.url),
+      ["data:audio/wav;base64,Qg==", "data:audio/wav;base64,QQ=="],
+    );
+    assert.equal(rows[2].input.length, 1);
+    assert.deepEqual(JSON.parse(rows[2].input[0].text), { 问题: "three" });
+    assert.deepEqual(JSON.parse(rows[3].input[0].text).近期对话, ["recent"]);
+  },
+);
+for (const question of ["wrong", "bad", "malformed"])
+  test("reject " + question + " without retry", opts, async (t) => {
+    const { ask, close } = fixture(t);
+    assert.ok((await ask("actor", question)).error);
+    assert.equal((await close()).length, 1);
+  });
+test("invalid feedback closes only that classroom", opts, async (t) => {
+  const { ask, close } = fixture(t);
+  await ask("actor", "one");
+  assert.ok((await ask("second", "blank")).ended);
+  assert.equal((await ask("actor", "two")).reused, true);
+  assert.equal((await ask("second", "retry")).reused, false);
+  await close();
+});
+test("single-use releases old and temporary audio threads", opts, async (t) => {
+  const { ask, close } = fixture(t);
+  await ask("actor", "one", "k", ["Qg=="]);
+  const isolated = await ask("actor", "two", "", ["QQ=="]);
+  assert(!isolated.reused && !isolated.active);
+  assert.equal((await ask("actor", "three", "k")).reused, false);
+  const [old, once, next] = await close();
+  assert.deepEqual(once.closed, [old.threadId]);
+  assert.deepEqual(next.closed, [old.threadId, once.threadId]);
+});
+for (const telemetry of ["missing", "partial"])
+  test(
+    "24 turns with " + telemetry + " telemetry trigger a new classroom",
+    opts,
+    async (t) => {
+      const { ask, close } = fixture(t);
+      for (let i = 1; i <= 24; i++)
+        assert.equal((await ask("actor", telemetry)).active, i < 24);
+      assert.equal((await ask("actor", "missing")).round, 1);
+      await close();
+    },
+  );
+test(
+  "failed turns leave other teachers live; late answers stay isolated",
+  opts,
+  async (t) => {
+    const { ask, close } = fixture(t);
+    await ask("actor", "one");
+    for (const fail of ["denied", "failed"]) {
+      assert.ok((await ask("second", fail)).ended);
+      const next = await ask("actor", "late");
+      assert(next.reused);
+      assert.equal(next.advice.exercise, "x");
+    }
+    await close();
   },
 );

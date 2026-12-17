@@ -2212,3 +2212,9 @@ dialog::backdrop {
     min-height: 65px;
   }
 }
+.classroom .memoryText {
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -25,8 +25,15 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Envelope {
+        session: Session,
         lesson: Value,
         lengths: Vec<usize>,
+    }
+    #[derive(Deserialize, Serialize)]
+    #[serde(deny_unknown_fields)]
+    struct Session {
+        teacher: String,
+        key: String,
     }
     let n = u32::from_le_bytes(
         bytes
@@ -39,6 +46,12 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
         return Err("课堂资料过长或不完整".into());
     }
     let header: Envelope = serde_json::from_slice(&bytes[4..4 + n]).map_err(err)?;
+    if header.session.teacher.is_empty()
+        || header.session.teacher.len() > 64
+        || header.session.key.len() > 64
+    {
+        return Err("课堂标识无效".into());
+    }
     if !header.lesson.is_object() || header.lengths.len() > 2 {
         return Err("课堂请求格式无效".into());
     }
@@ -58,7 +71,7 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
     if !raw.is_empty() {
         return Err("附加数据与选中的音轨不一致".into());
     }
-    Ok(json!({"lesson":header.lesson,"audio":audio}))
+    Ok(json!({"session":header.session,"lesson":header.lesson,"audio":audio}))
 }
 pub fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -447,12 +460,16 @@ mod tests {
     #[test]
     fn coaching_payload_includes_only_selected_audio() {
         fn packet(lengths: Vec<usize>, len: usize) -> Vec<u8> {
-            let header = json!({"lesson":{"name":"test"},"lengths":lengths}).to_string();
+            let header = json!({"session":{"teacher":"actor","key":"k"},"lesson":{"name":"test"},"lengths":lengths}).to_string();
             let mut v = (header.len() as u32).to_le_bytes().to_vec();
             v.extend(header.as_bytes());
             v.resize(v.len() + len, 0);
             v
         }
+        assert_eq!(
+            coach_packet(&packet(vec![], 0)).unwrap()["session"]["teacher"],
+            "actor"
+        );
         assert_eq!(
             coach_packet(&packet(vec![], 0)).unwrap()["audio"],
             json!([])

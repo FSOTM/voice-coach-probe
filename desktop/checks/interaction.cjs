@@ -73,7 +73,11 @@ function tone(hz) {
               case "coach_read":
                 return sessionStorage.getItem("school");
               case "coach_save":
+                if (window.fullDisk) throw Error("disk full");
                 sessionStorage.setItem("school", args.data);
+                return;
+              case "coach_forget":
+                window.forgot = args.teacher;
                 return;
               case "coach_ask": {
                 const length = new DataView(args.buffer).getUint32(0, true);
@@ -85,10 +89,15 @@ function tone(hz) {
                 await new Promise((resolve) => (window.finishTest = resolve));
                 return {
                   model: "test",
+                  active: !!lastAsk.session.key,
+                  usage: { input: 120, cached: 90 },
+                  elapsedMs: 1300,
+                  round: 1,
+                  reused: false,
                   advice: {
                     observation: "private-answer",
                     evidence: "e",
-                    exercise: "x",
+                    exercise: lastAsk.session.key ? "x" : "not-for-memory",
                     check: "c",
                     repair: "r",
                   },
@@ -336,11 +345,16 @@ function tone(hz) {
     await p.evaluate(async () => {
       const b = byId(prefs.b),
         a = byId(prefs.a);
+      a.name = b.name = "same-track-label";
       b.blob = await (await fetch("/first.wav")).blob();
       a.blob = await (await fetch("/second.wav")).blob();
       window.expectedPCM = [await lessonBytes(b), await lessonBytes(a)];
     });
     await click("reviewLesson");
+    assert.equal(
+      await p.textContent('[data-action="sendLesson"]'),
+      "发送并允许续课",
+    );
     const previewB = await p.evaluate(() => review.tracks[0].id);
     await p.evaluate(async () => {
       feed(activeRecordingLesson());
@@ -371,11 +385,121 @@ function tone(hz) {
     );
     await p.evaluate(() => finishTest());
     await p.waitForFunction(() => !pendingLessons.size);
+    const actorKey = await p.evaluate(() => lastAsk.session.key);
+    assert.equal(
+      await p.evaluate(() => liveRooms.get("actor").clips.length),
+      2,
+    );
+    await click("reviewLesson");
+    assert((await p.textContent(".dbody")).includes("历史录音包括"));
+    assert.equal(await p.evaluate(() => review.session.key), actorKey);
+    assert.equal(await p.evaluate(() => review.tracks.length), 0);
+    await click("close");
+    await p.evaluate(() => {
+      const t = room().turns[0];
+      room().turns.push({ ...t, at: t.at - 10000, question: "earlier-clock" });
+    });
+    await click("restartLesson");
+    assert.equal(await p.evaluate(() => forgot), "actor");
+    assert(
+      await p.evaluate(
+        () =>
+          !buildLesson("text").prior &&
+          !buildLesson("text").lesson.近期对话.length,
+      ),
+    );
+    await p.selectOption("#sendMode", "listen");
+    await click("reviewLesson");
+    await click("sendOnce");
+    await p.waitForFunction(() => window.askCount === 3);
+    assert.equal(await p.evaluate(() => lastAsk.session.key), "");
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    assert(
+      await p.evaluate(
+        () =>
+          room().turns.at(-1).isolated &&
+          !JSON.parse(
+            sessionStorage.getItem("school"),
+          ).rooms.actor.memory.includes("not-for-memory") &&
+          !buildLesson("text").prior &&
+          !buildLesson("text").lesson.近期对话.length,
+      ),
+    );
     await chooseTeacher("switch");
     assert.equal(await p.inputValue("#teacherUnit"), "2");
     assert.equal(await p.inputValue("#teacherNote"), "private-note");
     assert.equal(await p.evaluate(() => room().style), "direct");
     assert((await p.textContent("main")).includes("private-answer"));
+    assert((await p.textContent("main")).includes("缓存读取 90"));
+    assert(
+      await p.evaluate(
+        () => room().memory.includes("x") && !!buildLesson("text").prior,
+      ),
+    );
+    assert.deepEqual(
+      await p.evaluate(() => {
+        const t = room().turns[0];
+        for (let i = 0; i < 3; i++)
+          room().turns.push({ ...t, isolated: true, question: "once" });
+        return buildLesson("text").lesson.近期对话.map((h) => h.曾问);
+      }),
+      ["private-question"],
+    );
+    await click("memoryEditor");
+    await p.fill("#teacherMemory", "private-memory");
+    await click("storeMemory");
+    await p.evaluate(() => schoolSave);
+    assert(
+      await p.evaluate(
+        () =>
+          JSON.parse(sessionStorage.getItem("school")).rooms.switch.memory ===
+          "private-memory",
+      ),
+    );
+    await click("reviewLesson");
+    assert(
+      await p.evaluate(
+        () =>
+          review.lesson.教学记忆 === "private-memory" &&
+          !review.prior &&
+          !review.lesson.近期对话.length,
+      ),
+    );
+    await click("close");
+    await click("teacherHistory");
+    await p.uncheck("#teacherContext");
+    assert(
+      await p.evaluate(
+        () =>
+          !buildLesson("text").session.key &&
+          !buildLesson("text").lesson.教学记忆,
+      ),
+    );
+    await p.check("#teacherContext");
+    await click("close");
+    await chooseTeacher("actor");
+    assert(!(await p.textContent("main")).includes("private-memory"));
+    await chooseTeacher("switch");
+    await click("memoryEditor");
+    await p.evaluate(() => {
+      window.fullDisk = true;
+    });
+    await click("clearMemory");
+    await p.evaluate(() => schoolSave);
+    assert(await p.locator("#schoolWarning").isVisible());
+    await p.evaluate(() => {
+      window.fullDisk = false;
+    });
+    await click("retrySchool");
+    await p.evaluate(() => schoolSave);
+    assert.equal(
+      await p.evaluate(
+        () => JSON.parse(sessionStorage.getItem("school")).rooms.switch.memory,
+      ),
+      "",
+    );
+    assert(await p.evaluate(() => !room().memory && !room().pinned));
     await click("packTools");
     await click("packCopy");
     await click("storePack");

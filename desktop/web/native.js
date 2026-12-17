@@ -314,8 +314,24 @@ async function verifyNative(verifyCoach) {
     prefs.b = "ref-night";
     room().draft =
       "只听本轮音频，请在第一项逐字写出听到的日语，再给一条简短指导。";
-    const reply = await askTeacher(buildLesson("listen"));
+    const first = buildLesson("listen");
+    const reply = await askTeacher(first);
     coachAnswer = reply.advice;
+    if (!reply.active || reply.reused)
+      throw Error("Missing initial teaching session");
+    room().draft =
+      "请在第一项复述本会话上轮听到的日语，其余四项给简短练习指导。";
+    const follow = buildLesson("text");
+    follow.session = first.session;
+    const next = await askTeacher(follow);
+    if (!next.reused || next.round !== 2)
+      throw Error("Classroom continuity failed");
+    await invoke("coach_forget", { teacher: school.active });
+    coachAnswer = {
+      ...coachAnswer,
+      followUp: next.advice.observation,
+      usage: next.usage,
+    };
   }
   return {
     teachers: true,
