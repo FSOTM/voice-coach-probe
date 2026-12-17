@@ -175,6 +175,8 @@ function tone(hz) {
                 return { added: true, item: t };
               }
               case "sync_library": {
+                // Leave the delayed receipt fixture queued until the explicit post-arm scan.
+                if (window.holdUploads) return { fresh: [], skipped: 0 };
                 const result = { fresh: structuredClone(fresh), skipped: 0 };
                 fresh = [];
                 return result;
@@ -602,6 +604,7 @@ function tone(hz) {
     await upload();
     assert.equal(await p.evaluate(() => askCount), 3);
     await p.evaluate(() => {
+      window.holdUploads = true;
       const original = receipt;
       receipt = async () => {
         const snapshot = await original();
@@ -611,11 +614,15 @@ function tone(hz) {
       };
     });
     await startLead();
-    await p.evaluate(() => sync());
+    await p.evaluate(() => {
+      window.holdUploads = false;
+      return sync();
+    });
     await p.waitForFunction(() => guide.state === "paused");
     assert.equal(await p.evaluate(() => askCount), 3);
     await click("finishGuide");
     await p.evaluate(() => {
+      window.holdUploads = true;
       const original = receipt;
       let queries = 0;
       receipt = async () => {
@@ -628,7 +635,10 @@ function tone(hz) {
       };
     });
     await startLead();
-    await p.evaluate(() => sync());
+    await p.evaluate(() => {
+      window.holdUploads = false;
+      return sync();
+    });
     await p.waitForFunction(() => guide.state === "paused");
     assert.equal(await p.evaluate(() => askCount), 3);
     await click("finishGuide");
