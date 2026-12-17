@@ -150,13 +150,16 @@ function save() {
     .catch(() => notify("设置写入失败，请检查磁盘空间"));
 }
 
-const lesson = () => lessons.find((x) => x[0] === prefs.lesson) || lessons[0];
+const lesson = () =>
+  professional()
+    ? courseLine()
+    : lessons.find((x) => x[0] === prefs.lesson) || lessons[0];
 const pages = {
   studio: ["练习室", "AudioLines"],
   library: ["录音库", "LibraryBig"],
   refs: ["参考库", "Headphones"],
   plans: ["训练计划", "ListChecks"],
-  classroom: ["AI 老师", "Speech"],
+  classroom: ["老师管理", "Speech"],
   analysis: ["声学分析", "Activity"],
   growth: ["成长记录", "ChartNoAxesCombined"],
   devices: ["设备管理", "MonitorSmartphone"],
@@ -240,27 +243,34 @@ const phoneText = () =>
   })[phone.state];
 function shell() {
   return `<aside><div class="brand"><img src="logo.svg" alt=""><span>VoiceLink</span></div>
- <nav><div class="section-label">工作区</div>${["studio", "library", "refs"].map(nav).join("")}
- <div class="section-label">训练</div>${["classroom", "analysis", "plans", "growth"].map(nav).join("")}
+ <nav><div class="section-label">工作区</div>${["studio", "library", "refs", "analysis"].map(nav).join("")}
+ <div class="section-label">训练</div>${["classroom", "plans", "growth"].map(nav).join("")}
  <div class="section-label">管理</div>${["devices", "settings"].map(nav).join("")}</nav>
  <div class="sidebottom"><button class="sidebtn" data-action="companion" aria-pressed="${prefs.friend}" title="切换日系陪伴模式">${icon("Flower2", 19)}<span>陪伴模式</span><em class="switch-art ${prefs.friend ? "yes" : ""}"></em></button>
- <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.4.0</small></div></div></div></aside>
+ <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.5.0</small></div></div></div></aside>
  <header class="spread"><div class="row">${ib("collapse", "PanelLeft", "折叠或展开导航")}<span class="divider"></span><h1>${pages[page][0]}</h1>
  ${
    page === "studio"
      ? `<div class="segments modes">${[
          ["free", "自由练习"],
-         ["guide", "指导练习"],
+         ["assist", "AI 辅助"],
+         ["lead", "AI 主导"],
        ]
          .map(([k, n]) =>
-           button("mode", n, "", prefs.mode === k ? "sel" : "", k),
+           button(
+             "mode",
+             n,
+             { free: "AudioLines", assist: "Sparkles", lead: "BookOpen" }[k],
+             prefs.mode === k ? "sel" : "",
+             k,
+           ),
          )
          .join("")}</div>`
      : ""
  }</div>
  <div class="row toolbar"><button data-action="devices" class="phoneState" id="phoneState"><i class="dot ${phone.state === "online" ? "good" : ""}"></i>${icon("Smartphone", 16)}<span>${phoneText()}</span></button>
  <span class="divider"></span>${ib("keyboard", "Keyboard", "键盘快捷键")}${ib("theme", prefs.dark ? "Sun" : "Moon", "切换明暗主题")}
- ${page === "studio" ? ib("panel", "PanelRight", "显示或隐藏练习助手", "", prefs.panel) : ""}</div></header>
+ ${page === "studio" ? ib("panel", "PanelRight", "显示或隐藏右栏", "", prefs.panel) : ""}</div></header>
  <main id="main"></main>`;
 }
 function playButton(id, cls = "miniplay", size = 14, extra = "") {
@@ -277,64 +287,12 @@ function takeRow(t, full = false) {
  <time>${fmt(t.time)}</time>${button("like", "", "Heart", "icon heart" + (t.liked ? " liked" : ""), t.id, t.liked ? "取消收藏" : "收藏")}
  ${ib("options", "Ellipsis", "更多操作", t.id)}</div>`;
 }
-function studio() {
-  const [key, name, language, line, translation] = lesson(),
-    ref = byId(prefs.a),
-    b = byId(picked),
-    rows = inSession();
-  const hero = `<section class="hero scene-${key}"><div class="row eyebrow">${icon("BookOpen", 16)} ${esc(language)} · ${esc(name)} ${ib("editLine", "Pencil", "编辑台词")}</div>
- <h2 ${line.length > 28 ? 'class="long"' : ""}>${esc(line)}</h2><p>${esc(translation)}</p>
- <div class="row controls"><button data-action="${ref ? "toggle" : "chooseA"}" data-id="${ref?.id || ""}" data-play="${ref?.id || ""}" data-hero="1" class="primary"><span class="playglyph">${icon("Play", 14, true)}</span><span class="playlabel">${ref ? "播放参考" : "选择参考"}</span><kbd>A</kbd></button>
- ${button("lines", "更换台词", "RefreshCw", "outline")}</div>
- <div class="next row">${ib("prev", "ChevronLeft", "上一句")}${ib("next", "ChevronRight", "下一句")}</div></section>`;
-  const max = b?.duration || 0;
-  const marks = Array.from(
-    { length: 6 },
-    (_, i) => "<span>" + clock((i * (recorder ? 120 : max)) / 5) + "</span>",
-  ).join("");
-  return `<div class="page workspace ${prefs.panel ? "" : "solo"}"><div class="workcol">
- ${hero}
- <section class="card recbox">
- <div class="spread"><div class="row grow"><button class="inputbtn" data-action="input">${icon("Mic", 17)}<span class="clip">${esc(prefs.micName || "电脑麦克风")}</span>${icon("ChevronDown", 14)}</button><span class="level" title="录音时显示麦克风音量">${"<i></i>".repeat(12)}</span><small class="accent" id="playerState"></small></div>
- <div class="row volume">${ib("mute", prefs.volume ? "Volume2" : "VolumeX", "静音或取消静音")}<input type="range" aria-label="播放音量" min="0" max="1" step=".01" value="${prefs.volume}" id="volume"></div></div>
- <div class="wavewrap">${waveform(picked || "", "violet", true)}<div class="ruler">${marks}</div></div>
- <div class="recfooter"><div class="clock num"><span id="clock">${clock(0)}</span> <span class="total">/ ${clock(recorder ? 120 : max)}</span></div>
- <div class="row transport">${ib("rewind", "SkipBack", "回到开头")}${playButton(b?.id, "playmain", 18)}
- <button class="record ${recorder ? "live" : ""}" data-action="record"><span class="circle"></span>${recorder ? "停止录音" : "开始录音"}<kbd>R</kbd></button></div>
- <div class="row">${ib("loop", "Repeat", "循环播放", "", prefs.loop)}<button data-action="speed" class="speed">${prefs.speed.toFixed(prefs.speed % 0.5 ? 2 : 1)}× ${icon("ChevronDown", 13)}</button></div></div>
- </section>
- <div class="card takebox"><div class="spread head"><h2>本次录音 <span class="count">${rows.length}</span></h2>
- <div class="row"><span id="brief">${quickAnalysis()}</span><i class="divider"></i>${button("import", "导入音频", "Upload", "textbtn")}<i class="divider"></i>${button("nav", "全部录音 " + icon("ChevronRight", 15), "", "textbtn", "library")}</div></div>
- ${rows.length ? rows.map((t) => takeRow(t)).join("") : empty("按 R 开始录音，或将音频拖到这里。", "Mic")}
- </div></div>
- ${prefs.panel ? assistant() : ""}</div>`;
-}
 function track(letter, t) {
   const a = letter === "A";
   return `<div class="abline ${a ? "a" : "b"}"><div class="row"><span class="label">${letter}</span>
  <button class="grow clip" data-action="choose${letter}" title="更换${letter}">${a ? "参考 · " : "对比 · "}${esc(t?.name || "选择音频")}</button>
  ${button("choose" + letter, "", "ChevronDown", "textbtn", "", "更换音频")}</div>
  <div class="row">${t ? playButton(t.id, "miniplay", 12) + waveform(t.id, a ? "violet" : "orange") + "<small>" + dur(t) + "</small>" : button("choose" + letter, "选择音频", "Plus", "textbtn")}</div></div>`;
-}
-function assistant() {
-  const [, name, , , , goal, scene, one, two] = lesson(),
-    guide = prefs.mode === "guide";
-  return `<div class="assistant">
- <section class="card stack guide"><div class="spread"><h2 class="row">${icon(prefs.friend ? "Flower2" : "Sparkles", 19)}${prefs.friend ? "小音 · 陪伴练习" : guide ? "练习助手" : "练习笔记"}</h2>
- <div class="row">${button("nav", "AI 老师", "Speech", "textbtn", "classroom")}${button("note", "", "NotebookPen", "icon", "", "记录本次感受")}</div></div>
- ${prefs.friend ? '<img class="coach" src="coach.png" alt="小音，戴着耳机的练习伙伴">' : ""}
- ${
-   guide
-     ? `<div class="tip"><small>本次目标</small><h3>${esc(goal)}</h3><svg viewBox="0 0 66 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M3 16v3m6-7v12m6-18v22m6-17v11m6-7v4m6-9v15m6-23v31m6-26v20m6-16v12m6-9v6m6-4v2"/></svg></div>
- <p>${esc(scene)}</p><ol><li><i>1</i>${esc(one)}</li><li><i>2</i>${esc(two)}</li></ol>`
-     : `<textarea data-note aria-label="本次练习笔记" rows="5" placeholder="写下这次想尝试的声音或回听感受…">${esc(prefs.notes[prefs.lesson])}</textarea><small>自动保存在本机录音库</small>`
- }
- </section>
- <section class="card stack compare"><div class="spread"><h2 class="row">${icon("Headphones", 19)}A/B 对比</h2>${ib("swap", "ArrowLeftRight", "交换 A 和 B")}</div>
- ${track("A", byId(prefs.a))}${track("B", byId(prefs.b))}
- <div class="spread match"><span class="row">匹配播放音量 ${ib("matchInfo", "CircleHelp", "了解音量匹配")}</span>${sw("match", prefs.match, "匹配播放音量")}</div>
- ${button("alternate", "交替播放 A / B", "ArrowLeftRight", "pale abplay")}
- </section></div>`;
 }
 const empty = (msg, g = "AudioLines") =>
   `<div class="empty">${icon(g, 30)}<p>${msg}</p></div>`;
@@ -427,6 +385,7 @@ function playerBar() {
 }
 function plans() {
   return `<div class="page plans"><div class="pagetop"><div><h2>练习清单</h2><p>选择一个场景开始练习。每个场景单独保存录音和笔记。</p></div>${button("custom", "新建练习", "Plus", "primary")}</div>
+ ${professionalPlans()}
  ${lessons
    .map(
      (
@@ -453,7 +412,7 @@ function growth() {
  <div class="stats">${[
    ["活跃天数", counts.filter(Boolean).length + " 天"],
    ["新增录音", week.length + " 条"],
-   ["录音总时长", clock(week.reduce((s, t) => s + t.duration, 0))],
+   ["录音总时长", clock(week.reduce((s, t) => s + (knownDuration(t) || 0), 0))],
  ]
    .map(
      ([t, v]) =>
@@ -519,12 +478,20 @@ function render(reset = false) {
     settings,
   }[page]();
   $("main").scrollTop = y;
+  const discuss = document.querySelector(".discussion");
+  if (
+    discuss &&
+    prefs.mode === "assist" &&
+    discuss.querySelector(".lessonAnswer")
+  )
+    discuss.scrollTop = discuss.scrollHeight;
   scheduleAnalysis();
   updatePlayers();
   redraw();
 }
 function navigate(name) {
   if (!pages[name]) return;
+  if (name !== "studio") stopGuide();
   page = name;
   search = "";
   filter = "全部";
@@ -533,10 +500,14 @@ function navigate(name) {
 }
 function chooseLesson(key) {
   stop();
+  stopGuide();
+  prefs.courseTracks ??= {};
+  prefs.courseTracks[prefs.lesson] = { a: prefs.a, b: prefs.b };
   prefs.lesson = key;
-  const reference = byId("ref-" + key);
-  prefs.a = reference?.id || "";
-  prefs.b = picked = inSession()[0]?.id || "";
+  const prior = prefs.courseTracks[key];
+  const reference = byId(referenceId(key));
+  prefs.a = byId(prior?.a)?.id || reference?.id || "";
+  prefs.b = picked = byId(prior?.b)?.id || inSession()[0]?.id || "";
   save();
   navigate("studio");
 }
@@ -742,13 +713,86 @@ function helpKeys() {
 async function act(action, id = "", btn) {
   const t = byId(id);
   if (
-    recorder &&
-    !["record", "theme", "mute", "collapse", "panel", "companion"].includes(
-      action,
-    )
+    (starting || recorder) &&
+    ![
+      "pauseGuide",
+      "finishGuide",
+      "record",
+      "theme",
+      "mute",
+      "collapse",
+      "panel",
+      "companion",
+    ].includes(action)
   )
     return notify("录音中，请先停止录音");
   switch (action) {
+    case "authorize":
+      return proposeGuide();
+    case "beginGuide":
+      return beginGuide();
+    case "pauseGuide":
+      return pauseGuide("已暂停。期间的录音不补交，已发出的请求无法撤回。");
+    case "resumeGuide":
+      if (guide?.state === "paused" && !pendingLessons.size)
+        return armGuide(guide);
+      return notify("请等待本轮返回");
+    case "finishGuide":
+      stopGuide();
+      render();
+      return notify("已结束带练，停止自动送审");
+    case "sound":
+      return showModal(
+        "播放设置",
+        '<div class="row">' +
+          ib("mute", prefs.volume ? "Volume2" : "VolumeX", "静音或取消静音") +
+          '<input type="range" min="0" max="1" step="0.05" id="volume" aria-label="播放音量" value="' +
+          prefs.volume +
+          '"></div><div class="spread">匹配播放音量 ' +
+          sw("match", prefs.match, "匹配播放音量") +
+          "</div>",
+      );
+    case "faculty":
+      return showModal(
+        "切换老师",
+        '<div class="stack">' + teacherCards() + "</div>",
+        button("nav", "老师管理", "Settings", "outline", "classroom"),
+      );
+    case "planUnit":
+      school.active = id.split(":")[0];
+      id = id.split(":")[1];
+    case "openUnit":
+      if (prefs.mode === "free") prefs.mode = "assist";
+      prefs.panel = true;
+      return openUnit(Number(id));
+    case "teacherMenu":
+      return showModal(
+        "课堂设置",
+        '<div class="picklist">' +
+          pick(
+            "chooseStyle",
+            "",
+            "教学语气",
+            teacherStyles[room().style][0],
+            "Smile",
+          ) +
+          pick(
+            "memoryEditor",
+            "",
+            "长期教学记忆",
+            "管理这位老师的记忆",
+            "NotebookText",
+          ) +
+          pick("restartLesson", "", "重新开始", "结束本课上下文", "RotateCcw") +
+          pick("note", "", "练习笔记", "只保存在本机", "Pencil") +
+          pick("nav", "classroom", "老师管理", "专业资料和预设", "Settings") +
+          "</div>",
+      );
+    case "hint":
+      return showModal(
+        "做不到怎么办？",
+        "<p>" + esc(currentUnit().repair) + "</p>",
+      );
     case "teacher":
     case "chooseStyle":
     case "setStyle":
@@ -768,6 +812,17 @@ async function act(action, id = "", btn) {
     case "packImport":
     case "storePack":
       try {
+        if (
+          [
+            "teacher",
+            "setStyle",
+            "restartLesson",
+            "clearMemory",
+            "storeMemory",
+            "storePack",
+          ].includes(action)
+        )
+          stopGuide();
         await teacherAction(action, id);
       } catch (e) {
         if (modal.open) $("error").textContent = String(e.message || e);
@@ -828,8 +883,9 @@ async function act(action, id = "", btn) {
       modal.close();
       break;
     case "mode":
+      if (id !== prefs.mode) stopGuide();
       prefs.mode = id;
-      if (id === "guide") prefs.panel = true;
+      prefs.panel = true;
       save();
       render();
       break;
@@ -838,6 +894,7 @@ async function act(action, id = "", btn) {
     case "companion":
     case "loop": {
       const p = { theme: "dark", companion: "friend" }[action] || action;
+      if (p === "panel" && prefs.panel) stopGuide();
       prefs[p] = !prefs[p];
       if (p === "friend" && prefs.friend) prefs.panel = true;
       save();
@@ -886,6 +943,12 @@ async function act(action, id = "", btn) {
     }
     case "prev":
     case "next":
+      if (professional()) {
+        const len = teacherPack().units.length;
+        return openUnit(
+          (room().unit + (action === "next" ? 1 : -1) + len) % len,
+        );
+      }
       chooseLesson(
         lessons[
           (lessons.indexOf(lesson()) +
@@ -1074,6 +1137,7 @@ async function act(action, id = "", btn) {
       break;
     case "mute":
       prefs.volume = prefs.volume ? 0 : 0.85;
+      if ($("volume")) $("volume").value = prefs.volume;
       audio.volume = prefs.volume;
       save();
       render();
@@ -1164,7 +1228,7 @@ document.addEventListener("change", async (e) => {
     if (key === "showDemo") {
       stop();
       if (!byId(prefs.b)) picked = prefs.b = inSession()[0]?.id || "";
-      if (!byId(prefs.a)) prefs.a = "ref-" + lesson()[0];
+      if (!byId(prefs.a)) prefs.a = byId(referenceId(prefs.lesson))?.id || "";
     }
     if (key === "match" && inCompare) playList([prefs.a, prefs.b], true);
     save();
@@ -1267,12 +1331,36 @@ async function init() {
       schoolLoadError = true;
     }
     lessons.push(...prefs.custom);
+    if (!["assist", "lead", "free"].includes(prefs.mode)) {
+      prefs.mode = "assist";
+      prefs.panel = true;
+      if (!schoolLoadError && prefs.lesson === "morning") {
+        prefs.courseTracks = { morning: { a: prefs.a, b: prefs.b } };
+        prefs.lesson = classKey();
+        prefs.b = prefs.a = "";
+      }
+    }
+    if (prefs.lesson.startsWith("class-") && !professional())
+      prefs.lesson = classKey();
+    for (const [id, p] of Object.entries(teacherPacks))
+      p.units.forEach((u, i) =>
+        items.push({
+          id: "ref-" + id + i,
+          file: id + i,
+          name: u.title,
+          source: "合成示范",
+          lang: /[ぁ-ヿ]/.test(u.line) ? "日语" : "中文",
+          ref: true,
+          duration: 0,
+          time: 0,
+        }),
+      );
     items = items.filter((i) => data.samples.includes(i.file));
     items.push(...data.rows.map(enrich));
     for (const item of items) Object.assign(item, prefs.meta[item.id] || {});
     picked = byId(prefs.b)?.id || inSession()[0]?.id || "";
     prefs.b = picked;
-    if (!byId(prefs.a)) prefs.a = byId("ref-" + lesson()[0])?.id || "";
+    if (!byId(prefs.a)) prefs.a = byId(referenceId(prefs.lesson))?.id || "";
     if (!verifying) {
       try {
         for (const [id, r] of Object.entries(await invoke("measurement_cache")))
@@ -1281,6 +1369,7 @@ async function init() {
         notify("缓存读取失败，将重新分析");
       }
     }
+    if (!verifying) save();
     render();
     scheduleAnalysis(true);
     await checkPhone();

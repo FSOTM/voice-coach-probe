@@ -1,0 +1,278 @@
+// A grant lives only in this window. A new ticket is required for each round.
+let guide = null,
+  proposal = null;
+function receiptOf(device) {
+  if (!["paired", "online"].includes(device.state)) return null;
+  const m = /^([0-9a-f]{24}):(\d+):(\d+):([0-9a-f]{64}|)$/.exec(device.receipt);
+  return m
+    ? {
+        generation: m[1],
+        started: Number(m[2]),
+        number: Number(m[3]),
+        digest: m[4],
+      }
+    : null;
+}
+async function receipt() {
+  return receiptOf(await invoke("device", { action: "status" }));
+}
+function allowed(g) {
+  return (
+    guide === g &&
+    page === "studio" &&
+    prefs.mode === "lead" &&
+    prefs.panel &&
+    school.active === g.id &&
+    prefs.lesson === g.course &&
+    !document.hidden &&
+    Date.now() < g.until &&
+    performance.now() - g.start < 3600000
+  );
+}
+function stopGuide() {
+  proposal = null;
+  const g = guide;
+  guide = null;
+  if (g) {
+    clearTimeout(g.timer);
+    endLive(g.id);
+  }
+}
+function pauseGuide(reason) {
+  if (!guide || guide.state === "done") return;
+  if (guide.sent) {
+    stopGuide();
+    notify("已结束带练。已发出的请求无法撤回，回复保留在课堂记录。");
+  } else {
+    guide.ticket = null;
+    guide.state = "paused";
+    guide.reason = reason;
+  }
+  if (page === "studio") render();
+}
+function guidePrompt(u) {
+  const status = {
+    arming: "正在准备",
+    ready: "等待新录音",
+    sending: "正在请教",
+    paused: "已暂停",
+    done: "已完成",
+  };
+  const n = guide?.turns.length || 0;
+  const first =
+    professional() && school.active === "actor" && room().unit === 0
+      ? "想象室友刚睡醒，站在你旁边。自然地问问今天的安排。"
+      : u.action;
+  const action =
+    n === 3
+      ? "交替回听第一遍和最后一遍，听听你改动的地方。"
+      : guide?.turns.at(-1)?.advice.exercise || first;
+  return `<div class="objective"><b>${icon("Target", 17)}本轮任务 · ${Math.min(n + 1, 3)} / 3</b><p>${esc(action)}</p>
+ <progress max="3" value="${n}"></progress><small>${guide ? status[guide.state] : "等待授权"}</small></div>
+ ${guide?.reason ? '<p class="measureNotes">' + esc(guide.reason) + "</p>" : ""}
+ ${!guide ? "<p>三轮带练。第一次尝试后听老师的建议，再练两遍，最后对比首尾。授权前录音只保存在本机。</p>" : ""}`;
+}
+function guideFeedback() {
+  const last = guide?.turns.at(-1);
+  return last ? teacherAdvice(last) : "";
+}
+function guideControls() {
+  if (!guide || guide.state === "done")
+    return `<div class="row">${guide ? button("alternate", "首尾对比", "ArrowLeftRight", "pale") : ""}${button("authorize", guide ? "重新带练" : "开始 AI 主导课", "Play", "primary")}</div><small>先核对本次授权范围，再开始带练</small>`;
+  const paused = guide.state === "paused";
+  return `<div class="spread">${button(paused ? "resumeGuide" : "pauseGuide", paused ? "继续上课" : "暂停送审", paused ? "Play" : "Pause", "pale")}${button("finishGuide", "结束课堂", "Square", "outline")}</div>
+ <small>${paused ? "暂停期录音不会补交" : (guide.phone ? "已配对手机和电脑" : "仅电脑") + " · 已授权自动发送"} · 已发出的请求无法撤回</small>`;
+}
+function proposeGuide() {
+  if (pendingLessons.size) return notify("请等老师回复后再开始");
+  stopGuide();
+  render();
+  const task = buildLesson("text");
+  teacherErrors.delete(task.id);
+  const { 专业, 教学方法, 语气, 本节 } = task.lesson;
+  const questions = [
+    "这是三轮带练的第一轮。听这一遍，从台词中指出一处具体证据，只给一个下一步动作。若课题为对谁说这句话，下一遍改为对久别重逢的朋友说。",
+    "第二轮。结合本次实际听到的内容，仅在能听到前一遍时比较。给第三遍一项具体纠正和自检。",
+    "最后一轮。能比较时说明第一遍到最后一遍的变化和依据，不能比较要说明限制。给一个回听要点。",
+  ];
+  const marker = receiptOf(phone);
+  proposal = {
+    id: task.id,
+    course: prefs.lesson,
+    profile: { 专业, 教学方法, 语气, 本节 },
+    questions,
+    marker,
+    context: room().context,
+  };
+  showModal(
+    "授权本次 AI 主导课",
+    `<h3>${esc(专业)} · ${esc(本节.课题)}</h3>
+ <p>接下来最多三轮。每次显示“等待新录音”时，自动把新录的完整电脑录音（含截选外部分）、所选测量和下方教案发给 Codex，消耗账户额度。请只录制有权分享的内容。</p>
+ ${marker ? '<label><input id="grantPhone" type="checkbox"> 同时允许当前配对手机新传入的整段录音（包括手机延迟上传的旧录音）</label>' : "<p>当前仅支持电脑。要加入手机请先确认配对和新版接收端。</p>"}
+ <p>不提交导入、历史库、笔记、草稿或课前对话。反馈留在本地课堂记录。${room().context ? "仅在这三轮之间复用课堂上下文。" : "每轮单独请教，不继承上一遍录音。"} 离开练习室或切换练习会结束授权，隐藏或暂停期间不补发。一小时后自动结束。</p>
+ <details><summary>查看发送的教案、问题与测量范围</summary><pre class="lessonPreview">${esc(JSON.stringify({ ...proposal.profile, 问题: questions, 测量: teacherPack().metrics.map((k) => indicators[k][0]) }, null, 2))}</pre></details>`,
+    button("close", "取消", "", "outline") +
+      button("beginGuide", "授权并开始", "Play", "primary"),
+  );
+}
+function beginGuide() {
+  const p = proposal;
+  if (
+    !p ||
+    !modal.open ||
+    p.id !== school.active ||
+    p.course !== prefs.lesson ||
+    pendingLessons.size ||
+    document.hidden
+  )
+    return;
+  proposal = null;
+  const g = (guide = {
+    ...p,
+    phone: !!$("grantPhone")?.checked,
+    key: p.context ? crypto.randomUUID() : "",
+    turns: [],
+    start: performance.now(),
+    until: Date.now() + 3600000,
+  });
+  g.timer = setTimeout(() => {
+    if (guide === g) {
+      stopGuide();
+      render();
+      notify("本次授权已过期");
+    }
+  }, 3600000);
+  modal.close();
+  endLive(g.id);
+  teacherErrors.delete(g.id);
+  armGuide(g);
+}
+async function armGuide(g) {
+  if (!allowed(g)) return;
+  teacherErrors.delete(g.id);
+  const ticket = (g.ticket = {});
+  g.reason = "";
+  g.state = "arming";
+  render();
+  try {
+    if (g.phone) {
+      const m = await receipt();
+      if (!m || m.generation !== g.marker.generation)
+        throw Error("手机配对或接收端已变化，请结束后重新授权。");
+      ticket.after = m.started;
+    }
+    if (!allowed(g) || ticket !== g.ticket) return;
+    g.state = "ready";
+    render();
+  } catch (e) {
+    if (guide === g && ticket === g.ticket) pauseGuide(String(e));
+  }
+}
+function guideTicket() {
+  return guide && allowed(guide) && guide.state === "ready"
+    ? guide.ticket
+    : null;
+}
+async function guideTake(t, ticket, fromPhone) {
+  const g = guide;
+  if (
+    !ticket ||
+    ticket !== guideTicket() ||
+    t.lesson !== g.course ||
+    t.ref ||
+    t.file ||
+    g.turns.some((h) => h.track === t.id)
+  )
+    return;
+  if (fromPhone ? !g.phone || t.source !== "手机" : t.source !== "电脑") return;
+  if (modal.open || pendingLessons.size || recorder || starting)
+    return pauseGuide("已保存录音。请在准备好后继续并重新录制。");
+  const r = room(g.id);
+  g.state = "sending";
+  pendingLessons.add(g.id);
+  picked = prefs.b = t.id;
+  save();
+  render();
+  const valid = () =>
+    allowed(g) && g.ticket === ticket && g.state === "sending";
+  try {
+    if (fromPhone) {
+      const m = await receipt();
+      if (!valid()) return;
+      if (
+        !m ||
+        m.generation !== g.marker.generation ||
+        m.number <= ticket.after ||
+        m.digest !== t.id
+      )
+        throw Error("无法核对新上传的录音。原音仅留在本机。");
+    }
+    if (!measurements.has(t.id)) {
+      try {
+        await sharedMeasurement(t);
+      } catch {
+        /* Audio alone is sufficient. */
+      }
+    }
+    if (!valid()) return;
+    const task = buildLesson("listen", t.id);
+    const question = g.questions[g.turns.length];
+    task.session.key = g.key;
+    task.lesson = {
+      ...g.profile,
+      本轮输入: "听录音 B",
+      测量: task.lesson.测量,
+      问题: question,
+    };
+    task.canSend = () => {
+      if (!valid()) return false;
+      g.sent = true;
+      return true;
+    };
+    const result = await askTeacher(task);
+    const turn = {
+      at: Date.now(),
+      title: task.title,
+      question: "AI 主导 · 第 " + (g.turns.length + 1) + " 轮",
+      track: t.id,
+      course: g.course,
+      isolated: true,
+      mode: "listen",
+      style: task.style,
+      advice: result.advice,
+      model: result.model,
+      round: result.round,
+      reused: result.reused,
+      usage: result.usage,
+      elapsedMs: result.elapsedMs,
+    };
+    r.turns.push(turn);
+    r.turns = r.turns.slice(-24);
+    const saved = await saveSchool();
+    g.sent = false;
+    if (!valid()) return;
+    g.turns.push(turn);
+    if (g.turns.length === 3) {
+      g.state = "done";
+      g.ticket = null;
+      clearTimeout(g.timer);
+      endLive(g.id);
+      stop();
+      prefs.a = g.turns[0].track;
+      picked = prefs.b = t.id;
+      save();
+    } else if (!saved) pauseGuide("记录未保存。请先重试保存。");
+    else await armGuide(g);
+  } catch (e) {
+    if (valid()) {
+      teacherErrors.set(g.id, String(e?.message || e));
+      pauseGuide("请检查录音和连接");
+    }
+  } finally {
+    pendingLessons.delete(g.id);
+    if (page === "studio" && school.active === g.id) render();
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) pauseGuide("页面已隐藏，自动送审已暂停。");
+});

@@ -8,5 +8,14 @@
  ["sea","Huihui",-1,"听说，今天海边的风很轻。"],
  ["rain","Huihui",-1,"下雨了，你带伞了吗？"],
  ["en","Zira",-1,"Good morning. What would you like to do today?"],
- ["slow","Huihui",-2,"没关系，我们可以慢慢来。"]
+ ["slow","Huihui",-2,"没关系，我们可以慢慢来。"],
+ ["switch0","Huihui",-1,"明天你也来吗？"],
+ ["switch1","Huihui",-1,"我把蓝伞放到门边了。"],
+ ["switch2","Huihui",-1,"别忘了带上钥匙。"],
+ ["feminine0","Huihui",-1,"咪，明天见。"],
+ ["feminine1","Huihui",-1,"今天下午，门口见。"],
+ ["feminine2","Haruka",-1,"おはよう。今日は何するの？"],
+ ["actor0","Haruka",-1,"おはよう。今日は何するの？"],
+ ["actor1","Haruka",-1,"えっ、本当に？"],
+ ["actor2","Haruka",-1,"じゃあ、また明日ね。"]
 ]

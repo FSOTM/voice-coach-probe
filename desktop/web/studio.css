@@ -1,0 +1,514 @@
+/* Unified studio. The library, plans and plots keep their own layout. */
+:root {
+  --right: clamp(322px, 27vw, 440px);
+  --studioTop: 68px;
+}
+header:has(.modes) {
+  position: relative;
+}
+header .modes {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  border: 1px solid var(--line);
+  padding: 4px;
+  border-radius: 13px;
+  background: var(--bg);
+}
+header .modes button {
+  height: 33px;
+  padding: 0 16px;
+  border-radius: 9px;
+}
+.unified .workcol {
+  grid-template-columns: minmax(0, 1fr);
+}
+.unified .hero {
+  padding: 18px 25px 21px;
+}
+.unified .hero:after {
+  background: linear-gradient(90deg, #ebe7ffe8, #eeeaffaa 33%, #f2eaff0f 74%);
+}
+.courseHead,
+.lineEdit {
+  width: 100%;
+  color: #5146bd;
+}
+.courseHead .icon,
+.lineEdit .icon {
+  color: #554d73;
+}
+.courseHead .row:last-child .icon {
+  border-radius: 50%;
+  width: 29px;
+  height: 29px;
+  background: #fffc;
+}
+.courseHead select {
+  border: 0;
+  min-width: 0;
+  max-width: 75%;
+  width: auto;
+  color: #5146bd;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+}
+.courseHead option {
+  color: var(--ink);
+  background: var(--card);
+}
+.unified .hero h2 {
+  color: #272541;
+  font-size: clamp(23px, 2.14vw, 36px);
+  line-height: 1.44;
+  margin: 9px 0 3px;
+  max-width: 92%;
+  text-shadow: 0 1px 3px #fffd;
+}
+.unified .hero h2.long {
+  font-size: 20px;
+}
+.listen {
+  margin-top: 17px;
+  background: #fffe;
+  color: #5548d6;
+  border-radius: 11px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.desk {
+  padding: 17px 22px 0;
+}
+.desk .tools {
+  max-width: 72%;
+  justify-content: flex-end;
+  color: var(--dim);
+}
+.tools .inputbtn {
+  max-width: 170px;
+}
+.lane {
+  display: grid;
+  grid-template-columns: 24px clamp(86px, 8vw, 137px) 32px minmax(
+      0,
+      1fr
+    ) minmax(44px, auto);
+  gap: 11px;
+  align-items: center;
+  min-height: 65px;
+  --wash: var(--pale);
+  --tone: var(--primary);
+}
+.lane.A {
+  --wash: #20bca61a;
+  --tone: var(--green);
+  margin-top: 10px;
+}
+.lane.B,
+.desk #brief {
+  border-top: 1px solid var(--line);
+}
+.lane > b,
+.lane .miniplay {
+  display: grid;
+  place-items: center;
+  background: var(--wash);
+  color: var(--tone);
+  border: none;
+}
+.lane > b {
+  height: 24px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.lane .wave {
+  height: 51px;
+}
+.lane .miniplay {
+  width: 31px;
+  height: 31px;
+  border-radius: 50%;
+}
+.lane .pickAudio {
+  font-size: 13px;
+  justify-content: flex-start;
+  min-width: 0;
+}
+.lane small {
+  text-align: right;
+}
+.unfilled {
+  border-bottom: 1px dashed var(--line);
+  padding: 4px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--dim);
+}
+.transportBar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 15px 0 19px;
+}
+.transportBar .row:last-child {
+  justify-content: flex-end;
+}
+.desk #brief,
+.reading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.desk #brief {
+  padding: 14px 0;
+}
+#brief .textbtn {
+  color: var(--primary);
+}
+.reading {
+  gap: clamp(10px, 1.3vw, 24px);
+  flex-wrap: wrap;
+}
+.reading b {
+  font:
+    600 16px "Segoe UI",
+    sans-serif;
+  color: var(--ink);
+}
+.unified .take {
+  gap: 9px;
+  min-height: 46px;
+  padding: 8px;
+}
+.mentor {
+  position: sticky;
+  top: var(--gap);
+  height: calc(100vh - var(--studioTop) - 2 * var(--gap));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 420px;
+}
+.coachTop {
+  padding: 19px 20px 14px;
+}
+.profile {
+  text-align: left;
+  gap: 12px;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.profile img {
+  object-fit: cover;
+  width: 47px;
+  height: 47px;
+  border-radius: 50%;
+}
+.profile b {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 16px;
+}
+.profile small {
+  display: block;
+  margin-top: 3px;
+}
+.continuity {
+  padding: 0 20px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.continuity .row {
+  gap: 7px;
+}
+.discussion {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 20px;
+  overflow-wrap: anywhere;
+}
+.objective {
+  padding: 15px 17px;
+  border-radius: 13px;
+  background: linear-gradient(
+    120deg,
+    var(--pale),
+    color-mix(in srgb, var(--pale) 43%, var(--card))
+  );
+}
+.objective b {
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.objective p {
+  margin-top: 6px;
+}
+.objective progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin: 12px 0 6px;
+}
+.discussion h3,
+.discussion .lessonAnswer,
+.discussion > p {
+  margin-top: 18px;
+}
+.discussion h3 svg {
+  color: var(--primary);
+}
+.tipbox {
+  margin: 12px 0;
+  padding: 13px 16px;
+  background: var(--tint);
+  border-radius: 4px 15px 15px;
+  line-height: 1.8;
+}
+.prompts .pale {
+  font-size: 12px;
+  border-radius: 18px;
+  min-height: 30px;
+}
+.mentor .answerLine {
+  grid-template-columns: 66px 1fr;
+}
+.mentor .lessonAnswer .spread {
+  flex-wrap: wrap;
+}
+.coachActions {
+  padding: 10px 18px 14px;
+}
+.coachActions > small {
+  display: block;
+  margin-top: 10px;
+  text-align: center;
+}
+.coachActions > .row {
+  justify-content: center;
+}
+.compose {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 11px;
+}
+.compose:focus-within {
+  border-color: var(--primary);
+}
+.compose textarea,
+.compose select {
+  outline: none;
+  border: 0;
+  background: var(--card);
+  border-radius: 0;
+  padding: 2px;
+  min-height: 0;
+}
+.compose textarea {
+  resize: none;
+  display: block;
+  width: 100%;
+  margin-bottom: 10px;
+}
+.compose select {
+  font-size: 13px;
+  color: var(--dim);
+  width: auto;
+  min-width: 0;
+  max-width: 54%;
+}
+.compose .primary {
+  font-size: 13px;
+  padding-inline: 12px;
+}
+@media (max-width: 1260px) {
+  :root {
+    --right: 312px;
+  }
+  .desk {
+    padding-inline: 15px;
+  }
+  .unified .take {
+    gap: 5px;
+  }
+  .lane {
+    gap: 7px;
+  }
+  .tools .level {
+    display: none;
+  }
+  .transportBar .row {
+    gap: 3px;
+  }
+  header .modes button {
+    padding: 0 10px;
+  }
+  .reading {
+    gap: 9px;
+  }
+  .reading b {
+    font-size: 14px;
+  }
+  .desk .tools {
+    max-width: 65%;
+  }
+}
+@media (max-width: 1119px) {
+  .unified.workspace:not(.solo) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 295px;
+  }
+  .desk #brief {
+    flex-wrap: wrap;
+  }
+  .lane {
+    grid-template-columns: 23px 76px 30px minmax(0, 1fr) auto;
+  }
+  .unified .take {
+    grid-template-columns: 28px minmax(60px, 1fr) minmax(
+        42px,
+        1fr
+      ) 44px 52px 28px 28px;
+  }
+  .unified .take .src {
+    display: none;
+  }
+  .unified .take time {
+    display: block;
+  }
+  .unified .take .mini {
+    display: block;
+  }
+  .transportBar .record {
+    padding-inline: 12px;
+  }
+  .transportBar kbd,
+  header .modes svg,
+  .toolbar .phoneState span {
+    display: none;
+  }
+  .unified .hero {
+    padding-inline: 16px;
+  }
+  .unified .hero h2 {
+    font-size: 21px;
+  }
+}
+@media (max-width: 1000px) {
+  .tools .inputbtn {
+    max-width: 120px;
+  }
+  .desk .tools {
+    gap: 4px;
+  }
+  header .toolbar {
+    gap: 3px;
+  }
+  .transportBar .icon[data-action="rewind"] {
+    display: none;
+  }
+  .transportBar .textbtn svg {
+    display: none;
+  }
+  .desk #brief .textbtn svg {
+    display: none;
+  }
+  .discussion {
+    padding: 12px;
+  }
+  .unified .takebox {
+    padding-inline: 10px;
+  }
+  .unified .hero h2 {
+    font-size: 19px;
+  }
+  .reading span {
+    font-size: 11px;
+  }
+}
+@media (max-height: 810px) {
+  :root {
+    --gap: 14px;
+  }
+  .unified .hero {
+    min-height: 156px;
+    padding-block: 12px 15px;
+  }
+  .unified .hero h2 {
+    margin: 5px 0 0;
+  }
+  .listen {
+    margin-top: 9px;
+  }
+  .desk {
+    padding-top: 12px;
+  }
+  .lane {
+    min-height: 55px;
+  }
+  .lane.A {
+    margin-top: 5px;
+  }
+  .lane .wave {
+    height: 45px;
+  }
+  .transportBar {
+    padding: 11px 0 13px;
+  }
+  .desk #brief {
+    padding-block: 10px;
+  }
+  .unified .take {
+    padding-block: 5px;
+    min-height: 40px;
+  }
+  .coachTop {
+    padding: 15px 17px 10px;
+  }
+  .continuity {
+    padding-bottom: 12px;
+  }
+  .discussion {
+    padding: 14px 16px;
+  }
+  .coachActions {
+    padding: 7px 15px 10px;
+  }
+  .compose textarea {
+    margin-bottom: 3px;
+  }
+  .compose {
+    padding: 8px 10px;
+  }
+}
+@media (max-width: 1120px) {
+  #app.wide .unified.workspace:not(.solo) {
+    display: block;
+  }
+  #app.wide .mentor {
+    height: auto;
+    position: static;
+    margin-top: 16px;
+  }
+  #app.wide .toolbar .phoneState span,
+  #app.wide header .divider {
+    display: none;
+  }
+  #app.wide .toolbar {
+    gap: 2px;
+  }
+}

@@ -53,11 +53,12 @@ async fn boot(state: State<'_, Studio>) -> Res<Value> {
             .get("prefs")?
             .and_then(|p| serde_json::from_str::<Value>(&p).ok())
             .unwrap_or(json!({}));
-        let summary = db.scan(state.project.as_deref(), true, "morning");
+        let lesson = prefs["lesson"].as_str().unwrap_or("morning");
+        let summary = db.scan(state.project.as_deref(), true, lesson);
         (prefs, db.list()?, summary, db.get("network")?)
     };
     let samples = state.root.join("samples");
-    if !samples.join("morning.wav").is_file() {
+    if !samples.join("morning.wav").is_file() || !samples.join("actor0.wav").is_file() {
         let _ = phone::command(&phone::powershell())
             .env("VL_HOME", &state.root)
             .env("VL_SAMPLES", include_str!("../samples.json"))
@@ -396,6 +397,11 @@ pub fn run() {
         .on_window_event(|w, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
+                if let Some(view) = w.get_webview_window("main") {
+                    let _ = view.eval(
+                        "if(typeof pauseGuide==='function')pauseGuide('窗口已关闭，已暂停送审。')",
+                    );
+                }
                 if w.state::<Studio>().mic.lock().unwrap().is_none() {
                     let _ = w.hide();
                 }

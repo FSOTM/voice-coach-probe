@@ -38,7 +38,7 @@ function tone(hz) {
     await p.addInitScript(() => {
       let data = new Map(),
         rows = [],
-        settings = {},
+        settings = { mode: "assist" },
         receiver = "paired",
         fresh = [];
       const entry = (source) => ({
@@ -51,9 +51,13 @@ function tone(hz) {
         duration: 3.5,
         ref: false,
       });
+      let number = 0;
+      const generation = "a".repeat(24);
       window.feed = (lesson = "morning") => {
         let v = entry("手机");
         v.lesson = lesson;
+        v.id = (++number).toString(16).padStart(64, "0");
+        window.marker = [generation, number, number, v.id].join(":");
         rows.unshift(v);
         fresh.push(v);
       };
@@ -138,12 +142,17 @@ function tone(hz) {
                 return [0.8, 0.5];
               case "record_finish": {
                 const v = entry("电脑");
+                v.lesson = args.lesson;
                 rows.unshift(v);
                 return v;
               }
               case "device":
                 if (args.action === "revoke") receiver = "ready";
-                return { state: receiver, routes: ["Tailscale"] };
+                return {
+                  state: receiver,
+                  receipt: window.marker,
+                  routes: ["Tailscale"],
+                };
               case "import_audio": {
                 const size = new DataView(args.buffer).getUint32(0, true);
                 const t = JSON.parse(
@@ -201,6 +210,8 @@ function tone(hz) {
       { timeout: 6000 },
     );
     assert.equal(await p.evaluate(() => report.count), 1);
+    if (process.env.VL_UI_PREVIEW)
+      await p.screenshot({ path: process.env.VL_UI_PREVIEW + "studio.png" });
     await click("record");
     await p.waitForTimeout(290);
     await click("record");
@@ -272,8 +283,14 @@ function tone(hz) {
       correctTrend: true,
       found: true,
     });
-    const chooseTeacher = (key) =>
-      p.locator('[data-action=teacher][data-id="' + key + '"]').click();
+    const chooseTeacher = async (key) => {
+      if (await p.evaluate(() => page === "studio")) await click("faculty");
+      await p.locator('[data-action=teacher][data-id="' + key + '"]').click();
+    };
+    const classroomAction = async (action) => {
+      await click("teacherMenu");
+      await click(action);
+    };
     assert.equal(await p.locator(".facultyCard").count(), 3);
     for (const width of [880, 1320]) {
       await p.setViewportSize({ width, height: 810 });
@@ -289,7 +306,17 @@ function tone(hz) {
           path: process.env.VL_UI_PREVIEW + width + ".png",
         });
     }
+    await chooseTeacher("switch");
+    await nav("classroom");
     await p.fill("#teacherNote", "private-note");
+    await nav("studio");
+    await p.selectOption("#teacherUnit", "2");
+    await classroomAction("chooseStyle");
+    await p.locator("[data-action=setStyle][data-id=direct]").click();
+    await p.evaluate(async () => {
+      feed(activeRecordingLesson());
+      await sync();
+    });
     await p.fill("#teacherQuestion", "private-question");
     // A phone upload must not replace the track while its old label remains on screen.
     const activeB = await p.evaluate(() => prefs.b);
@@ -310,9 +337,7 @@ function tone(hz) {
       }),
       "Deferred refresh closed the active menu",
     );
-    await p.selectOption("#teacherUnit", "2");
-    await click("chooseStyle");
-    await p.locator("[data-action=setStyle][data-id=direct]").click();
+
     await click("reviewLesson");
     const preview = await p.textContent(".lessonPreview");
     await p.evaluate(async () => {
@@ -333,7 +358,12 @@ function tone(hz) {
     await p.evaluate(() => finishTest());
     await p.waitForFunction(() => pendingLessons.size === 0);
     assert(!(await p.textContent("main")).includes("private-answer"));
-    assert.equal(await p.inputValue("#teacherNote"), "");
+    assert.equal(await p.evaluate(() => room().note), "");
+    await p.evaluate(async () => {
+      feed(activeRecordingLesson());
+      await sync();
+    });
+    await p.waitForFunction(() => measurements.has(prefs.b));
     const actor = await p.evaluate(() => JSON.stringify(buildLesson("text")));
     assert(!actor.includes("private-") && !actor.includes("声线自由控制"));
     assert.equal(await p.evaluate(() => room().style), "gentle");
@@ -399,7 +429,7 @@ function tone(hz) {
       const t = room().turns[0];
       room().turns.push({ ...t, at: t.at - 10000, question: "earlier-clock" });
     });
-    await click("restartLesson");
+    await classroomAction("restartLesson");
     assert.equal(await p.evaluate(() => forgot), "actor");
     assert(
       await p.evaluate(
@@ -428,7 +458,7 @@ function tone(hz) {
     );
     await chooseTeacher("switch");
     assert.equal(await p.inputValue("#teacherUnit"), "2");
-    assert.equal(await p.inputValue("#teacherNote"), "private-note");
+    assert.equal(await p.evaluate(() => room().note), "private-note");
     assert.equal(await p.evaluate(() => room().style), "direct");
     assert((await p.textContent("main")).includes("private-answer"));
     assert((await p.textContent("main")).includes("缓存读取 90"));
@@ -446,7 +476,7 @@ function tone(hz) {
       }),
       ["private-question"],
     );
-    await click("memoryEditor");
+    await classroomAction("memoryEditor");
     await p.fill("#teacherMemory", "private-memory");
     await click("storeMemory");
     await p.evaluate(() => schoolSave);
@@ -468,6 +498,7 @@ function tone(hz) {
     );
     await click("close");
     await click("teacherHistory");
+    await click("close");
     await p.uncheck("#teacherContext");
     assert(
       await p.evaluate(
@@ -477,11 +508,10 @@ function tone(hz) {
       ),
     );
     await p.check("#teacherContext");
-    await click("close");
     await chooseTeacher("actor");
     assert(!(await p.textContent("main")).includes("private-memory"));
     await chooseTeacher("switch");
-    await click("memoryEditor");
+    await classroomAction("memoryEditor");
     await p.evaluate(() => {
       window.fullDisk = true;
     });
@@ -500,6 +530,7 @@ function tone(hz) {
       "",
     );
     assert(await p.evaluate(() => !room().memory && !room().pinned));
+    await nav("classroom");
     await click("packTools");
     await click("packCopy");
     await click("storePack");
@@ -516,7 +547,154 @@ function tone(hz) {
       ),
     );
     assert(!stripped.includes("private-"));
+    const mode = async (id) =>
+      p.locator('[data-action=mode][data-id="' + id + '"]').click();
+    await nav("studio");
+    await chooseTeacher("actor");
+    const startTracks = await p.evaluate(() => [
+      prefs.a,
+      prefs.b,
+      prefs.lesson,
+    ]);
+    await mode("free");
+    await p.evaluate(async () => {
+      feed(activeRecordingLesson());
+      await sync();
+    });
+    assert.equal(await p.evaluate(() => askCount), 3);
+    const freeB = await p.evaluate(() => prefs.b);
+    await mode("assist");
+    await mode("lead");
+    assert.deepEqual(await p.evaluate(() => [prefs.a, prefs.b, prefs.lesson]), [
+      startTracks[0],
+      freeB,
+      startTracks[2],
+    ]);
+    const startLead = async (phone = true) => {
+      await click("authorize");
+      if (phone) await p.check("#grantPhone");
+      await click("beginGuide");
+      await p.waitForFunction(() => guide?.state === "ready");
+    };
+    const upload = () =>
+      p.evaluate(async () => {
+        feed(activeRecordingLesson());
+        await sync();
+      });
+    await upload();
+    assert.equal(await p.evaluate(() => askCount), 3);
+    await startLead(false);
+    for (const width of [880, 1100, 1320]) {
+      await p.setViewportSize({ width, height: width === 880 ? 600 : 780 });
+      assert(
+        await p.evaluate(
+          () =>
+            document.getElementById("main").scrollWidth <=
+              document.getElementById("main").clientWidth &&
+            document
+              .querySelector("[data-action=pauseGuide]")
+              .getBoundingClientRect().bottom <= innerHeight,
+        ),
+      );
+      if (process.env.VL_UI_PREVIEW)
+        await p.screenshot({
+          path: process.env.VL_UI_PREVIEW + "lead" + width + ".png",
+        });
+    }
+    await upload();
+    assert.equal(await p.evaluate(() => askCount), 3);
+    await click("finishGuide");
+    await startLead();
+    await click("pauseGuide");
+    await upload();
+    await click("resumeGuide");
+    await p.waitForFunction(() => guide?.state === "ready");
+    assert.equal(await p.evaluate(() => askCount), 3);
+    await p.evaluate(async () => {
+      feed(activeRecordingLesson());
+      await sync(true);
+    });
+    assert.equal(await p.evaluate(() => askCount), 3);
+    await p.evaluate(async () => {
+      const old = marker;
+      feed(activeRecordingLesson());
+      window.marker = old;
+      await sync();
+    });
+    await p.waitForFunction(() => guide?.state === "paused");
+    assert.equal(await p.evaluate(() => askCount), 3);
+    await click("finishGuide");
+    await p.evaluate(() => {
+      room().draft = "unsent-draft";
+      room().note = "unsent-note";
+      room().memory = "unsent-memory";
+    });
+    await startLead();
+    for (let i = 0; i < 3; i++) {
+      if (i === 1) {
+        await click("record");
+        await p.waitForFunction(() => !!recorder);
+        await click("record");
+      } else await upload();
+      await p.waitForFunction((n) => window.askCount === n, 4 + i, {
+        timeout: 5000,
+      });
+      const sent = await p.evaluate(() => lastAsk);
+      assert.equal(sent.lengths.length, 1);
+      assert.equal(sent.session.teacher, "actor");
+      assert(!JSON.stringify(sent).includes("unsent-"));
+      await p.evaluate(() => finishTest());
+      await p.waitForFunction(() => !pendingLessons.size);
+      assert.equal(await p.evaluate(() => guide.turns.length), i + 1);
+    }
+    assert(
+      await p.evaluate(
+        () =>
+          guide.state === "done" &&
+          prefs.a === guide.turns[0].track &&
+          prefs.b === guide.turns[2].track,
+      ),
+    );
+    await upload();
+    assert.equal(await p.evaluate(() => askCount), 6);
+    await startLead();
+    await p.evaluate(async () => {
+      const original = lessonBytes;
+      lessonBytes = async (t) => {
+        await new Promise((resolve) => (window.release = resolve));
+        return original(t);
+      };
+      window.restoreBytes = () => (lessonBytes = original);
+      feed(activeRecordingLesson());
+      await sync();
+    });
+    await p.waitForFunction(() => !!window.release);
+    await click("pauseGuide");
+    await p.evaluate(() => {
+      release();
+      restoreBytes();
+    });
+    await p.waitForFunction(() => !pendingLessons.size);
+    assert.equal(await p.evaluate(() => askCount), 6);
+    await click("finishGuide");
+    await startLead();
+    await upload();
+    await p.waitForFunction(() => askCount === 7);
+    await click("pauseGuide");
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    assert(await p.evaluate(() => !guide));
+    await startLead();
+    await mode("free");
+    assert(await p.evaluate(() => guide === null));
+    await mode("lead");
+    await startLead();
+    await nav("library");
+    assert(await p.evaluate(() => guide === null));
+    await nav("studio");
+    await mode("assist");
     await chooseTeacher("feminine");
+
     await nav("analysis");
     await click("companion");
     await click("theme");
