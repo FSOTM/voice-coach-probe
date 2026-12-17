@@ -140,6 +140,7 @@ function tone(hz) {
               }
               case "save_settings":
                 settings = JSON.parse(args.data);
+                window.savedTracks = [settings.a, settings.b];
                 return;
               case "input_devices":
                 return ["USB"];
@@ -1041,10 +1042,20 @@ function tone(hz) {
         return prefs.a === rows.at(-1).id && prefs.b === rows[0].id;
       }),
     );
+    const beforeRevoke = await p.evaluate(() => [prefs.a, prefs.b]);
+    await p.evaluate(() => act("inspectTake", "ref-sea"));
+    assert.deepEqual(
+      await p.evaluate(async () => {
+        await saving;
+        return window.savedTracks;
+      }),
+      beforeRevoke,
+    );
     await nav("settings");
     await p.uncheck("[data-switch=panel]");
     await p.check("[data-switch=panel]");
     await nav("studio");
+    assert.deepEqual(await p.evaluate(() => [prefs.a, prefs.b]), beforeRevoke);
     assert(
       await p.evaluate(() => !guide && !guideTicket()),
       "Settings must revoke the old grant",
@@ -1255,7 +1266,8 @@ function tone(hz) {
     await p.waitForFunction(() => window.report?.ready);
     // A cold recovery without historical consent does not include old
     // feedback or audio, even with continuity turned on.
-    for (const text of [false, true]) {
+    for (const scenario of ["compare", "swap", "broken"]) {
+      const text = scenario === "broken";
       await click("recover");
       if (text) await p.check("#grantText");
       await click("beginGuide");
@@ -1276,6 +1288,10 @@ function tone(hz) {
             return original(cmd, args);
           };
         });
+      } else if (scenario === "swap") {
+        await nav("analysis");
+        await nav("studio");
+        await click("swap");
       } else {
         await nav("growth");
         await click("compareLast");

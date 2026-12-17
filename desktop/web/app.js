@@ -147,9 +147,11 @@ let unavailableSelection,
   settingsReady = false;
 function save() {
   if (!settingsReady) return;
-  const data = JSON.stringify(
-    unavailableSelection ? { ...prefs, ...unavailableSelection } : prefs,
-  );
+  const data = JSON.stringify({
+    ...prefs,
+    ...guide?.selection,
+    ...unavailableSelection,
+  });
   saving = saving
     .then(() => invoke("save_settings", { data }))
     .catch(() => notify("设置写入失败，请检查磁盘空间"));
@@ -505,12 +507,7 @@ function navigate(name, selection) {
     guide.selection = selection ?? { a: prefs.a, b: prefs.b };
     suspendForPage();
   }
-  if (name === "studio" && guide?.selection) {
-    prefs.a = guide.selection.a;
-    prefs.b = picked = guide.selection.b;
-    delete guide.selection;
-    save();
-  }
+  if (name === "studio") restoreStudioSelection();
   page = name;
   search = "";
   filter = "全部";
@@ -886,8 +883,8 @@ async function act(action, id = "", btn) {
       const selection = { a: prefs.a, b: prefs.b };
       stop();
       picked = prefs.b = t.id;
-      save();
       navigate("analysis", selection);
+      save();
       break;
     }
     case "curve":
@@ -1101,6 +1098,7 @@ async function act(action, id = "", btn) {
     case "swap":
       if (!byId(prefs.b) || !byId(prefs.a)) return notify("请先选好两条音轨");
       stop();
+      if (page === "studio" && guide?.sent) guide.keepSelection = true;
       [prefs.a, prefs.b] = [prefs.b, prefs.a];
       picked = prefs.b;
       save();

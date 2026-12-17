@@ -33,7 +33,15 @@ function allowed(g) {
     performance.now() - g.start < 3600000
   );
 }
+function restoreStudioSelection() {
+  if (!guide?.selection) return;
+  prefs.a = guide.selection.a;
+  prefs.b = picked = guide.selection.b;
+  delete guide.selection;
+  save();
+}
 function stopGuide() {
+  restoreStudioSelection();
   proposal = null;
   const g = guide;
   guide = null;
