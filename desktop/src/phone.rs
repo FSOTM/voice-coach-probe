@@ -38,6 +38,9 @@ pub fn status() -> Value {
     let Ok(html) = page() else {
         return json!({"state":"off","routes":[]});
     };
+    parse_status(html)
+}
+fn parse_status(html: String) -> Value {
     let qr = between(&html, "data:image/png;base64,", "\"").filter(|s| {
         s.len() < 120000
             && s.bytes()
@@ -57,7 +60,7 @@ pub fn status() -> Value {
         .unwrap_or("")
         .split(" · ")
         .collect::<Vec<_>>();
-    json!({"state":state,"mode":mode,"routes":routes,"via":between(&html,"最近在线 · ","</h2>"),"qr":qr,"last":between(&html,"<p>最近收到 ","</p>")})
+    json!({"state":state,"receipt":between(&html,"name=\"take-receipt\" content=\"","\""),"mode":mode,"routes":routes,"via":between(&html,"最近在线 · ","</h2>"),"qr":qr,"last":between(&html,"<p>最近收到 ","</p>")})
 }
 pub fn admin(action: &str) -> Res<()> {
     if !matches!(action, "revoke" | "stop") {
@@ -108,4 +111,21 @@ pub fn start(bin: &Path, root: &Path, mode: &str) -> Res<()> {
         std::thread::sleep(Duration::from_millis(260));
     }
     Err("接收端未能启动，请检查网络、端口或 Tailscale 登录状态".into())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reads_only_local_receipt_metadata() {
+        let receipt = format!(
+            "{}:1:1:1700000000000:{}",
+            "a".repeat(24),
+            "0".repeat(63) + "1"
+        );
+        let page = format!(r#"<meta name="take-receipt" content="{receipt}"><b>家庭局域网</b>"#);
+        let status = parse_status(page);
+        assert_eq!(status["state"], "paired");
+        assert_eq!(status["receipt"], receipt);
+        assert!(parse_status("<b>旧版</b>".into())["receipt"].is_null());
+    }
 }

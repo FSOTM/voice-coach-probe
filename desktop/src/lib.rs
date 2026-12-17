@@ -19,6 +19,27 @@ pub fn coach_result(stdout: &[u8]) -> Res<Value> {
     serde_json::from_slice(line).map_err(|_| "未收到可用的回复，请检查 WSL 中的 Codex。".into())
 }
 
+fn single_receipt(value: &str) -> bool {
+    let mut parts = value.split(':');
+    let (Some(pair), Some(started), Some(number), Some(at), Some(digest), None) = (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+    ) else {
+        return false;
+    };
+    pair.len() == 24
+        && pair.bytes().all(|b| b.is_ascii_hexdigit())
+        && started == number
+        && number.parse::<u64>().is_ok_and(|n| n > 0)
+        && at.parse::<u64>().is_ok_and(|n| n > 0)
+        && digest.len() == 64
+        && digest.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 // IPC carries a JSON envelope, then at most two 24 kHz mono PCM16 blocks.
 pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
     use base64::{engine::general_purpose::STANDARD, Engine};
@@ -26,6 +47,8 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
     #[serde(deny_unknown_fields)]
     struct Envelope {
         session: Session,
+        #[serde(rename = "guidedSource")]
+        guided_source: Option<String>,
         lesson: Value,
         lengths: Vec<usize>,
     }
@@ -71,7 +94,14 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
     if !raw.is_empty() {
         return Err("附加数据与选中的音轨不一致".into());
     }
-    Ok(json!({"session":header.session,"lesson":header.lesson,"audio":audio}))
+    let mut packet = json!({"session":header.session,"lesson":header.lesson,"audio":audio});
+    if let Some(source) = header.guided_source {
+        if audio.len() != 1 || (source != "mic" && !single_receipt(&source)) {
+            return Err("带练音轨无效".into());
+        }
+        packet["guidedSource"] = Value::String(source);
+    }
+    Ok(packet)
 }
 pub fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -202,6 +232,17 @@ impl Library {
             )
             .map_err(err)?;
         Ok(())
+    }
+    pub fn preferences(&self) -> Res<Value> {
+        match self.get("prefs")? {
+            None => Ok(json!({})),
+            Some(raw) => serde_json::from_str::<Value>(&raw)
+                .ok()
+                .filter(Value::is_object)
+                .ok_or_else(|| {
+                    "本机设置损坏，已保留原记录。请从备份恢复设置后再启动。".to_string()
+                }),
+        }
     }
     pub fn get(&self, key: &str) -> Res<Option<String>> {
         self.db
@@ -484,6 +525,38 @@ mod tests {
                 .len(),
             2
         );
+    }
+    #[test]
+    fn guided_audio_requires_single_track_and_valid_origin() {
+        let packet = |origin: &str, n: usize| {
+            let header=json!({"session":{"teacher":"actor","key":"k"},"guidedSource":origin,"lesson":{},"lengths":vec![4800;n]}).to_string();
+            let mut bytes = (header.len() as u32).to_le_bytes().to_vec();
+            bytes.extend(header.as_bytes());
+            bytes.resize(bytes.len() + 4800 * n, 0);
+            coach_packet(&bytes)
+        };
+        assert!(packet("", 1).is_err());
+        assert!(packet("mic", 0).is_err());
+        assert!(packet("mic", 2).is_err());
+        assert!(packet("not-a-pair", 1).is_err());
+        assert_eq!(packet("mic", 1).unwrap()["guidedSource"], "mic");
+        assert!(packet(&"a".repeat(24), 1).is_err());
+        let marker = format!("{}:2:2:1000:{}", "a".repeat(24), "b".repeat(64));
+        assert!(packet(&marker, 1).is_ok());
+        assert!(packet(&marker.replace(":2:2:", ":3:2:"), 1).is_err());
+    }
+    #[test]
+    fn damaged_preferences_are_not_a_first_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path().join("studio")).unwrap();
+        lib.put("coach.v1", r#"{"active":"actor","custom":{},"rooms":{}}"#)
+            .unwrap();
+        assert_eq!(lib.preferences().unwrap(), json!({}));
+        for raw in ["{invalid", "null", "[]"] {
+            lib.put("prefs", raw).unwrap();
+            assert!(lib.preferences().is_err());
+            assert_eq!(lib.get("prefs").unwrap().as_deref(), Some(raw));
+        }
     }
     #[test]
     fn migrate_without_overwriting() {

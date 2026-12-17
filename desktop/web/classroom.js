@@ -1,5 +1,5 @@
 let schoolLoadError = false;
-let school = { active: "switch", custom: {}, rooms: {} },
+let school = { active: "actor", custom: {}, rooms: {} },
   schoolSave = Promise.resolve(),
   review = null;
 const pendingLessons = new Set(),
@@ -54,6 +54,7 @@ function saveStatus(failed) {
   return !failed;
 }
 function saveSchool() {
+  if (schoolLoadError) return Promise.resolve(false);
   const data = JSON.stringify(school);
   schoolSave = schoolSave
     .then(() => invoke("coach_save", { data }))
@@ -77,8 +78,24 @@ async function loadSchool() {
     )
   )
     throw Error("课堂无法识别");
+  if (Array.isArray(data.rooms) || typeof data.rooms !== "object")
+    throw Error("课堂格式错误");
+  for (const [id, r] of Object.entries(data.rooms)) {
+    const pack = Object.hasOwn(teacherPacks, id)
+      ? teacherPacks[id]
+      : data.custom[id];
+    if (
+      !Number.isInteger(r?.unit) ||
+      !pack?.units?.[r.unit] ||
+      !Object.hasOwn(teacherStyles, r.style) ||
+      typeof r.draft !== "string" ||
+      !Array.isArray(r.turns) ||
+      !r.turns.every((t) => t?.advice && Object.hasOwn(teacherStyles, t.style))
+    )
+      throw Error("课堂进度无法识别");
+    r.mode = "text";
+  }
   school = data;
-  for (const r of Object.values(school.rooms)) r.mode = "text";
 }
 function teacherCards() {
   return Object.keys({ ...teacherPacks, ...school.custom })
@@ -110,83 +127,17 @@ function lessonOptions(map, current) {
     )
     .join("");
 }
-function classroom() {
-  if (schoolLoadError)
-    return empty(
-      "课堂资料读取失败。已保留原记录，请重启应用再试。",
-      "BookOpen",
-    );
+function buildLesson(mode, selected = prefs.b) {
   const id = school.active,
     p = teacherPack(),
     r = room(),
-    u = p.units[r.unit],
-    b = byId(prefs.b),
-    busy = pendingLessons.has(id),
-    latest = r.turns.at(-1);
-  return `<div class="page classroom">
- <div class="pagetop"><div><h2>选一位老师</h2><p class="muted">每位老师单独保存课程进度、笔记和对话。</p></div>
- <div class="row">${button("packTools", "管理预设", "Settings2", "outline")}${button("chooseStyle", esc(teacherStyles[r.style][0]), "Smile", "pale")}</div></div>
- <div id="schoolWarning" role="alert" ${saveFailed ? "" : "hidden"}><p>课堂记录尚未保存，重启可能恢复旧记忆。请检查磁盘后重试。</p>${button("retrySchool", "重新保存", "", "outline")}</div>
- <div class="faculty">${teacherCards()}</div>
- <div class="lessonGrid">
- <div class="stack">
- <section class="card pad stack">
- <div class="spread"><h2 class="row">${icon("BookOpen")}今日练习</h2><small>本地教案 · ${r.unit + 1} / ${p.units.length}</small></div>
- <select ${recorder ? "disabled" : ""} id="teacherUnit" aria-label="当前课程">${lessonOptions(
-   p.units.map((unit, n) => String(n + 1).padStart(2, "0") + "　" + unit.title),
-   r.unit,
- )}</select>
- <div class="cue">${esc(u.line)}</div>
- ${[
-   ["怎么做", u.action],
-   ["听哪里", u.check],
-   ["怎么改", u.repair],
- ]
-   .map(
-     ([label, copy]) =>
-       `<div class="guideLine"><b>${label}</b><p>${esc(copy)}</p></div>`,
-   )
-   .join("")}
- <div class="row">${button("record", recorder ? "停止录音" : "录一次", recorder ? "Square" : "Mic", "primary")}${recorder ? '<span class="num" id="clock">00:00.0</span>' : button("teacherDoc", "看专业资料", "BookMarked", "textbtn")}</div>
- </section>
- <section class="card pad stack"><h2>给这位老师的笔记</h2>
- <textarea id="teacherNote" aria-label="老师专属笔记" maxlength="800" rows="3" placeholder="目标、感受、上次有效的方法…">${esc(r.note)}</textarea><small>仅在本课堂使用。发送前可以核对。</small></section>
- <section class="card pad stack"><div class="spread"><h2>长期教学记忆</h2>${button("memoryEditor", "管理记忆", "NotebookText", "textbtn")}</div>
- <p class="memoryText">${esc(r.memory || "完成一轮后，这里会记录课题、练习和自检方法。")}</p>
- <small>${!r.context ? "连续教学已关闭。仅保留本机记录。" : r.pinned ? "手动保存 · 不自动覆盖" : "随上次反馈更新 · 可编辑并固定"}</small></section>
- </div>
- <div class="stack">
- <section class="card pad stack">
- <div class="spread"><h2 class="row">${icon("MessageSquareQuote")}请教老师</h2>${button("teacherHistory", "本课记录 · " + r.turns.length, "NotebookText", "textbtn")}</div>
- <div class="classTracks">${["B", "A"]
-   .map((letter) => {
-     const t = byId(prefs[letter.toLowerCase()]);
-     return `<div class="row"><strong class="${letter === "A" ? "accent" : "bColor"}">${letter}</strong>${t ? playButton(t.id) : ""}<button class="clip grow" ${attrs("choose" + letter)}>${esc(t?.name || "选择录音")}</button>${t ? "<small>" + dur(t) + "</small>" : ""}${ib("choose" + letter, "ChevronDown", "选择音轨 " + letter)}</div>`;
-   })
-   .join("")}</div>
- <textarea id="teacherQuestion" aria-label="请教老师" rows="3" maxlength="1200" placeholder="这次想问什么？留空会请老师指导本节练习。">${esc(r.draft)}</textarea>
- <div class="spread sendRow"><select aria-label="本轮发送内容" id="sendMode">${lessonOptions(lessonModes, r.mode || "text")}</select>
- ${busy ? '<span class="thinking">正在请教，切换老师也能继续…</span>' : button("reviewLesson", "预览并请教", "Send", "primary")}</div>
- <div class="spread"><small>${r.context ? "连续教学 · 空闲 1 小时后新开会话" : "独立请教 · 每次新开会话"}</small>${busy ? "" : button("restartLesson", "重新开始", "", "textbtn")}</div>
- ${r.context ? "<small>续课时“只发文字”仍可使用本会话已发录音。重新开始可结束旧音频上下文。</small>" : ""}
- <small>使用 WSL 中已登录的 Codex，可能消耗账户额度。请教前可预览。</small>
- ${teacherErrors.has(id) ? '<div class="measureNotes">' + esc(teacherErrors.get(id)) + "</div>" : ""}
- </section>
- <section class="card pad stack">${latest ? teacherAdvice(latest) : `<h2>本轮反馈</h2><div class="empty">${icon("Headphones", 28)}<p>从左侧练习开始，也可以直接提问。<br>老师会给出一个动作、自检方法和纠错建议。</p></div>`}</section>
- </div>
- </div></div>`;
-}
-function buildLesson(mode) {
-  const id = school.active,
-    p = teacherPack(),
-    r = room(),
-    unit = p.units[r.unit],
+    unit = currentUnit(),
     tracks = [],
     readings = [];
   if (!Object.hasOwn(lessonModes, mode)) throw Error("请重新选择发送方式");
   if (mode !== "text") {
     for (const letter of mode === "pair" ? ["B", "A"] : ["B"]) {
-      const t = byId(prefs[letter.toLowerCase()]);
+      const t = byId(letter === "B" ? selected : prefs.a);
       if (!t) throw Error("请先选择音轨 " + letter);
       if (tracks.some((track) => track.id === t.id))
         throw Error("请选择两条不同的录音");
@@ -242,7 +193,13 @@ function buildLesson(mode) {
     问题: question,
   };
   const live = liveRooms.get(id);
-  const signature = JSON.stringify([r.unit, r.detail, r.style, r.note]);
+  const signature = JSON.stringify([
+    prefs.lesson,
+    r.unit,
+    r.detail,
+    r.style,
+    r.note,
+  ]);
   const age = Date.now() - live?.at;
   const prior =
     r.context && age >= 0 && age < 3600000 && live.signature === signature
@@ -263,7 +220,8 @@ function buildLesson(mode) {
     question,
     lesson,
     tracks,
-    track: mode === "text" ? "" : prefs.b,
+    course: prefs.lesson,
+    track: mode === "text" ? "" : selected,
   };
 }
 function previewLesson() {
@@ -277,7 +235,7 @@ function previewLesson() {
     `<p>${esc(task.lesson.专业)} · ${lessonModes[task.mode]}</p>
  <p>${task.prior ? "选择续课时，老师可使用本会话中先前确认的对话与录音。" + (task.prior.clips.length ? "历史录音包括 " + esc(task.prior.clips.join("、")) : "") : "本轮新开会话，不携带旧音频。"}</p>
  <div class="legend">${clips || "本轮不添加新录音"}${clips ? "<small>发送整段声音，含截选范围之外的部分。以 24 kHz 单声道 WAV 传送。</small>" : ""}</div>
- <small>${task.prior ? "续课只追加本轮输入、测量、问题和新附件。若会话失效，将用下方完整文字重建。" : ""}${task.session.key ? "允许续课后本轮内容可在本会话中继续使用。要停用，请在本课记录中关闭连续教学。" : ""}交给 Codex 在线处理，文件名留在本机。请确认有权分享。</small>
+ <small>${task.prior ? "续课只追加本轮输入、测量、问题和新附件。若会话失效，将用下方完整文字重建。" : ""}${task.session.key ? "允许续课后本轮内容可在本会话中继续使用。要停用，请在练习室老师头像下关闭连续教学。" : ""}交给 Codex 在线处理，文件名留在本机。请确认有权分享。</small>
  ${task.tracks.length && task.session.key ? "<small>选择「仅本轮使用」将结束旧会话并新开独立会话，按下方完整文字和新附件请教，结束后不再沿用本轮。反馈仍保存在本机。</small>" : ""}
  <pre class="lessonPreview">${esc(JSON.stringify(task.lesson, null, 2))}</pre>`,
     button("close", "取消", "", "outline") +
@@ -316,6 +274,7 @@ async function askTeacher(task) {
   const header = new TextEncoder().encode(
     JSON.stringify({
       session: task.session,
+      guidedSource: task.canSend ? (task.receipt ?? "mic") : undefined,
       lesson: task.lesson,
       lengths: chunks.map((c) => c.length),
     }),
@@ -329,6 +288,10 @@ async function askTeacher(task) {
   for (const c of chunks) {
     packet.set(c, offset);
     offset += c.length;
+  }
+  if (task.canSend) {
+    await invoke("guide_ready", { receipt: task.receipt || null });
+    if (!task.canSend()) throw Error("授权已结束");
   }
   return invoke("coach_ask", packet);
 }
@@ -382,6 +345,7 @@ async function sendLesson() {
     r.turns.push({
       at: Date.now(),
       title: task.title,
+      course: task.course,
       question: task.question,
       track: task.track,
       isolated: !task.session.key,
@@ -402,7 +366,8 @@ async function sendLesson() {
     teacherErrors.set(id, String(e?.message || e));
   } finally {
     pendingLessons.delete(id);
-    if (page === "classroom" && school.active === id) render();
+    if (["studio", "classroom"].includes(page) && school.active === id)
+      render();
     else
       notify(
         teacherPack(id).name +
@@ -468,7 +433,7 @@ function teacherAction(action, id) {
     case "teacher":
       school.active = id;
       room().mode = "text";
-      break;
+      return openUnit(room().unit);
     case "chooseStyle":
       showModal(
         "选择教学语气",
@@ -487,7 +452,7 @@ function teacherAction(action, id) {
       showModal(
         esc(p.name) + " · 专业资料",
         `<p>${esc(p.method)}</p>
-   <b>本课说明</b><p>${esc(p.units[r.unit].detail)}</p>
+   <b>本课说明</b><p>${esc(currentUnit().detail)}</p>
    <b>关注指标</b><div class="legend">${p.metrics.map((k) => indicators[k][0]).join(" · ")}</div>
    <small>${esc(p.source)}</small>
    <label><input type="checkbox" id="teacherDetail" ${r.detail ? "checked" : ""}>发送时附上本课说明</label>
@@ -530,7 +495,7 @@ function teacherAction(action, id) {
       showModal(
         "这位老师的记录",
         `<p>本机保留最近 24 轮。连续教学可沿用当前会话的对话和录音。空闲一小时、资料变更或接近容量时，新会话用教学记忆与最近三轮文字衔接。关闭后结束当前会话，不附教学记忆或近期对话。专属笔记仍按预览发送。</p>
-    <label><input type="checkbox" id="teacherContext" ${pendingLessons.has(school.active) ? "disabled" : ""} ${r.context ? "checked" : ""}>连续教学</label>
+    <small>可在练习室老师头像下切换连续教学。</small>
     ${r.turns.length ? [...r.turns].reverse().map(teacherAdvice).join("<hr>") : empty("还没有在线课堂记录", "NotebookText")}`,
       );
       return;
@@ -594,6 +559,8 @@ function teacherAction(action, id) {
       school.custom[key] = cleaned;
       school.active = key;
       editingPack = null;
+      restoreTracks(classKey());
+      save();
       break;
     }
   }
@@ -612,19 +579,19 @@ document.addEventListener("change", async (e) => {
     r = room();
   switch (el.id) {
     case "teacherUnit":
-      r.unit = Number(el.value);
-      render();
-      break;
+      return openUnit(Number(el.value));
     case "sendMode":
       r.mode = el.value;
       return;
     case "teacherContext":
+      stopGuide();
       r.context = el.checked;
       for (const turn of r.turns) turn.isolated = true;
       endLive(school.active);
       render();
       break;
     case "teacherDetail":
+      stopGuide();
       r.detail = el.checked;
       break;
     case "teacherFile": {
@@ -649,9 +616,7 @@ document.addEventListener("change", async (e) => {
   saveSchool();
 });
 function activeRecordingLesson() {
-  return page === "classroom"
-    ? "class-" + school.active + "-" + room().unit
-    : prefs.lesson;
+  return prefs.lesson;
 }
 function teacherLessonName(key) {
   if (!key?.startsWith("class-")) return;

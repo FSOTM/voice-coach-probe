@@ -131,7 +131,7 @@ function redraw() {
   document.querySelectorAll("[data-wave]").forEach((c) => {
     const id = c.dataset.wave,
       item = byId(id);
-    if (!item || (recorder && c.classList.contains("wave"))) return;
+    if (!item) return;
     drawWave(c, id === seekId ? pos / item.duration : 0);
     if (!stats.has(id))
       decode(item)
@@ -170,7 +170,7 @@ function updatePlayers() {
       b.querySelector(".playlabel").textContent = active
         ? "暂停参考"
         : b.dataset.play
-          ? "播放参考"
+          ? "试听参考"
           : "选择参考";
     if (b.dataset.action === "toggle" || b.classList.contains("miniplay"))
       b.title = active ? "暂停" : "播放";
@@ -178,7 +178,7 @@ function updatePlayers() {
   for (const b of document.querySelectorAll('[data-action="alternate"]'))
     b.innerHTML =
       icon(inCompare ? "Square" : "ArrowLeftRight", 16) +
-      (inCompare ? "停止对比" : "交替播放 A / B");
+      (inCompare ? "停止对比" : "交替播放");
   if ($("clock") && !recorder)
     $("clock").textContent = clock(seekId === picked ? pos : 0);
   if ($("playerState"))

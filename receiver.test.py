@@ -210,6 +210,13 @@ class Transport(unittest.TestCase):
                 c.close()
         key=self.request("pair",self.ticket["token"])[1]["session"]
         nonce=admin.pair.csrf
+        digest = self.request("take",key,self.body)[1]["sha256"]
+        from contextlib import closing
+        with closing(http.client.HTTPConnection(*admin.server_address, timeout=5)) as c:
+            c.request("GET","/",headers={"Host":"127.0.0.1:18774"})
+            html = c.getresponse().read().decode()
+        self.assertIn(f'<meta name="take-receipt" content="{admin.pair.generation}:1:1:{admin.pair.receipt[1]}:{digest}">', html)
+        self.assertNotIn(key, html)
         self.assertEqual(control("/revoke","bad"),403)
         self.assertEqual(control("/revoke",nonce,"https://example.org"),403)
         self.assertEqual(self.request("revoke",key)[0],403)
@@ -220,6 +227,30 @@ class Transport(unittest.TestCase):
         self.assertEqual(control("/stop",admin.pair.csrf),200)
         # The handler flushes the HTTP response before signalling shutdown.
         self.assertTrue(admin.stop.wait(timeout=2), "receiver did not signal shutdown")
+
+    def test_receipt_tracks_only_new_authenticated_uploads(self):
+        pair = self.server.pair
+        self.assertEqual(pair.upload_marker(), "")
+        key = self.request("pair", self.ticket["token"])[1]["session"]
+        generation = pair.generation
+        self.assertEqual(pair.upload_marker(), generation + ":0:0:0:")
+        self.assertEqual(self.request("take", "bad", self.body)[0], 403)
+        self.assertEqual(pair.started, 0)
+        digest = self.request("take", key, self.body)[1]["sha256"]
+        started_at = pair.receipt[1]
+        self.assertGreater(started_at, 0)
+        self.assertEqual(pair.upload_marker(), f"{generation}:1:1:{started_at}:{digest}")
+        self.request("take", key, self.body)
+        self.assertEqual(pair.upload_marker(), f"{generation}:2:1:{started_at}:{digest}")
+        pair.revoke()
+        self.assertNotEqual(pair.generation, generation)
+        self.assertEqual(pair.upload_marker(), "")
+        generation = pair.generation
+        new_key = self.request("pair", json.loads(pair.ticket())["token"])[1]["session"]
+        self.assertNotEqual(pair.generation, generation)
+        self.assertEqual(self.request("take", key, self.body)[0], 403)
+        self.assertEqual(self.request("take", new_key, self.body[:-2])[0], 415)
+        self.assertEqual(pair.upload_marker(), pair.generation + ":1:0:0:")
 
     def test_duplicate_and_integrity(self):
         key=self.request("pair",self.ticket["token"])[1]["session"]

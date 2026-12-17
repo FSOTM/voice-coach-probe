@@ -44,12 +44,18 @@ function remember(t) {
 let libraryRefreshPending = false;
 async function sync(full = false) {
   if (pendingPhone || verifying) return;
-  pendingPhone = true;
+  const lesson = activeRecordingLesson();
+  let finish;
+  pendingPhone = {
+    lesson,
+    full,
+    done: new Promise((resolve) => {
+      finish = resolve;
+    }),
+  };
   try {
-    const { fresh, skipped } = await invoke("sync_library", {
-      lesson: activeRecordingLesson(),
-      full,
-    });
+    const { fresh, skipped } = await invoke("sync_library", { lesson, full });
+    const incoming = fresh.filter((t) => t.source === "手机" && !byId(t.id));
     for (const t of fresh) remember(t);
     const canRefresh =
       !document.activeElement?.matches("input,textarea,select") && !modal.open;
@@ -60,6 +66,7 @@ async function sync(full = false) {
       // Keep the displayed label and the selected audio in sync during editing and consent.
       if (
         canRefresh &&
+        guide?.state !== "done" &&
         !recorder &&
         !playing &&
         latest.lesson === activeRecordingLesson()
@@ -68,6 +75,22 @@ async function sync(full = false) {
         save();
       }
       notify("已入库 " + fresh.length + " 条录音 · " + latest.source);
+      // A scan can span the start of a round. guideTake checks the actual
+      // upload start, sequence, pairing and digest against the current ticket.
+      const ticket = full ? null : guideTicket();
+      if (ticket && guide.phone) {
+        if (incoming.length === 1) void guideTake(incoming[0], ticket, true);
+        else if (incoming.length > 1) {
+          const m = await receipt().catch(() => null);
+          if (
+            ticket === guideTicket() &&
+            (!m ||
+              m.generation !== guide.marker.generation ||
+              m.started > ticket.after)
+          )
+            pauseGuide("同时收到多条，已入库但未送审。请每次发送一条。");
+        }
+      }
     } else if (full)
       notify(
         skipped
@@ -82,6 +105,7 @@ async function sync(full = false) {
     notify("同步失败 · " + e);
   } finally {
     pendingPhone = false;
+    finish();
   }
 }
 async function checkPhone() {
@@ -146,11 +170,18 @@ async function inputDevices() {
 }
 async function startMic() {
   if (starting || recorder) return;
+  if (guide?.state === "arming") return notify("带练正在准备，请稍后再录");
+  if (guide?.state === "painting") {
+    const ticket = guide.ticket;
+    await ticket.paint;
+    if (ticket !== guideTicket() || starting || recorder) return;
+  }
   starting = true;
+  const ticket = guideTicket();
   stop();
   try {
     await invoke("record_start", { device: prefs.mic });
-    recorder = { lesson: activeRecordingLesson() };
+    recorder = { lesson: activeRecordingLesson(), ticket };
     render();
     const signal = new Float32Array(220);
     recorder.timer = setInterval(async () => {
@@ -169,7 +200,7 @@ async function startMic() {
                 i < Math.sqrt(peak) * 15 ? "var(--green)" : "var(--line)"),
           );
         if ($("clock")) $("clock").textContent = clock(seconds);
-        const c = document.querySelector(".wave");
+        const c = $("meter");
         if (c) drawWave(c, 0, signal);
         if (seconds >= 120) endMic();
       } catch (e) {
@@ -196,9 +227,11 @@ async function endMic() {
   clearInterval(recorder.timer);
   clearTimeout(recorder.limit);
   try {
-    const t = remember(
-      await invoke("record_finish", { lesson: recorder.lesson }),
-    );
+    const raw = await invoke("record_finish", { lesson: recorder.lesson });
+    const fresh = !byId(raw.id);
+    const t = remember(raw);
+    const ticket = recorder.ticket;
+    if (fresh && ticket) setTimeout(() => guideTake(t, ticket, false), 0);
     picked = prefs.b = t.id;
     save();
     notify("已保存原音 · " + dur(t));
@@ -301,6 +334,7 @@ async function verifyNative(verifyCoach) {
   navigate("classroom");
   if (document.querySelectorAll(".facultyCard").length !== 3)
     throw Error("Missing classrooms");
+  school.active = "switch";
   room().note = "isolated test";
   await saveSchool();
   const saved = JSON.parse(await invoke("coach_read"));
@@ -309,8 +343,54 @@ async function verifyNative(verifyCoach) {
   school.active = "actor";
   if (JSON.stringify(buildLesson("text")).includes("isolated test"))
     throw Error("Shared memory detected");
+  prefs.mode = "assist";
+  prefs.panel = true;
+  navigate("studio");
+  if (
+    !document.querySelector("#teacherContext") ||
+    document.querySelectorAll(".lane").length !== 2
+  )
+    throw Error("Missing studio controls");
+  prefs.mode = "lead";
+  render();
+  if (!document.querySelector("[data-action=authorize]") || guide)
+    throw Error("Unexpected classroom grant");
+  prefs.mode = "assist";
+  render();
+  // The isolated verification window is created hidden. Its automatic path must fail closed.
+  let hiddenBlocked = false;
+  try {
+    await invoke("guide_ready", { receipt: null });
+  } catch (e) {
+    hiddenBlocked = String(e).includes("练习室已隐藏");
+  }
+  if (!hiddenBlocked)
+    throw Error("Hidden classroom did not block automatic submission");
   let coachAnswer;
   if (verifyCoach) {
+    // Exercise the actual submission command with synthetic silence. Both cases
+    // must be rejected locally before reaching the model.
+    for (const [guidedSource, reason] of [
+      ["mic", "练习室已隐藏"],
+      [["0".repeat(24), 1, 1, 1, "f".repeat(64)].join(":"), "配对发生变化"],
+    ]) {
+      const raw = new TextEncoder().encode(
+        JSON.stringify({
+          session: { teacher: "actor", key: "" },
+          guidedSource,
+          lesson: {},
+          lengths: [4800],
+        }),
+      );
+      const packet = new Uint8Array(4 + raw.length + 4800);
+      new DataView(packet.buffer).setUint32(0, raw.length, true);
+      packet.set(raw, 4);
+      const blocked = await invoke("coach_ask", packet).then(
+        () => false,
+        (e) => String(e).includes(reason),
+      );
+      if (!blocked) throw Error("Native guided submission guard failed");
+    }
     prefs.b = "ref-night";
     room().draft =
       "只听本轮音频，请在第一项逐字写出听到的日语，再给一条简短指导。";
@@ -335,6 +415,7 @@ async function verifyNative(verifyCoach) {
   }
   return {
     teachers: true,
+    hiddenBlocked,
     coachAnswer,
     memory: true,
     playback: true,

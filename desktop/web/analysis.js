@@ -29,6 +29,15 @@ async function measureTake(t) {
   measurements.set(t.id, r);
   return r;
 }
+const pendingMeasures = new Map();
+function sharedMeasurement(t) {
+  if (!pendingMeasures.has(t.id))
+    pendingMeasures.set(
+      t.id,
+      measureTake(t).finally(() => pendingMeasures.delete(t.id)),
+    );
+  return pendingMeasures.get(t.id);
+}
 function scheduleAnalysis(backfill = false) {
   if (verifying) return;
   const list = [byId(prefs.b), byId(prefs.a)];
@@ -53,7 +62,7 @@ async function runAnalysis() {
     const t = byId(processing);
     if (!t) continue;
     try {
-      await measureTake(t);
+      await sharedMeasurement(t);
     } catch (e) {
       analysisErrors.set(t.id, String(e?.message || e));
     }
@@ -82,16 +91,37 @@ function refreshMeasurements() {
 }
 function quickAnalysis() {
   const r = measurements.get(prefs.b);
-  const line = r?.pitch
-    ? `中位音高 ${r.pitch.toFixed(1)} Hz`
-    : r
-      ? "查看检测提示"
-      : analysisErrors.has(prefs.b)
-        ? "分析未完成"
-        : prefs.b
-          ? "正在分析…"
-          : "录音后自动分析";
-  return button("nav", line + " · 声学分析", "Activity", "textbtn", "analysis");
+  const values = [
+    ["音高", "pitch", "Hz"],
+    ["响度", "rms", "dBFS"],
+    ["停顿", "pauseCount", "次"],
+    ["时长", "duration", "s"],
+  ];
+  return (
+    '<div class="reading">' +
+    (r
+      ? values
+          .map(
+            ([label, k, unit]) =>
+              "<span>" +
+              label +
+              " <b>" +
+              (Number.isFinite(r[k])
+                ? r[k].toFixed(k === "duration" ? 2 : k === "rms" ? 1 : 0)
+                : "—") +
+              "</b> " +
+              unit +
+              "</span>",
+          )
+          .join("")
+      : !prefs.b
+        ? "录音后自动分析"
+        : analysisErrors.has(prefs.b)
+          ? "分析未完成"
+          : "正在分析…") +
+    "</div>" +
+    button("nav", "详细分析", "ChartNoAxesCombined", "textbtn", "analysis")
+  );
 }
 const indicators = {
   pitch: ["中位音高", "Hz", 1, "有声帧的基频中位数"],

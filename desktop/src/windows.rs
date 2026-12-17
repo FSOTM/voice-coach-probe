@@ -47,17 +47,14 @@ impl Studio {
 }
 #[tauri::command]
 async fn boot(state: State<'_, Studio>) -> Res<Value> {
-    let (prefs, rows, summary, mode) = {
+    let (prefs, rows, mode) = {
         let db = state.db()?;
-        let prefs = db
-            .get("prefs")?
-            .and_then(|p| serde_json::from_str::<Value>(&p).ok())
-            .unwrap_or(json!({}));
-        let summary = db.scan(state.project.as_deref(), true, "morning");
-        (prefs, db.list()?, summary, db.get("network")?)
+        let prefs = db.preferences()?;
+        // The webview resolves course recovery before requesting the initial scan.
+        (prefs, db.list()?, db.get("network")?)
     };
     let samples = state.root.join("samples");
-    if !samples.join("morning.wav").is_file() {
+    if !samples.join("morning.wav").is_file() || !samples.join("actor0.wav").is_file() {
         let _ = phone::command(&phone::powershell())
             .env("VL_HOME", &state.root)
             .env("VL_SAMPLES", include_str!("../samples.json"))
@@ -97,7 +94,7 @@ async fn boot(state: State<'_, Studio>) -> Res<Value> {
         }
     }
     Ok(
-        json!({"prefs":prefs,"rows":rows,"skipped":summary["skipped"],"imported":summary["fresh"].as_array().map(Vec::len),"samples":available,"verify":state.verify,"verifyCoach":state.verify_coach,"root":state.root}),
+        json!({"prefs":prefs,"rows":rows,"samples":available,"verify":state.verify,"verifyCoach":state.verify_coach,"root":state.root}),
     )
 }
 #[tauri::command]
@@ -168,14 +165,41 @@ async fn coach_forget(teacher: String) -> Res<()> {
     Ok(())
 }
 #[tauri::command]
-async fn coach_ask(state: State<'_, Studio>, request: Request<'_>) -> Res<Value> {
+async fn guide_ready(app: tauri::AppHandle, receipt: Option<String>) -> Res<()> {
+    if let Some(expected) = receipt {
+        // Reject a second upload even if its file has not been written yet.
+        if phone::status()["receipt"].as_str() != Some(expected.as_str()) {
+            return Err("上传或配对发生变化，已暂停送审。".into());
+        }
+    }
+    let view = app.get_webview_window("main").ok_or("练习室不可用")?;
+    if !view.is_visible().map_err(err)? || view.is_minimized().map_err(err)? {
+        return Err("练习室已隐藏，送审已暂停。".into());
+    }
+    Ok(())
+}
+#[tauri::command]
+async fn coach_ask(
+    app: tauri::AppHandle,
+    state: State<'_, Studio>,
+    request: Request<'_>,
+) -> Res<Value> {
     if state.verify && !state.verify_coach {
         return Err("验证模式不发送请求".into());
     }
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("缺少教学请求".into());
     };
-    let packet = voicelink_studio::coach_packet(bytes)?;
+    let mut packet = voicelink_studio::coach_packet(bytes)?;
+    if let Some(source) = packet
+        .as_object_mut()
+        .and_then(|obj| obj.remove("guidedSource"))
+    {
+        let id = source.as_str().ok_or("带练来源无效")?;
+        guide_ready(app, (id != "mic").then(|| id.to_owned()))
+            .await
+            .map_err(|e| format!("本机拦截：{e}"))?;
+    }
     tauri::async_runtime::spawn_blocking(move || crate::coach::run(packet))
         .await
         .map_err(err)?
@@ -396,6 +420,11 @@ pub fn run() {
         .on_window_event(|w, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
+                if let Some(view) = w.get_webview_window("main") {
+                    let _ = view.eval(
+                        "if(typeof pauseGuide==='function')pauseGuide('窗口已关闭，已暂停送审。')",
+                    );
+                }
                 if w.state::<Studio>().mic.lock().unwrap().is_none() {
                     let _ = w.hide();
                 }
@@ -411,6 +440,7 @@ pub fn run() {
             coach_read,
             coach_save,
             coach_ask,
+            guide_ready,
             coach_forget,
             measure_audio,
             input_devices,
