@@ -501,6 +501,11 @@ function navigate(name) {
 function chooseLesson(key) {
   stop();
   stopGuide();
+  restoreTracks(key);
+  save();
+  navigate("studio");
+}
+function restoreTracks(key) {
   prefs.courseTracks ??= {};
   prefs.courseTracks[prefs.lesson] = { a: prefs.a, b: prefs.b };
   prefs.lesson = key;
@@ -508,8 +513,6 @@ function chooseLesson(key) {
   const reference = byId(referenceId(key));
   prefs.a = byId(prior?.a)?.id || reference?.id || "";
   prefs.b = picked = byId(prior?.b)?.id || inSession()[0]?.id || "";
-  save();
-  navigate("studio");
 }
 function selectTake(t) {
   if (!t) return;
@@ -1348,12 +1351,6 @@ async function init() {
         prefs.b = prefs.a = "";
       }
     }
-    if (
-      !schoolLoadError &&
-      prefs.lesson.startsWith("class-") &&
-      !professional()
-    )
-      prefs.lesson = classKey();
     for (const [id, p] of Object.entries(teacherPacks))
       p.units.forEach((u, i) =>
         items.push({
@@ -1370,6 +1367,12 @@ async function init() {
     items = items.filter((i) => data.samples.includes(i.file));
     items.push(...data.rows.map(enrich));
     for (const item of items) Object.assign(item, prefs.meta[item.id] || {});
+    if (
+      !schoolLoadError &&
+      prefs.lesson.startsWith("class-") &&
+      !professional()
+    )
+      restoreTracks(classKey());
     picked = byId(prefs.b)?.id || inSession()[0]?.id || "";
     prefs.b = picked;
     if (!byId(prefs.a)) prefs.a = byId(referenceId(prefs.lesson))?.id || "";

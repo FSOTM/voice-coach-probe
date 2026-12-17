@@ -45,7 +45,6 @@ let libraryRefreshPending = false;
 async function sync(full = false) {
   if (pendingPhone || verifying) return;
   pendingPhone = true;
-  const ticket = full ? null : guideTicket();
   try {
     const { fresh, skipped } = await invoke("sync_library", {
       lesson: activeRecordingLesson(),
@@ -70,7 +69,10 @@ async function sync(full = false) {
         save();
       }
       notify("已入库 " + fresh.length + " 条录音 · " + latest.source);
-      if (ticket && ticket === guideTicket() && guide.phone) {
+      // A scan can span the start of a round. guideTake checks the actual
+      // upload start, sequence, pairing and digest against the current ticket.
+      const ticket = full ? null : guideTicket();
+      if (ticket && guide.phone) {
         if (incoming.length === 1) void guideTake(incoming[0], ticket, true);
         else if (incoming.length > 1)
           pauseGuide("同时收到多条，已入库但未送审。请每次发送一条。");

@@ -71,7 +71,8 @@ function tone(hz) {
               case "boot":
                 fresh = [];
                 return {
-                  prefs: settings,
+                  prefs:
+                    JSON.parse(sessionStorage.getItem("restore")) || settings,
                   rows: structuredClone(rows),
                   samples: ["morning", "sea"],
                   root: "studio",
@@ -176,6 +177,10 @@ function tone(hz) {
               }
               case "sync_library": {
                 // Leave the delayed receipt fixture queued until the explicit post-arm scan.
+                if (window.delayScan)
+                  await new Promise((resolve) => {
+                    window.resumeScan = resolve;
+                  });
                 if (window.holdUploads) return { fresh: [], skipped: 0 };
                 const result = { fresh: structuredClone(fresh), skipped: 0 };
                 fresh = [];
@@ -642,6 +647,33 @@ function tone(hz) {
     await p.waitForFunction(() => guide.state === "paused");
     assert.equal(await p.evaluate(() => askCount), 3);
     await click("finishGuide");
+    // Let an upload start while the ready message is in the DOM but still unpainted.
+    await p.evaluate(() => {
+      window.holdUploads = true;
+      const original = render;
+      render = (...args) => {
+        original(...args);
+        if (
+          document.querySelector(".objective small")?.textContent ===
+          "等待新录音"
+        ) {
+          render = original;
+          const before = Date.now();
+          while (Date.now() === before) {}
+          window.atPaint = !!guideTicket();
+          feed(activeRecordingLesson());
+        }
+      };
+    });
+    await startLead();
+    assert.equal(await p.evaluate(() => window.atPaint), false);
+    await p.evaluate(() => {
+      window.holdUploads = false;
+      return sync();
+    });
+    await p.waitForFunction(() => guide.state === "paused");
+    assert.equal(await p.evaluate(() => askCount), 3);
+    await click("finishGuide");
     await startLead(false);
     for (const width of [880, 1100, 1320]) {
       await p.setViewportSize({ width, height: width === 880 ? 600 : 780 });
@@ -746,8 +778,19 @@ function tone(hz) {
     await p.waitForFunction(() => !pendingLessons.size);
     assert.equal(await p.evaluate(() => askCount), 6);
     await click("finishGuide");
+    // A scan started before authorization can receive a valid post-ready upload.
+    await p.evaluate(() => {
+      window.delayScan = true;
+      window.scanning = sync();
+    });
     await startLead();
-    await upload();
+    await p.evaluate(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 12));
+      feed(activeRecordingLesson());
+      window.delayScan = false;
+      resumeScan();
+      await scanning;
+    });
     await p.waitForFunction(() => askCount === 7);
     await click("pauseGuide");
     await p.evaluate(() => finishTest());
@@ -829,6 +872,26 @@ function tone(hz) {
           sessionStorage.getItem("school") === original
         );
       }),
+    );
+    // Preferences saved a new teacher but the classroom still has the previous one.
+    await p.evaluate(() =>
+      sessionStorage.setItem(
+        "restore",
+        JSON.stringify({
+          mode: "assist",
+          lesson: "class-missing-1",
+          a: "ref-morning",
+          b: "ref-sea",
+          courseTracks: { [classKey()]: { a: "ref-sea", b: "" } },
+        }),
+      ),
+    );
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
+    assert(
+      await p.evaluate(
+        () => professional() && prefs.a === "ref-sea" && !prefs.b,
+      ),
     );
     console.log(
       "Desktop UI checks passed: 9 pages, teacher isolation, consent, audio modes, presets, acoustic comparison and trends, microphone and phone events, file import, favorites, reference and A/B, theme and revocation.",

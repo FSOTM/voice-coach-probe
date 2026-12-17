@@ -57,6 +57,7 @@ function guidePrompt(u) {
   const status = {
     arming: "正在准备，请稍后再录",
     baseline: "正在确认手机，请稍后再录",
+    painting: "等待新录音",
     ready: "等待新录音",
     sending: "正在请教",
     paused: "已暂停",
@@ -178,9 +179,15 @@ async function armGuide(g) {
       ticket.after = baseline.started;
     }
     if (!allowed(g) || ticket !== g.ticket) return;
+    // Keep the ticket closed through the first paint of the waiting prompt.
+    g.state = "painting";
+    render();
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+    if (!allowed(g) || ticket !== g.ticket) return;
     ticket.opened = Date.now();
     g.state = "ready";
-    render();
   } catch (e) {
     if (guide === g && ticket === g.ticket) pauseGuide(String(e));
   }
