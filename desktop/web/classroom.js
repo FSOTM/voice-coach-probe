@@ -46,11 +46,21 @@ function room(id = school.active) {
     detail: false,
   });
 }
+let saveFailed = false;
+function saveStatus(failed) {
+  saveFailed = failed;
+  if ($("schoolWarning")) $("schoolWarning").hidden = !failed;
+  if (failed) notify("课堂记录尚未保存，请检查磁盘空间");
+  return !failed;
+}
 function saveSchool() {
   const data = JSON.stringify(school);
   schoolSave = schoolSave
     .then(() => invoke("coach_save", { data }))
-    .catch(() => notify("课堂保存失败，请检查剩余空间"));
+    .then(
+      () => saveStatus(false),
+      () => saveStatus(true),
+    );
   return schoolSave;
 }
 async function loadSchool() {
@@ -116,6 +126,7 @@ function classroom() {
   return `<div class="page classroom">
  <div class="pagetop"><div><h2>选一位老师</h2><p class="muted">每位老师单独保存课程进度、笔记和对话。</p></div>
  <div class="row">${button("packTools", "管理预设", "Settings2", "outline")}${button("chooseStyle", esc(teacherStyles[r.style][0]), "Smile", "pale")}</div></div>
+ <div id="schoolWarning" role="alert" ${saveFailed ? "" : "hidden"}><p>课堂记录尚未保存，重启可能恢复旧记忆。请检查磁盘后重试。</p>${button("retrySchool", "重新保存", "", "outline")}</div>
  <div class="faculty">${teacherCards()}</div>
  <div class="lessonGrid">
  <div class="stack">
@@ -483,6 +494,8 @@ function teacherAction(action, id) {
    <small>如有疼痛、明显费力或嘶哑，请停止发声练习。</small>`,
       );
       return;
+    case "retrySchool":
+      return saveSchool();
     case "memoryEditor":
       showModal(
         "管理教学记忆",
@@ -508,8 +521,11 @@ function teacherAction(action, id) {
       }
       for (const turn of r.turns) turn.isolated = true;
       endLive(school.active);
-      notify("已结束会话。下次仅使用预览中的内容。");
-      break;
+      modal.close();
+      render();
+      return saveSchool().then((saved) => {
+        if (saved) notify("已保存。下次仅使用预览中的内容。");
+      });
     case "teacherHistory":
       showModal(
         "这位老师的记录",

@@ -753,6 +753,7 @@ async function act(action, id = "", btn) {
     case "chooseStyle":
     case "setStyle":
     case "teacherDoc":
+    case "retrySchool":
     case "memoryEditor":
     case "storeMemory":
     case "clearMemory":

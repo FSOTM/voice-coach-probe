@@ -73,6 +73,7 @@ function tone(hz) {
               case "coach_read":
                 return sessionStorage.getItem("school");
               case "coach_save":
+                if (window.fullDisk) throw Error("disk full");
                 sessionStorage.setItem("school", args.data);
                 return;
               case "coach_forget":
@@ -96,7 +97,7 @@ function tone(hz) {
                   advice: {
                     observation: "private-answer",
                     evidence: "e",
-                    exercise: "x",
+                    exercise: lastAsk.session.key ? "x" : "not-for-memory",
                     check: "c",
                     repair: "r",
                   },
@@ -418,6 +419,9 @@ function tone(hz) {
       await p.evaluate(
         () =>
           room().turns.at(-1).isolated &&
+          !JSON.parse(
+            sessionStorage.getItem("school"),
+          ).rooms.actor.memory.includes("not-for-memory") &&
           !buildLesson("text").prior &&
           !buildLesson("text").lesson.近期对话.length,
       ),
@@ -478,7 +482,23 @@ function tone(hz) {
     assert(!(await p.textContent("main")).includes("private-memory"));
     await chooseTeacher("switch");
     await click("memoryEditor");
+    await p.evaluate(() => {
+      window.fullDisk = true;
+    });
     await click("clearMemory");
+    await p.evaluate(() => schoolSave);
+    assert(await p.locator("#schoolWarning").isVisible());
+    await p.evaluate(() => {
+      window.fullDisk = false;
+    });
+    await click("retrySchool");
+    await p.evaluate(() => schoolSave);
+    assert.equal(
+      await p.evaluate(
+        () => JSON.parse(sessionStorage.getItem("school")).rooms.switch.memory,
+      ),
+      "",
+    );
     assert(await p.evaluate(() => !room().memory && !room().pinned));
     await click("packTools");
     await click("packCopy");

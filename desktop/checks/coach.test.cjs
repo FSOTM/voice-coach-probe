@@ -26,6 +26,7 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
  const {threadId,input}=p,turnId="turn"+id;
  const question=JSON.parse(input[0].text).问题;
  fs.appendFileSync(process.env.REPORT,JSON.stringify({pid:process.pid,closed,files:fs.readdirSync("."),threadId,input,cwd:process.cwd()})+"\\n");
+ if(question==="denied")return send({id,error:{code:-1}});
  reply({turn:{id:turnId}});
  const emit=(method,params)=>send({method,params:{threadId,turnId,...params}});
  if(question==="bad")return send({error:{code:-1},id});
@@ -33,6 +34,8 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
  if(question==="blank")advice.check="";
  const item={type:"agentMessage",text:JSON.stringify(advice)};
  emit("item/completed",{item});
+ if(question==="late")emit("item/completed",{turnId:"previous",item:{...item,text:"old"}});
+ if(question==="failed")return emit("turn/completed",{turn:{id:turnId,status:"failed"}});
  emit("item/completed",{threadId:"other",item:{...item,text:"not valid"}});
  if(question!=="missing")emit("thread/tokenUsage/updated",{tokenUsage:{modelContextWindow:100,last:{inputTokens:60,totalTokens:question==="partial"?undefined:question==="full"?80:64,cachedInputTokens:45,outputTokens:4}}});
  if(question==="full")emit("thread/tokenUsage/updated",{turnId:"older",tokenUsage:{modelContextWindow:100,last:{totalTokens:2}}});
@@ -172,3 +175,18 @@ for (const telemetry of ["missing", "partial"])
       await close();
     },
   );
+test(
+  "failed turns leave other teachers live; late answers stay isolated",
+  opts,
+  async (t) => {
+    const { ask, close } = fixture(t);
+    await ask("actor", "one");
+    for (const fail of ["denied", "failed"]) {
+      assert.ok((await ask("second", fail)).ended);
+      const next = await ask("actor", "late");
+      assert(next.reused);
+      assert.equal(next.advice.exercise, "x");
+    }
+    await close();
+  },
+);

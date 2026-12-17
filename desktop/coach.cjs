@@ -63,7 +63,7 @@ process.stdout.on("error", () => shutdown());
 function rpc(method, params) {
   return new Promise((resolve) => {
     const id = ++serial;
-    pending = { id, resolve };
+    pending = { id, method, resolve };
     child.stdin.write(JSON.stringify({ id, method, params }) + "\n");
   });
 }
@@ -71,6 +71,17 @@ function receive(line) {
   if (closing) return;
   try {
     const msg = JSON.parse(line);
+    if (
+      msg.error &&
+      pending &&
+      msg.id === pending.id &&
+      ["thread/start", "turn/start"].includes(pending.method)
+    ) {
+      const call = pending;
+      pending = null;
+      call.resolve(null);
+      return;
+    }
     if (msg.error || (msg.method && msg.id != null))
       return shutdown(rejectMessage);
     if (msg.id != null) {
@@ -98,17 +109,11 @@ function receive(line) {
       )
         return shutdown("检测到非教学操作，已结束临时会话。");
       if (msg.method === "item/completed" && p.item.type === "agentMessage") {
-        c.answer = p.item.text;
-        c.answerId = p.turnId;
+        c.answers.set(p.turnId, p.item.text);
       }
     } else if (msg.method === "turn/completed") {
-      if (
-        p.turn.status !== "completed" ||
-        !p.turn.id ||
-        p.turn.id !== c.answerId
-      )
-        return shutdown(rejectMessage);
-      c.finish(p.turn.id);
+      if (!p.turn.id) return shutdown(rejectMessage);
+      c.finish(p.turn);
     }
   } catch {
     shutdown(rejectMessage);
@@ -161,6 +166,8 @@ async function ask({ session, lesson, audio }) {
       baseInstructions: instructions,
       developerInstructions: instructions,
     });
+    if (result === null)
+      return { error: "Codex 未能建立课堂，请检查登录和额度。", ended: true };
     if (
       !result.thread?.id ||
       [...rooms.values()].some((room) => room.threadId === result.thread.id)
@@ -192,9 +199,14 @@ async function ask({ session, lesson, audio }) {
       { type: "audio", url: "data:audio/wav;base64," + encoded },
     );
   const completed = new Promise((finish) => {
-    current = { threadId: s.threadId, finish, usage: new Map() };
+    current = {
+      threadId: s.threadId,
+      finish,
+      answers: new Map(),
+      usage: new Map(),
+    };
   });
-  const { turn } = await rpc("turn/start", {
+  const startedTurn = await rpc("turn/start", {
     threadId: s.threadId,
     input,
     outputSchema: {
@@ -206,8 +218,18 @@ async function ask({ session, lesson, audio }) {
       additionalProperties: false,
     },
   });
-  if (!turn?.id || (await completed) !== turn.id) throw Error();
-  const { answer } = current;
+  if (startedTurn && !startedTurn.turn?.id) throw Error();
+  const turn = startedTurn && (await completed);
+  if (turn && turn.id !== startedTurn.turn.id) throw Error();
+  if (!turn || turn.status !== "completed") {
+    current = null;
+    await discard(teacher);
+    return {
+      error: "本轮未完成，请检查网络、额度与附件后重新预览。",
+      ended: true,
+    };
+  }
+  const answer = current.answers.get(turn.id);
   const usage = current.usage.get(turn.id);
   current = null;
   let parsed;
