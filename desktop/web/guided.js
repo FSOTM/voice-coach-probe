@@ -53,16 +53,41 @@ function pauseGuide(reason) {
   }
   if (page === "studio") render();
 }
-function guidePrompt(u) {
+function guideStatus() {
   const status = {
     arming: "正在准备，请稍后再录",
-    baseline: "正在确认手机，请稍后再录",
     painting: "等待新录音",
     ready: "等待新录音",
     sending: "正在请教",
     paused: "已暂停",
     done: "已完成",
   };
+  return guide ? status[guide.state] : "等待授权";
+}
+function guideBar() {
+  const paused = guide.state === "paused";
+  return `<div class="row guideBar"><b id="guideStatus" role="status">${guideStatus()}</b>${button(paused ? "resumeGuide" : "pauseGuide", paused ? "继续上课" : "暂停送审", paused ? "Play" : "Pause", "pale")}${button("finishGuide", "结束课堂", "Square", "outline")}</div>`;
+}
+function guideInView() {
+  return [
+    "#guideStatus",
+    "header [data-action=pauseGuide]",
+    "header [data-action=finishGuide]",
+  ].every((selector) => {
+    const el = document.querySelector(selector);
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return (
+      r.width > 0 &&
+      r.height > 0 &&
+      r.left >= 0 &&
+      r.right <= innerWidth &&
+      r.top >= 0 &&
+      r.bottom <= innerHeight
+    );
+  });
+}
+function guidePrompt(u) {
   const n = guide?.turns.length || 0;
   const first =
     professional() && school.active === "actor" && room().unit === 0
@@ -73,7 +98,7 @@ function guidePrompt(u) {
       ? "交替回听第一遍和最后一遍，听听你改动的地方。"
       : guide?.turns.at(-1)?.advice.exercise || first;
   return `<div class="objective"><b>${icon("Target", 17)}本轮任务 · ${Math.min(n + 1, 3)} / 3</b><p>${esc(action)}</p>
- <progress max="3" value="${n}"></progress><small>${guide ? status[guide.state] : "等待授权"}</small></div>
+ <progress max="3" value="${n}"></progress><small>${guideStatus()}</small></div>
  ${guide?.reason ? '<p class="measureNotes">' + esc(guide.reason) + "</p>" : ""}
  ${!guide ? "<p>三轮带练。第一次尝试后听老师的建议，再练两遍，最后对比首尾。授权前录音只保存在本机。</p>" : ""}`;
 }
@@ -85,8 +110,7 @@ function guideControls() {
   if (!guide || guide.state === "done")
     return `<div class="row">${guide ? button("compareCourse", "首尾对比", "ArrowLeftRight", "pale") : ""}${button("authorize", guide ? "重新带练" : "开始 AI 主导课", "Play", "primary")}</div><small>先核对本次授权范围，再开始带练</small>`;
   const paused = guide.state === "paused";
-  return `<div class="spread">${button(paused ? "resumeGuide" : "pauseGuide", paused ? "继续上课" : "暂停送审", paused ? "Play" : "Pause", "pale")}${button("finishGuide", "结束课堂", "Square", "outline")}</div>
- <small>${paused ? "暂停期录音不会补交" : (guide.phone ? "已配对手机和电脑" : "仅电脑") + " · 已授权自动发送"} · 已发出的请求无法撤回</small>`;
+  return `<small>${paused ? "暂停期录音不会补交" : (guide.phone ? "已配对手机和电脑" : "仅电脑") + " · 已授权自动发送"} · 已发出的请求无法撤回</small>`;
 }
 function proposeGuide() {
   if (pendingLessons.size) return notify("请等老师回复后再开始");
@@ -165,20 +189,7 @@ async function armGuide(g) {
       if (!m || m.generation !== g.marker.generation)
         throw Error("手机配对或接收端已变化，请结束后重新授权。");
       if (!allowed(g) || ticket !== g.ticket) return;
-      // The first status response can be stale before the UI becomes ready.
-      // Exclude requests started while preparing, including a delayed second response.
-      g.state = "baseline";
-      render();
-      await new Promise((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(resolve)),
-      );
-      if (!allowed(g) || ticket !== g.ticket) return;
-      const baseline = await receipt();
-      if (!baseline || baseline.generation !== g.marker.generation)
-        throw Error("手机配对已变化，请重新授权。");
-      ticket.after = baseline.started;
     }
-    if (!allowed(g) || ticket !== g.ticket) return;
     // Keep the ticket closed through the first paint of the waiting prompt.
     g.state = "painting";
     render();
@@ -186,6 +197,16 @@ async function armGuide(g) {
       requestAnimationFrame(() => requestAnimationFrame(resolve)),
     );
     if (!allowed(g) || ticket !== g.ticket) return;
+    if (g.phone) {
+      // Read the receiver sequence after paint, independent of wall-clock jumps.
+      const baseline = await receipt();
+      if (!allowed(g) || ticket !== g.ticket) return;
+      if (!baseline || baseline.generation !== g.marker.generation)
+        throw Error("手机配对已变化，请重新授权。");
+      ticket.after = baseline.started;
+    }
+    if (!guideInView() || modal.open)
+      throw Error("请保持顶部带练状态和暂停按钮可见。");
     ticket.opened = Date.now();
     g.state = "ready";
   } catch (e) {
@@ -209,7 +230,13 @@ async function guideTake(t, ticket, fromPhone) {
   )
     return;
   if (fromPhone ? !g.phone || t.source !== "手机" : t.source !== "电脑") return;
-  if (modal.open || pendingLessons.size || recorder || starting)
+  if (
+    !guideInView() ||
+    modal.open ||
+    pendingLessons.size ||
+    recorder ||
+    starting
+  )
     return pauseGuide("已保存录音。请在准备好后继续并重新录制。");
   const r = room(g.id);
   g.state = "sending";
@@ -252,6 +279,10 @@ async function guideTake(t, ticket, fromPhone) {
     task.generation = fromPhone ? g.marker.generation : null;
     task.canSend = () => {
       if (!valid()) return false;
+      if (!guideInView() || modal.open) {
+        pauseGuide("请保持带练操作可见后再录一次。");
+        return false;
+      }
       g.sent = true;
       return true;
     };

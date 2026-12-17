@@ -143,8 +143,11 @@ let prefs = {
   b: "",
   showDemo: false,
 };
+let unavailableSelection;
 function save() {
-  const data = JSON.stringify(prefs);
+  const data = JSON.stringify(
+    unavailableSelection ? { ...prefs, ...unavailableSelection } : prefs,
+  );
   saving = saving
     .then(() => invoke("save_settings", { data }))
     .catch(() => notify("设置写入失败，请检查磁盘空间"));
@@ -242,13 +245,14 @@ const phoneText = () =>
     online: "手机在线",
   })[phone.state];
 function shell() {
+  const guiding = page === "studio" && guide && guide.state !== "done";
   return `<aside><div class="brand"><img src="logo.svg" alt=""><span>VoiceLink</span></div>
  <nav><div class="section-label">工作区</div>${["studio", "library", "refs", "analysis"].map(nav).join("")}
  <div class="section-label">训练</div>${["classroom", "plans", "growth"].map(nav).join("")}
  <div class="section-label">管理</div>${["devices", "settings"].map(nav).join("")}</nav>
  <div class="sidebottom"><button class="sidebtn" data-action="companion" aria-pressed="${prefs.friend}" title="切换日系陪伴模式">${icon("Flower2", 19)}<span>陪伴模式</span><em class="switch-art ${prefs.friend ? "yes" : ""}"></em></button>
  <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.5.0</small></div></div></div></aside>
- <header class="spread"><div class="row">${ib("collapse", "PanelLeft", "折叠或展开导航")}<span class="divider"></span><h1>${pages[page][0]}</h1>
+ <header class="spread ${guiding ? "guiding" : ""}"><div class="row">${ib("collapse", "PanelLeft", "折叠或展开导航")}<span class="divider"></span><h1>${pages[page][0]}</h1>
  ${
    page === "studio"
      ? `<div class="segments modes">${[
@@ -268,9 +272,13 @@ function shell() {
          .join("")}</div>`
      : ""
  }</div>
- <div class="row toolbar"><button data-action="devices" class="phoneState" id="phoneState"><i class="dot ${phone.state === "online" ? "good" : ""}"></i>${icon("Smartphone", 16)}<span>${phoneText()}</span></button>
+ ${
+   guiding
+     ? guideBar()
+     : `<div class="row toolbar"><button data-action="devices" class="phoneState" id="phoneState"><i class="dot ${phone.state === "online" ? "good" : ""}"></i>${icon("Smartphone", 16)}<span>${phoneText()}</span></button>
  <span class="divider"></span>${ib("keyboard", "Keyboard", "键盘快捷键")}${ib("theme", prefs.dark ? "Sun" : "Moon", "切换明暗主题")}
- ${page === "studio" ? ib("panel", "PanelRight", "显示或隐藏右栏", "", prefs.panel) : ""}</div></header>
+ ${page === "studio" ? ib("panel", "PanelRight", "显示或隐藏右栏", "", prefs.panel) : ""}</div>`
+ }</header>
  <main id="main"></main>`;
 }
 function playButton(id, cls = "miniplay", size = 14, extra = "") {
@@ -886,6 +894,8 @@ async function act(action, id = "", btn) {
       modal.close();
       break;
     case "mode":
+      if (schoolLoadError)
+        return notify("课堂读取失败，暂时只能自由练习。请重启应用重试。");
       if (id !== prefs.mode) stopGuide();
       prefs.mode = id;
       prefs.panel = true;
@@ -1342,6 +1352,11 @@ async function init() {
       schoolLoadError = true;
     }
     lessons.push(...prefs.custom);
+    if (schoolLoadError) {
+      const { lesson, a, b, mode } = prefs;
+      unavailableSelection = { lesson, a, b, mode };
+      prefs.mode = "free";
+    }
     if (!["assist", "lead", "free"].includes(prefs.mode)) {
       prefs.mode = "assist";
       prefs.panel = true;
@@ -1367,12 +1382,8 @@ async function init() {
     items = items.filter((i) => data.samples.includes(i.file));
     items.push(...data.rows.map(enrich));
     for (const item of items) Object.assign(item, prefs.meta[item.id] || {});
-    if (
-      !schoolLoadError &&
-      prefs.lesson.startsWith("class-") &&
-      !professional()
-    )
-      restoreTracks(classKey());
+    if (prefs.lesson.startsWith("class-") && !professional())
+      restoreTracks(schoolLoadError ? lessons[0][0] : classKey());
     picked = byId(prefs.b)?.id || inSession()[0]?.id || "";
     prefs.b = picked;
     if (!byId(prefs.a)) prefs.a = byId(referenceId(prefs.lesson))?.id || "";

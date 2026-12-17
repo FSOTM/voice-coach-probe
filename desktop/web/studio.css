@@ -512,3 +512,39 @@ header .modes button {
     gap: 2px;
   }
 }
+
+/* Keep the current grant and its controls above the scrollable lesson. */
+header.guiding .modes {
+  position: static;
+  transform: none;
+}
+header.guiding .guideBar {
+  white-space: nowrap;
+}
+#guideStatus {
+  color: var(--primary);
+  font-size: 14px;
+}
+@media (max-width: 1200px) {
+  header.guiding {
+    padding-inline: 12px;
+    gap: 5px;
+  }
+  header.guiding .row {
+    gap: 5px;
+  }
+  header.guiding .divider,
+  header.guiding h1,
+  header.guiding .guideBar svg,
+  header.guiding .modes svg {
+    display: none;
+  }
+  header.guiding .modes button,
+  header.guiding .guideBar button {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  #guideStatus {
+    font-size: 13px;
+  }
+}

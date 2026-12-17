@@ -662,6 +662,11 @@ function tone(hz) {
           while (Date.now() === before) {}
           window.atPaint = !!guideTicket();
           feed(activeRecordingLesson());
+          // Simulate the wall clock moving back before the ticket opens.
+          window.marker = marker.replace(
+            /:\d+:([a-f0-9]{64})$/,
+            ":" + (Date.now() + 60000) + ":$1",
+          );
         }
       };
     });
@@ -674,6 +679,50 @@ function tone(hz) {
     await p.waitForFunction(() => guide.state === "paused");
     assert.equal(await p.evaluate(() => askCount), 3);
     await click("finishGuide");
+    await p.setViewportSize({ width: 880, height: 600 });
+    await p.evaluate(() => {
+      prefs.collapse = false;
+      prefs.wide = true;
+      render();
+    });
+    await startLead();
+    assert(
+      await p.evaluate(() => {
+        const main = document.getElementById("main");
+        document.querySelector(".objective p").textContent =
+          "很长的教案".repeat(120);
+        main.scrollTop = 0;
+        const visible = (el) => {
+          if (!el) return false;
+          const r = el.getBoundingClientRect();
+          return (
+            r.top >= 0 &&
+            r.bottom <= innerHeight &&
+            r.left >= 0 &&
+            r.right <= innerWidth &&
+            el.contains(
+              document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2),
+            )
+          );
+        };
+        const controls = () =>
+          visible(document.querySelector("header [data-action=pauseGuide]")) &&
+          visible(document.querySelector("header [data-action=finishGuide]")) &&
+          visible(document.querySelector("#guideStatus")) &&
+          document
+            .getElementById("guideStatus")
+            .textContent.includes("等待新录音");
+        const top = controls();
+        main.scrollTop = main.scrollHeight;
+        return top && controls();
+      }),
+      "Status and stop controls must stay visible while scrolling",
+    );
+    await click("finishGuide");
+    await p.evaluate(() => {
+      prefs.wide = false;
+      render(true);
+    });
     await startLead(false);
     for (const width of [880, 1100, 1320]) {
       await p.setViewportSize({ width, height: width === 880 ? 600 : 780 });
@@ -891,6 +940,17 @@ function tone(hz) {
     assert(
       await p.evaluate(
         () => professional() && prefs.a === "ref-sea" && !prefs.b,
+      ),
+    );
+    await p.evaluate(() => sessionStorage.setItem("school", "unreadable"));
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
+    assert(
+      await p.evaluate(
+        () =>
+          schoolLoadError &&
+          activeRecordingLesson() === lesson()[0] &&
+          !prefs.lesson.startsWith("class-"),
       ),
     );
     console.log(
