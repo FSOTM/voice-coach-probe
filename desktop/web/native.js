@@ -80,8 +80,16 @@ async function sync(full = false) {
       const ticket = full ? null : guideTicket();
       if (ticket && guide.phone) {
         if (incoming.length === 1) void guideTake(incoming[0], ticket, true);
-        else if (incoming.length > 1)
-          pauseGuide("同时收到多条，已入库但未送审。请每次发送一条。");
+        else if (incoming.length > 1) {
+          const m = await receipt().catch(() => null);
+          if (
+            ticket === guideTicket() &&
+            (!m ||
+              m.generation !== guide.marker.generation ||
+              m.started > ticket.after)
+          )
+            pauseGuide("同时收到多条，已入库但未送审。请每次发送一条。");
+        }
       }
     } else if (full)
       notify(

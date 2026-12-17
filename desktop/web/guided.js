@@ -351,6 +351,7 @@ async function guideTake(t, ticket, fromPhone) {
     } else if (!saved) pauseGuide("记录未保存。请先重试保存。");
     else await armGuide(g);
   } catch (e) {
+    if (String(e).startsWith("本机拦截：")) g.sent = false;
     if (g.sent || valid()) teacherErrors.set(g.id, String(e?.message || e));
     if (valid()) {
       pauseGuide("请检查录音和连接");

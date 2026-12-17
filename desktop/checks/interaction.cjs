@@ -91,6 +91,7 @@ function tone(hz) {
                   throw Error("pair changed");
                 return;
               case "coach_ask": {
+                if (window.rejectLocal) throw "本机拦截：回执变化";
                 const length = new DataView(args.buffer).getUint32(0, true);
                 window.lastAsk = JSON.parse(
                   new TextDecoder().decode(args.slice(4, 4 + length)),
@@ -789,6 +790,7 @@ function tone(hz) {
     await p.evaluate(() => {
       window.holdUploads = true;
       feed(activeRecordingLesson());
+      feed(activeRecordingLesson());
     });
     await click("resumeGuide");
     await p.waitForFunction(() => guide.state === "ready");
@@ -983,6 +985,17 @@ function tone(hz) {
     assert.equal(await p.evaluate(() => askCount), 7);
     await click("finishGuide");
     await p.evaluate(() => sync());
+    await startLead();
+    await p.evaluate(() => (window.rejectLocal = true));
+    await upload();
+    await p.waitForFunction(() => !pendingLessons.size);
+    assert(
+      await p.evaluate(
+        () => guide?.state === "paused" && !guide.sent && askCount === 7,
+      ),
+    );
+    await p.evaluate(() => (window.rejectLocal = false));
+    await click("finishGuide");
     await mode("assist");
     await chooseTeacher("feminine");
 

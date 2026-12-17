@@ -233,6 +233,17 @@ impl Library {
             .map_err(err)?;
         Ok(())
     }
+    pub fn preferences(&self) -> Res<Value> {
+        match self.get("prefs")? {
+            None => Ok(json!({})),
+            Some(raw) => serde_json::from_str::<Value>(&raw)
+                .ok()
+                .filter(Value::is_object)
+                .ok_or_else(|| {
+                    "本机设置损坏，已保留原记录。请从备份恢复设置后再启动。".to_string()
+                }),
+        }
+    }
     pub fn get(&self, key: &str) -> Res<Option<String>> {
         self.db
             .query_row("SELECT value FROM settings WHERE key=?1", [key], |r| {
@@ -533,6 +544,19 @@ mod tests {
         let marker = format!("{}:2:2:1000:{}", "a".repeat(24), "b".repeat(64));
         assert!(packet(&marker, 1).is_ok());
         assert!(packet(&marker.replace(":2:2:", ":3:2:"), 1).is_err());
+    }
+    #[test]
+    fn damaged_preferences_are_not_a_first_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path().join("studio")).unwrap();
+        lib.put("coach.v1", r#"{"active":"actor","custom":{},"rooms":{}}"#)
+            .unwrap();
+        assert_eq!(lib.preferences().unwrap(), json!({}));
+        for raw in ["{invalid", "null", "[]"] {
+            lib.put("prefs", raw).unwrap();
+            assert!(lib.preferences().is_err());
+            assert_eq!(lib.get("prefs").unwrap().as_deref(), Some(raw));
+        }
     }
     #[test]
     fn migrate_without_overwriting() {

@@ -143,8 +143,10 @@ let prefs = {
   b: "",
   showDemo: false,
 };
-let unavailableSelection;
+let unavailableSelection,
+  settingsReady = false;
 function save() {
+  if (!settingsReady) return;
   const data = JSON.stringify(
     unavailableSelection ? { ...prefs, ...unavailableSelection } : prefs,
   );
@@ -1306,10 +1308,12 @@ document.addEventListener("dragleave", (e) => {
 document.addEventListener("drop", (e) => {
   e.preventDefault();
   $("drop").classList.remove("show");
-  if (!modal.open) processFiles([...e.dataTransfer.files], page === "refs");
+  if (settingsReady && !modal.open)
+    processFiles([...e.dataTransfer.files], page === "refs");
 });
 document.addEventListener("keydown", (e) => {
   if (
+    !settingsReady ||
     modal.open ||
     e.repeat ||
     e.isComposing ||
@@ -1421,8 +1425,8 @@ async function init() {
         notify("缓存读取失败，将重新分析");
       }
     }
-    if (!verifying && !schoolLoadError) save();
     render();
+    settingsReady = true;
     scheduleAnalysis(true);
     await checkPhone();
     report = {

@@ -49,10 +49,7 @@ impl Studio {
 async fn boot(state: State<'_, Studio>) -> Res<Value> {
     let (prefs, rows, mode) = {
         let db = state.db()?;
-        let prefs = db
-            .get("prefs")?
-            .and_then(|p| serde_json::from_str::<Value>(&p).ok())
-            .unwrap_or(json!({}));
+        let prefs = db.preferences()?;
         // The webview resolves course recovery before requesting the initial scan.
         (prefs, db.list()?, db.get("network")?)
     };
@@ -199,7 +196,9 @@ async fn coach_ask(
         .and_then(|obj| obj.remove("guidedSource"))
     {
         let id = source.as_str().ok_or("带练来源无效")?;
-        guide_ready(app, (id != "mic").then(|| id.to_owned())).await?;
+        guide_ready(app, (id != "mic").then(|| id.to_owned()))
+            .await
+            .map_err(|e| format!("本机拦截：{e}"))?;
     }
     tauri::async_runtime::spawn_blocking(move || crate::coach::run(packet))
         .await
