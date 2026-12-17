@@ -126,7 +126,7 @@ async function connect() {
   child.on("close", () => shutdown(rejectMessage));
   createInterface({ input: child.stdout }).on("line", receive);
   await rpc("initialize", {
-    clientInfo: { name: "voicelink_studio", version: "1.4.0" },
+    clientInfo: { name: "voicelink_studio", version: "1.5.0" },
     capabilities: { experimentalApi: true },
   });
   child.stdin.write(JSON.stringify({ method: "initialized" }) + "\n");
