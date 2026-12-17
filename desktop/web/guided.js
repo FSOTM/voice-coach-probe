@@ -364,6 +364,7 @@ async function guideTake(t, ticket, fromPhone) {
       at: Date.now(),
       title: task.title,
       question: "AI 主导 · 第 " + (g.turns.length + 1) + " 轮",
+      guided: true,
       track: t.id,
       course: g.course,
       isolated: true,

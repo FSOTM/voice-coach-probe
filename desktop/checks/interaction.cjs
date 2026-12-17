@@ -1027,6 +1027,21 @@ function tone(hz) {
     }
     await p.evaluate(() => (window.rejectLocal = false));
     await click("finishGuide");
+    await startLead();
+    const previousB = await p.evaluate(() => prefs.b);
+    await p.evaluate(() => act("inspectTake", "ref-sea"));
+    await nav("studio");
+    assert.equal(await p.evaluate(() => prefs.b), previousB);
+    await nav("settings");
+    await p.uncheck("[data-switch=panel]");
+    await p.check("[data-switch=panel]");
+    await nav("studio");
+    assert(
+      await p.evaluate(() => !guide && !guideTicket()),
+      "Settings must revoke the old grant",
+    );
+    await upload();
+    assert.equal(await p.evaluate(() => askCount), 7);
     await mode("assist");
     await chooseTeacher("feminine");
 
@@ -1211,6 +1226,23 @@ function tone(hz) {
     for (const id of ["grantPhone", "grantText", "grantHistory"])
       assert(!(await p.isChecked("#" + id)));
     await p.keyboard.press("Escape");
+    // A cold recovery without historical consent does not include old
+    // feedback or audio, even with continuity turned on.
+    for (const text of [false, true]) {
+      await click("recover");
+      if (text) await p.check("#grantText");
+      await click("beginGuide");
+      await p.waitForFunction(() => guide.state === "ready");
+      await click("record");
+      await p.waitForFunction(() => !!recorder);
+      await click("record");
+      await p.waitForFunction(() => !!window.lastAsk);
+      const packet = await p.evaluate(() => lastAsk);
+      assert.equal(packet.lengths.length, 1);
+      assert.equal(packet.lesson.近期对话?.length || 0, text ? 2 : 0);
+      await p.reload();
+      await p.waitForFunction(() => window.report?.ready);
+    }
     await click("teacherHistory");
     await click("openProgress");
     await p.check("#grantHistory");

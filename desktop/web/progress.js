@@ -8,6 +8,7 @@ function guidedSteps(r = room()) {
       const match = /^AI 主导 · 第 ([123]) 轮$/.exec(turn.question);
       if (
         !match ||
+        turn.guided === false ||
         !turn.isolated ||
         turn.mode !== "listen" ||
         !turn.course ||
@@ -17,7 +18,8 @@ function guidedSteps(r = room()) {
       const previous = r.unfinished.find((c) => c.course === turn.course);
       const n = Number(match[1]);
       r.unfinished = r.unfinished.filter((c) => c !== previous);
-      if (n === 1) r.unfinished.push({ course: turn.course, turns: [turn] });
+      if (n === 1)
+        r.unfinished.push({ course: turn.course, legacy: true, turns: [turn] });
       if (
         n === 2 &&
         previous?.turns.length === 1 &&
@@ -25,6 +27,7 @@ function guidedSteps(r = room()) {
       )
         r.unfinished.push({
           course: turn.course,
+          legacy: true,
           turns: [...previous.turns, turn],
         });
     }
@@ -91,7 +94,7 @@ function rebuildPreview(p) {
     .join("");
   const available = p.resume.turns.every((t) => canReplay(t, p.course));
   return `<section class="objective"><b>已完成 ${count} / 3 · ${resumeLabel(p.resume)}</b>
-    <details><summary>核对上次任务与录音</summary><p>${esc(p.resume.turns.at(-1).advice.exercise)}</p>${rows}</details>
+    <details><summary>${p.resume.legacy ? "旧版记录，请核对任务与录音" : "核对上次任务与录音"}</summary><p>${esc(p.resume.turns.at(-1).advice.exercise)}</p>${rows}</details>
     <label><input type="checkbox" id="grantText"> 允许随下一遍发送这 ${count} 轮反馈，重建课堂</label>
     <details><summary>预览历史反馈</summary><pre class="lessonPreview">${esc(JSON.stringify(recoveryText(p.resume.turns), null, 2))}</pre></details>
     ${available ? `<label><input type="checkbox" id="grantHistory"> 同时允许发送这 ${count} 轮整段原音（含截选外部分）</label>` : "<p>旧录音不完整，可只用文字继续。</p>"}

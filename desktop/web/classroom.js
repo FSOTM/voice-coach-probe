@@ -42,6 +42,7 @@ function room(id = school.active) {
     note: "",
     draft: "",
     turns: [],
+    unfinished: [],
     context: true,
     detail: false,
   });
@@ -370,6 +371,7 @@ async function sendLesson() {
       title: task.title,
       course: task.course,
       question: task.question,
+      guided: false,
       track: task.track,
       isolated: !task.session.key,
       mode: task.mode,

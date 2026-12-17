@@ -499,10 +499,10 @@ function render(reset = false) {
   updatePlayers();
   redraw();
 }
-function navigate(name) {
+function navigate(name, selection) {
   if (!pages[name]) return;
   if (name !== "studio" && page === "studio" && guide) {
-    guide.selection = { a: prefs.a, b: prefs.b };
+    guide.selection = selection ?? { a: prefs.a, b: prefs.b };
     suspendForPage();
   }
   if (name === "studio" && guide?.selection) {
@@ -880,13 +880,15 @@ async function act(action, id = "", btn) {
         else notify(String(e.message || e));
       }
       break;
-    case "inspectTake":
+    case "inspectTake": {
       if (!t) return;
+      const selection = { a: prefs.a, b: prefs.b };
       stop();
       picked = prefs.b = t.id;
       save();
-      navigate("analysis");
+      navigate("analysis", selection);
       break;
+    }
     case "curve":
       curveMode = id;
       refreshMeasurements();
@@ -1287,6 +1289,7 @@ document.addEventListener("change", async (e) => {
   if (!key) return;
   const on = e.target.checked;
   {
+    if (key === "panel" && !on) stopGuide();
     prefs[key] = on;
     if (key === "showDemo") {
       stop();
