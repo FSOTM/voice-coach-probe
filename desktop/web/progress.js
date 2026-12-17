@@ -128,9 +128,41 @@ function suspendForPage() {
     ? "正在等老师回复，返回后可继续。"
     : "已保留本轮进度。继续后只接收新录音。";
 }
+async function checkOriginals(input) {
+  const p = proposal;
+  const confirm = modal.querySelector("[data-action=beginGuide]");
+  const message = $("error");
+  confirm.disabled = true;
+  message.textContent = "正在本机校验历史原音…";
+  input.disabled = true;
+  try {
+    for (const [index, t] of p.resume.turns.entries()) {
+      if (!modal.open || !input.isConnected || proposal !== p) return;
+      try {
+        await lessonBytes(byId(t.track));
+      } catch {
+        if (!input.isConnected) return;
+        if (index === 0) p.missingFirst = true;
+        input.checked = false;
+        message.textContent =
+          "第 " +
+          (index + 1) +
+          " 轮原音无法读取，已取消附带历史原音。可仅用反馈继续。";
+        return;
+      }
+    }
+    p.historyVerified = true;
+    input.disabled = false;
+    message.textContent = "";
+  } finally {
+    confirm.disabled = false;
+  }
+}
 document.addEventListener("change", (e) => {
-  if (e.target.id === "grantHistory" && e.target.checked)
+  if (e.target.id === "grantHistory" && e.target.checked) {
     $("grantText").checked = true;
+    checkOriginals(e.target);
+  }
   if (e.target.id === "grantText" && !e.target.checked && $("grantHistory"))
     $("grantHistory").checked = false;
 });

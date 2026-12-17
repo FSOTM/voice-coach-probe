@@ -97,7 +97,7 @@ function guidePrompt(u) {
       : u.action;
   const action =
     n === 3
-      ? byId(steps[0].track)
+      ? !guide?.missingFirst && byId(steps[0].track)
         ? "交替回听第一遍和最后一遍，听听你改动的地方。"
         : "首轮原音不可用，请回听最后一遍。"
       : steps.at(-1)?.advice.exercise || first;
@@ -114,7 +114,10 @@ function guideControls() {
   const c = !guide && courseProgress();
   if (c)
     return `<div class="spread">${button("recover", resumeLabel(c), "Play", "primary")}${button("authorize", "重新开始", "RotateCcw", "outline")}</div><small>已保留进度 · 继续前可预览</small>`;
-  if (guide?.state === "done" && !byId(guide.turns[0].track))
+  if (
+    guide?.state === "done" &&
+    (guide.missingFirst || !byId(guide.turns[0].track))
+  )
     return `<small>首轮原音不可用，无法首尾对比。</small>${button("authorize", "重新带练", "Play", "primary")}`;
   if (!guide || guide.state === "done")
     return `<div class="row">${guide ? button("compareCourse", "首尾对比", "ArrowLeftRight", "pale") : ""}${button("authorize", guide ? "重新带练" : "开始 AI 主导课", "Play", "primary")}</div><small>先核对本次授权范围，再开始带练</small>`;
@@ -176,6 +179,7 @@ function beginGuide() {
   const previous = p.resume?.turns ?? [];
   const includeText = !!$("grantText")?.checked;
   const includeAudio = includeText && !!$("grantHistory")?.checked;
+  if (includeAudio && !p.historyVerified) return;
   if (p.resume && p.resume !== courseProgress())
     return notify("进度已变化，请重新确认");
   stopGuide();
@@ -202,7 +206,8 @@ function beginGuide() {
     saveSchool();
   }
   if (previous.length) {
-    if (byId(previous[0].track)) prefs.a = previous[0].track;
+    prefs.a =
+      !p.missingFirst && byId(previous[0].track) ? previous[0].track : "";
     if (byId(previous.at(-1).track)) prefs.b = picked = previous.at(-1).track;
     save();
   }
@@ -391,12 +396,13 @@ async function guideTake(t, ticket, fromPhone) {
       g.ticket = null;
       clearTimeout(g.timer);
       endLive(g.id);
+      const first = g.missingFirst ? "" : byId(g.turns[0].track)?.id || "";
       if (page !== "studio") {
-        g.selection = { a: byId(g.turns[0].track)?.id || "", b: t.id };
+        g.selection = { a: first, b: t.id };
         return;
       }
       stop();
-      prefs.a = byId(g.turns[0].track)?.id || "";
+      prefs.a = first;
       picked = prefs.b = t.id;
       save();
     } else if (g.key && result.active === false) {

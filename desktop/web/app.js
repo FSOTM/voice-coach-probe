@@ -1229,6 +1229,7 @@ async function act(action, id = "", btn) {
       const list = recordings().filter((t) => !t.demo);
       if (list.length < 2) return notify("需要至少两条自己的录音");
       stop();
+      if (guide) delete guide.selection;
       prefs.a = list.at(-1).id;
       prefs.b = picked = list[0].id;
       prefs.panel = true;

@@ -1032,6 +1032,14 @@ function tone(hz) {
     await p.evaluate(() => act("inspectTake", "ref-sea"));
     await nav("studio");
     assert.equal(await p.evaluate(() => prefs.b), previousB);
+    await nav("growth");
+    await click("compareLast");
+    assert(
+      await p.evaluate(() => {
+        const rows = recordings().filter((t) => !t.demo);
+        return prefs.a === rows.at(-1).id && prefs.b === rows[0].id;
+      }),
+    );
     await nav("settings");
     await p.uncheck("[data-switch=panel]");
     await p.check("[data-switch=panel]");
@@ -1226,6 +1234,24 @@ function tone(hz) {
     for (const id of ["grantPhone", "grantText", "grantHistory"])
       assert(!(await p.isChecked("#" + id)));
     await p.keyboard.press("Escape");
+    await p.evaluate(() => {
+      const original = window.__TAURI__.core.invoke;
+      window.__TAURI__.core.invoke = (cmd, args) => {
+        if (cmd === "audio_data") throw Error("broken audio");
+        return original(cmd, args);
+      };
+    });
+    await click("recover");
+    await p.click("#grantHistory");
+    await p.waitForFunction(
+      () =>
+        document.getElementById("grantHistory").disabled &&
+        !document.getElementById("grantHistory").checked,
+    );
+    assert(await p.isChecked("#grantText"));
+    assert(await p.evaluate(() => !window.askCount));
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
     // A cold recovery without historical consent does not include old
     // feedback or audio, even with continuity turned on.
     for (const text of [false, true]) {
