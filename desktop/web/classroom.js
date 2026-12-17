@@ -24,7 +24,7 @@ function usageLine(turn) {
     Number.isFinite(u?.cached) && Number.isFinite(u.input)
       ? `缓存读取 ${u.cached.toLocaleString()} / 输入 ${u.input.toLocaleString()} tokens`
       : "未收到缓存统计";
-  return `<small>${turn.reused ? "续课" : "新会话"} · 第 ${esc(turn.round)} 轮 · ${esc(cache)} · ${(turn.elapsedMs / 1000).toFixed(1)} 秒</small>`;
+  return `<small>${turn.reused ? "续课" : "新会话"} · 第 ${esc(turn.round)} 次请求 · ${esc(cache)} · ${(turn.elapsedMs / 1000).toFixed(1)} 秒</small>`;
 }
 const lessonModes = {
   text: "只发文字",
@@ -93,6 +93,28 @@ async function loadSchool() {
       !r.turns.every((t) => t?.advice && Object.hasOwn(teacherStyles, t.style))
     )
       throw Error("课堂进度无法识别");
+    if (
+      r.unfinished !== undefined &&
+      (!Array.isArray(r.unfinished) ||
+        !r.unfinished.every(
+          (c) =>
+            typeof c?.course === "string" &&
+            Array.isArray(c.turns) &&
+            [1, 2].includes(c.turns.length) &&
+            c.turns.every(
+              (t, i) =>
+                t?.course === c.course &&
+                t.track &&
+                t.isolated &&
+                t.mode === "listen" &&
+                t.question === "AI 主导 · 第 " + (i + 1) + " 轮" &&
+                t.advice &&
+                Object.hasOwn(teacherStyles, t.style),
+            ),
+        ))
+    )
+      throw Error("带练进度格式错误");
+    guidedSteps(r);
     r.mode = "text";
   }
   school = data;
@@ -274,6 +296,7 @@ async function askTeacher(task) {
   const header = new TextEncoder().encode(
     JSON.stringify({
       session: task.session,
+      historyCount: task.historyCount,
       guidedSource: task.canSend ? (task.receipt ?? "mic") : undefined,
       lesson: task.lesson,
       lengths: chunks.map((c) => c.length),
@@ -495,7 +518,8 @@ function teacherAction(action, id) {
       showModal(
         "这位老师的记录",
         `<p>本机保留最近 24 轮。连续教学可沿用当前会话的对话和录音。空闲一小时、资料变更或接近容量时，新会话用教学记忆与最近三轮文字衔接。关闭后结束当前会话，不附教学记忆或近期对话。专属笔记仍按预览发送。</p>
-    <small>可在练习室老师头像下切换连续教学。</small>
+    <small>可在练习室老师头像下切换连续教学。带练进度单独保留，重新附上旧反馈和原音需要确认。</small>
+    ${progressCards()}
     ${r.turns.length ? [...r.turns].reverse().map(teacherAdvice).join("<hr>") : empty("还没有在线课堂记录", "NotebookText")}`,
       );
       return;

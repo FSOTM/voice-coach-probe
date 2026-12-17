@@ -253,7 +253,7 @@ function shell() {
  <div class="section-label">训练</div>${["classroom", "plans", "growth"].map(nav).join("")}
  <div class="section-label">管理</div>${["devices", "settings"].map(nav).join("")}</nav>
  <div class="sidebottom"><button class="sidebtn" data-action="companion" aria-pressed="${prefs.friend}" title="切换日系陪伴模式">${icon("Flower2", 19)}<span>陪伴模式</span><em class="switch-art ${prefs.friend ? "yes" : ""}"></em></button>
- <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.5.0</small></div></div></div></aside>
+ <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.6.0</small></div></div></div></aside>
  <header class="spread ${guiding ? "guiding" : ""}"><div class="row">${ib("collapse", "PanelLeft", "折叠或展开导航")}<span class="divider"></span><h1>${pages[page][0]}</h1>
  ${
    page === "studio"
@@ -501,7 +501,16 @@ function render(reset = false) {
 }
 function navigate(name) {
   if (!pages[name]) return;
-  if (name !== "studio") stopGuide();
+  if (name !== "studio" && page === "studio" && guide) {
+    guide.selection = { a: prefs.a, b: prefs.b };
+    suspendForPage();
+  }
+  if (name === "studio" && guide?.selection) {
+    prefs.a = guide.selection.a;
+    prefs.b = picked = guide.selection.b;
+    delete guide.selection;
+    save();
+  }
   page = name;
   search = "";
   filter = "全部";
@@ -509,6 +518,8 @@ function navigate(name) {
   render(true);
 }
 function chooseLesson(key) {
+  if (guide && guide.course === key && guide.id === school.active)
+    return navigate("studio");
   stop();
   stopGuide();
   restoreTracks(key);
@@ -759,6 +770,10 @@ async function act(action, id = "", btn) {
   )
     return notify("录音中，请先停止录音");
   switch (action) {
+    case "openProgress":
+      return openProgress(id);
+    case "recover":
+      return proposeGuide(courseProgress());
     case "authorize":
       return proposeGuide();
     case "beginGuide":
@@ -766,6 +781,11 @@ async function act(action, id = "", btn) {
     case "pauseGuide":
       return pauseGuide("已暂停。期间的录音不补交，已发出的请求无法撤回。");
     case "resumeGuide":
+      if (guide && !allowed(guide)) {
+        stopGuide();
+        render();
+        return notify("授权过期，请重新确认本轮");
+      }
       if (guide?.state === "paused" && !pendingLessons.size)
         return armGuide(guide);
       return notify("请等待本轮返回");
@@ -846,7 +866,6 @@ async function act(action, id = "", btn) {
       try {
         if (
           [
-            "teacher",
             "setStyle",
             "restartLesson",
             "clearMemory",
@@ -1031,7 +1050,7 @@ async function act(action, id = "", btn) {
       togglePlay(id);
       break;
     case "compareCourse":
-      if (guide?.state !== "done") return;
+      if (guide?.state !== "done" || !byId(guide.turns[0].track)) return;
       stop();
       prefs.a = guide.turns[0].track;
       picked = prefs.b = guide.turns[2].track;
@@ -1064,6 +1083,8 @@ async function act(action, id = "", btn) {
       if (!t) return;
       stop();
       const a = action.endsWith("A");
+      if (guide?.selection && page !== "analysis")
+        guide.selection[a ? "a" : "b"] = id;
       if (a) prefs.a = id;
       else prefs.b = picked = id;
       prefs.panel = true;

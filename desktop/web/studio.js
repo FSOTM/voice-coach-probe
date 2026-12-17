@@ -45,6 +45,12 @@ function referenceId(key) {
 }
 function openUnit(index) {
   if (schoolLoadError || recorder || starting) return;
+  if (
+    guide &&
+    guide.id === school.active &&
+    guide.course === classKey(school.active, index)
+  )
+    return navigate("studio");
   stopGuide();
   room().unit = index;
   saveSchool();

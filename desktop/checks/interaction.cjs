@@ -64,6 +64,10 @@ function tone(hz) {
         fresh.push(v);
       };
       window.feed();
+      if (sessionStorage.getItem("legacyRows")) {
+        window.feed("class-actor-0");
+        window.feed("class-actor-0");
+      }
       window.__TAURI__ = {
         core: {
           invoke: async (cmd, args) => {
@@ -861,6 +865,25 @@ function tone(hz) {
       await p.waitForFunction(() => !pendingLessons.size);
       assert.equal(await p.evaluate(() => guide.turns.length), i + 1);
       if (i === 0) {
+        await p
+          .getByText("详细分析", { exact: true })
+          .first()
+          .click({ timeout: 4000 });
+        assert(
+          await p.evaluate(
+            () =>
+              page === "analysis" &&
+              guide?.state === "paused" &&
+              !guideTicket(),
+          ),
+        );
+        await upload();
+        await nav("studio");
+        assert(
+          await p.evaluate(() => guide?.turns.length === 1 && askCount === 4),
+        );
+        await click("resumeGuide");
+        await p.waitForFunction(() => guide.state === "ready");
         await click("pauseGuide");
         await click("resumeGuide");
         await p.waitForFunction(() => guide.state === "ready");
@@ -949,8 +972,9 @@ function tone(hz) {
     await mode("lead");
     await startLead();
     await nav("library");
-    assert(await p.evaluate(() => guide === null));
+    assert(await p.evaluate(() => guide?.state === "paused" && !guideTicket()));
     await nav("studio");
+    await click("finishGuide");
     await startLead();
     await p.evaluate(() => {
       const original = lessonBytes;
@@ -1128,6 +1152,98 @@ function tone(hz) {
           !prefs.lesson.startsWith("class-"),
       ),
     );
+    // Resume two v1.5 steps after a process restart. Session keys and grants
+    // must never be restored. Only a newly confirmed request can carry old audio.
+    await p.evaluate(() => {
+      const course = "class-actor-0";
+      const turns = [1, 2].map((n) => ({
+        at: Date.now() - 1000 * (3 - n),
+        title: "lesson",
+        question: "AI 主导 · 第 " + n + " 轮",
+        mode: "listen",
+        style: "gentle",
+        course,
+        track: String(n + 1).padStart(64, "0"),
+        isolated: true,
+        advice: {
+          observation: "history" + n,
+          exercise: "next" + n,
+          check: "check",
+          repair: "repair",
+          evidence: "evidence",
+        },
+      }));
+      sessionStorage.setItem("legacyRows", "yes");
+      sessionStorage.setItem(
+        "restore",
+        JSON.stringify({ lesson: course, mode: "lead", panel: true }),
+      );
+      sessionStorage.setItem(
+        "school",
+        JSON.stringify({
+          active: "actor",
+          custom: {},
+          rooms: {
+            actor: {
+              style: "gentle",
+              unit: 0,
+              draft: "unsent-draft",
+              note: "unsent-note",
+              turns,
+              context: true,
+            },
+          },
+        }),
+      );
+    });
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
+    assert(
+      await p.evaluate(
+        () => !guide && !window.askCount && courseProgress().turns.length === 2,
+      ),
+    );
+    assert.equal(
+      await p.locator("[data-action=recover]").innerText(),
+      "继续第 3 轮",
+    );
+    await click("recover");
+    for (const id of ["grantPhone", "grantText", "grantHistory"])
+      assert(!(await p.isChecked("#" + id)));
+    await p.keyboard.press("Escape");
+    await click("teacherHistory");
+    await click("openProgress");
+    await p.check("#grantHistory");
+    assert(await p.isChecked("#grantText"));
+    await click("beginGuide");
+    await p.waitForFunction(() => guide.state === "ready");
+    await click("record");
+    await p.waitForFunction(() => !!recorder);
+    await click("record");
+    await p.waitForFunction(() => !!window.lastAsk);
+    const rebuilt = await p.evaluate(() => lastAsk);
+    assert.equal(rebuilt.historyCount, 2);
+    assert.equal(rebuilt.lengths.length, 3);
+    assert(!JSON.stringify(rebuilt).includes("unsent-"));
+    assert.deepEqual(
+      rebuilt.lesson.近期对话.map((t) => t.反馈.observation),
+      ["history1", "history2"],
+    );
+    await nav("analysis");
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    await nav("studio");
+    assert(
+      await p.evaluate(
+        () =>
+          guide.state === "done" &&
+          prefs.a === guide.turns[0].track &&
+          prefs.b === guide.turns[2].track,
+      ),
+    );
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
+    assert(await p.evaluate(() => !guide && !courseProgress()));
     console.log(
       "Desktop UI checks passed: 9 pages, teacher isolation, consent, audio modes, presets, acoustic comparison and trends, microphone and phone events, file import, favorites, reference and A/B, theme and revocation.",
     );
