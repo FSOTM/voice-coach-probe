@@ -66,7 +66,7 @@ function guideStatus() {
 }
 function guideBar() {
   const paused = guide.state === "paused";
-  return `<div class="row guideBar"><b id="guideStatus" role="status">${guideStatus()}</b>${button(paused ? "resumeGuide" : "pauseGuide", paused ? "继续上课" : "暂停送审", paused ? "Play" : "Pause", "pale")}${button("finishGuide", "结束课堂", "Square", "outline")}</div>`;
+  return `<div class="row guideBar"><b id="guideStatus" role="status">${guide.phone && guide.state === "painting" ? "等待新录音 · 手机确认中" : guideStatus()}</b>${button(paused ? "resumeGuide" : "pauseGuide", paused ? "继续上课" : "暂停送审", paused ? "Play" : "Pause", "pale")}${button("finishGuide", "结束课堂", "Square", "outline")}</div>`;
 }
 function guideInView() {
   return [
@@ -183,6 +183,7 @@ async function armGuide(g) {
   g.reason = "";
   g.state = "arming";
   render();
+  let resolveGate;
   try {
     if (g.phone) {
       // A previous classroom or full scan must not consume this round's upload.
@@ -197,27 +198,35 @@ async function armGuide(g) {
       if (!m || m.generation !== g.marker.generation)
         throw Error("手机配对或接收端已变化，请结束后重新授权。");
       if (!allowed(g) || ticket !== g.ticket) return;
-      // Finish the receiver handshake before announcing readiness.
+    }
+    const beforePaint = Date.now();
+    g.state = "painting";
+    ticket.paint = new Promise((resolve) => {
+      resolveGate = resolve;
+    });
+    render();
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+    if (!allowed(g) || ticket !== g.ticket) return;
+    if (g.phone) {
+      // Capture the server sequence only AFTER painting. A clock correction
+      // can never make an earlier upload pass this independent check.
       const baseline = await receipt();
       if (!allowed(g) || ticket !== g.ticket) return;
       if (!baseline || baseline.generation !== g.marker.generation)
         throw Error("手机配对已变化，请重新授权。");
       ticket.after = baseline.started;
     }
-    const beforePaint = Date.now();
-    g.state = "painting";
-    ticket.paint = new Promise((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(resolve)),
-    );
-    render();
-    await ticket.paint;
-    if (!allowed(g) || ticket !== g.ticket) return;
     if (!guideInView() || modal.open)
       throw Error("请保持顶部带练状态和暂停按钮可见。");
     ticket.opened = Math.max(beforePaint, Date.now());
     g.state = "ready";
+    $("guideStatus").textContent = guideStatus();
   } catch (e) {
     if (guide === g && ticket === g.ticket) pauseGuide(String(e));
+  } finally {
+    resolveGate?.();
   }
 }
 function guideTicket() {

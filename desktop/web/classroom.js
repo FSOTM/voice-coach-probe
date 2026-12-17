@@ -559,9 +559,7 @@ function teacherAction(action, id) {
       school.custom[key] = cleaned;
       school.active = key;
       editingPack = null;
-      prefs.lesson = classKey();
-      prefs.a = "";
-      picked = prefs.b = inSession()[0]?.id || "";
+      restoreTracks(classKey());
       save();
       break;
     }

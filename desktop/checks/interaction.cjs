@@ -176,6 +176,7 @@ function tone(hz) {
                 return { added: true, item: t };
               }
               case "sync_library": {
+                window.firstScan ??= args.lesson;
                 // Leave the delayed receipt fixture queued until the explicit post-arm scan.
                 if (window.delayScan)
                   await new Promise((resolve) => {
@@ -682,6 +683,31 @@ function tone(hz) {
     await p.waitForFunction(() => guide.state === "paused");
     assert.equal(await p.evaluate(() => askCount), 3);
     await click("finishGuide");
+    // The upload starts during painting, the wall clock jumps backwards and
+    // catches up before the next scan. Only the post-paint sequence is reliable.
+    await p.evaluate(() => {
+      window.holdUploads = true;
+      const original = render;
+      render = (...args) => {
+        original(...args);
+        if (guide?.state === "painting") {
+          render = original;
+          const now = Date.now;
+          Date.now = () => now() + 200;
+          feed(activeRecordingLesson());
+          Date.now = now;
+        }
+      };
+    });
+    await startLead();
+    await p.waitForTimeout(250);
+    await p.evaluate(() => {
+      window.holdUploads = false;
+      return sync();
+    });
+    await p.waitForFunction(() => guide.state === "paused" || askCount > 3);
+    assert.equal(await p.evaluate(() => askCount), 3);
+    await click("finishGuide");
     await p.setViewportSize({ width: 880, height: 600 });
     await p.evaluate(() => {
       prefs.collapse = false;
@@ -965,7 +991,11 @@ function tone(hz) {
     await p.waitForFunction(() => window.report?.ready);
     assert(
       await p.evaluate(
-        () => professional() && prefs.a === "ref-sea" && !prefs.b,
+        () =>
+          professional() &&
+          prefs.a === "ref-sea" &&
+          !prefs.b &&
+          window.firstScan === prefs.lesson,
       ),
     );
     await p.evaluate(() => {

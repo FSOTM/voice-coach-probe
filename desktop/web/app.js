@@ -1384,6 +1384,13 @@ async function init() {
     for (const item of items) Object.assign(item, prefs.meta[item.id] || {});
     if (prefs.lesson.startsWith("class-") && !professional())
       restoreTracks(schoolLoadError ? lessons[0][0] : classKey());
+    const initial = await invoke("sync_library", {
+      lesson: activeRecordingLesson(),
+      full: true,
+    });
+    for (const t of initial.fresh) items.push(enrich(t));
+    data.imported = initial.fresh.length;
+    data.skipped = initial.skipped;
     picked = byId(prefs.b)?.id || inSession()[0]?.id || "";
     prefs.b = picked;
     if (!byId(prefs.a)) prefs.a = byId(referenceId(prefs.lesson))?.id || "";
@@ -1401,7 +1408,7 @@ async function init() {
     await checkPhone();
     report = {
       ready: true,
-      count: data.rows.length,
+      count: data.rows.length + data.imported,
       imported: data.imported,
       skipped: data.skipped,
       phone: phone.state,

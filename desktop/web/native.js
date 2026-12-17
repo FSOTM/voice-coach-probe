@@ -359,6 +359,29 @@ async function verifyNative(verifyCoach) {
     throw Error("Hidden classroom did not block automatic submission");
   let coachAnswer;
   if (verifyCoach) {
+    // Exercise the actual submission command with synthetic silence. Both cases
+    // must be rejected locally before reaching the model.
+    for (const [guidedSource, reason] of [
+      ["mic", "练习室已隐藏"],
+      ["0".repeat(24), "配对发生变化"],
+    ]) {
+      const raw = new TextEncoder().encode(
+        JSON.stringify({
+          session: { teacher: "actor", key: "" },
+          guidedSource,
+          lesson: {},
+          lengths: [4800],
+        }),
+      );
+      const packet = new Uint8Array(4 + raw.length + 4800);
+      new DataView(packet.buffer).setUint32(0, raw.length, true);
+      packet.set(raw, 4);
+      const blocked = await invoke("coach_ask", packet).then(
+        () => false,
+        (e) => String(e).includes(reason),
+      );
+      if (!blocked) throw Error("Native guided submission guard failed");
+    }
     prefs.b = "ref-night";
     room().draft =
       "只听本轮音频，请在第一项逐字写出听到的日语，再给一条简短指导。";

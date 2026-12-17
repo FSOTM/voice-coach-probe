@@ -47,15 +47,14 @@ impl Studio {
 }
 #[tauri::command]
 async fn boot(state: State<'_, Studio>) -> Res<Value> {
-    let (prefs, rows, summary, mode) = {
+    let (prefs, rows, mode) = {
         let db = state.db()?;
         let prefs = db
             .get("prefs")?
             .and_then(|p| serde_json::from_str::<Value>(&p).ok())
             .unwrap_or(json!({}));
-        let lesson = prefs["lesson"].as_str().unwrap_or("morning");
-        let summary = db.scan(state.project.as_deref(), true, lesson);
-        (prefs, db.list()?, summary, db.get("network")?)
+        // The webview resolves course recovery before requesting the initial scan.
+        (prefs, db.list()?, db.get("network")?)
     };
     let samples = state.root.join("samples");
     if !samples.join("morning.wav").is_file() || !samples.join("actor0.wav").is_file() {
@@ -98,7 +97,7 @@ async fn boot(state: State<'_, Studio>) -> Res<Value> {
         }
     }
     Ok(
-        json!({"prefs":prefs,"rows":rows,"skipped":summary["skipped"],"imported":summary["fresh"].as_array().map(Vec::len),"samples":available,"verify":state.verify,"verifyCoach":state.verify_coach,"root":state.root}),
+        json!({"prefs":prefs,"rows":rows,"samples":available,"verify":state.verify,"verifyCoach":state.verify_coach,"root":state.root}),
     )
 }
 #[tauri::command]
