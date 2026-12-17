@@ -320,6 +320,7 @@ async function guideTake(t, ticket, fromPhone) {
     return pauseGuide("已保存录音。请在准备好后继续并重新录制。");
   const r = room(g.id);
   g.state = "sending";
+  g.keepSelection = false;
   pendingLessons.add(g.id);
   picked = prefs.b = t.id;
   save();
@@ -389,13 +390,24 @@ async function guideTake(t, ticket, fromPhone) {
     r.turns.push(turn);
     r.turns = r.turns.slice(-24);
     const saved = await saveSchool();
-    g.sent = false;
     if (guide !== g) return;
+    if (g.turns.length === 3 && !g.missingFirst) {
+      // The index can outlive the WAV, even for a text-only recovery.
+      try {
+        await lessonBytes(byId(g.turns[0].track));
+      } catch {
+        g.missingFirst = true;
+      }
+      if (guide !== g) return;
+    }
+    g.sent = false;
     if (g.turns.length === 3) {
+      g.reason = "";
       g.state = "done";
       g.ticket = null;
       clearTimeout(g.timer);
       endLive(g.id);
+      if (g.keepSelection) return;
       const first = g.missingFirst ? "" : byId(g.turns[0].track)?.id || "";
       if (page !== "studio") {
         g.selection = { a: first, b: t.id };

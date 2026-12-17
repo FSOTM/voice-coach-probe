@@ -893,6 +893,7 @@ function tone(hz) {
       await p.evaluate(
         () =>
           guide.state === "done" &&
+          !guide.reason &&
           prefs.a === guide.turns[0].track &&
           prefs.b === guide.turns[2].track,
       ),
@@ -1266,6 +1267,37 @@ function tone(hz) {
       const packet = await p.evaluate(() => lastAsk);
       assert.equal(packet.lengths.length, 1);
       assert.equal(packet.lesson.近期对话?.length || 0, text ? 2 : 0);
+      if (text) {
+        await p.evaluate(() => {
+          const original = window.__TAURI__.core.invoke;
+          window.__TAURI__.core.invoke = (cmd, args) => {
+            if (cmd === "audio_data" && args.id.endsWith("2"))
+              throw Error("missing");
+            return original(cmd, args);
+          };
+        });
+      } else {
+        await nav("growth");
+        await click("compareLast");
+      }
+      const selected = await p.evaluate(() => [prefs.a, prefs.b]);
+      const restored = await p.evaluate(() => sessionStorage.getItem("school"));
+      await p.evaluate(() => finishTest());
+      await p.waitForFunction(() => guide?.state === "done");
+      if (text)
+        assert(
+          await p.evaluate(
+            () =>
+              !prefs.a &&
+              !document.querySelector("[data-action=compareCourse]"),
+          ),
+        );
+      else
+        assert.deepEqual(await p.evaluate(() => [prefs.a, prefs.b]), selected);
+      await p.evaluate(
+        (saved) => sessionStorage.setItem("school", saved),
+        restored,
+      );
       await p.reload();
       await p.waitForFunction(() => window.report?.ready);
     }

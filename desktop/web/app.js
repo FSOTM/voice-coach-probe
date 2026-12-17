@@ -537,6 +537,7 @@ function restoreTracks(key) {
 }
 function selectTake(t) {
   if (!t) return;
+  if (page === "studio" && guide?.sent) guide.keepSelection = true;
   if (t.id !== picked) stop();
   picked = t.id;
   prefs.b = t.id;
@@ -1085,6 +1086,7 @@ async function act(action, id = "", btn) {
       if (!t) return;
       stop();
       const a = action.endsWith("A");
+      if (guide?.sent && page !== "analysis") guide.keepSelection = true;
       if (guide?.selection && page !== "analysis")
         guide.selection[a ? "a" : "b"] = id;
       if (a) prefs.a = id;
@@ -1229,7 +1231,10 @@ async function act(action, id = "", btn) {
       const list = recordings().filter((t) => !t.demo);
       if (list.length < 2) return notify("需要至少两条自己的录音");
       stop();
-      if (guide) delete guide.selection;
+      if (guide) {
+        delete guide.selection;
+        if (guide.sent) guide.keepSelection = true;
+      }
       prefs.a = list.at(-1).id;
       prefs.b = picked = list[0].id;
       prefs.panel = true;
