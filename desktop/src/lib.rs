@@ -19,6 +19,27 @@ pub fn coach_result(stdout: &[u8]) -> Res<Value> {
     serde_json::from_slice(line).map_err(|_| "未收到可用的回复，请检查 WSL 中的 Codex。".into())
 }
 
+fn single_receipt(value: &str) -> bool {
+    let mut parts = value.split(':');
+    let (Some(pair), Some(started), Some(number), Some(at), Some(digest), None) = (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+    ) else {
+        return false;
+    };
+    pair.len() == 24
+        && pair.bytes().all(|b| b.is_ascii_hexdigit())
+        && started == number
+        && number.parse::<u64>().is_ok_and(|n| n > 0)
+        && at.parse::<u64>().is_ok_and(|n| n > 0)
+        && digest.len() == 64
+        && digest.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 // IPC carries a JSON envelope, then at most two 24 kHz mono PCM16 blocks.
 pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
     use base64::{engine::general_purpose::STANDARD, Engine};
@@ -75,10 +96,7 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
     }
     let mut packet = json!({"session":header.session,"lesson":header.lesson,"audio":audio});
     if let Some(source) = header.guided_source {
-        if audio.len() != 1
-            || (source != "mic"
-                && (source.len() != 24 || !source.bytes().all(|b| b.is_ascii_hexdigit())))
-        {
+        if audio.len() != 1 || (source != "mic" && !single_receipt(&source)) {
             return Err("带练音轨无效".into());
         }
         packet["guidedSource"] = Value::String(source);
@@ -511,7 +529,10 @@ mod tests {
         assert!(packet("mic", 2).is_err());
         assert!(packet("not-a-pair", 1).is_err());
         assert_eq!(packet("mic", 1).unwrap()["guidedSource"], "mic");
-        assert!(packet(&"a".repeat(24), 1).is_ok());
+        assert!(packet(&"a".repeat(24), 1).is_err());
+        let marker = format!("{}:2:2:1000:{}", "a".repeat(24), "b".repeat(64));
+        assert!(packet(&marker, 1).is_ok());
+        assert!(packet(&marker.replace(":2:2:", ":3:2:"), 1).is_err());
     }
     #[test]
     fn migrate_without_overwriting() {

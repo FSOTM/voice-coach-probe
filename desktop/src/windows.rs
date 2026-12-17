@@ -168,16 +168,11 @@ async fn coach_forget(teacher: String) -> Res<()> {
     Ok(())
 }
 #[tauri::command]
-async fn guide_ready(app: tauri::AppHandle, generation: Option<String>) -> Res<()> {
-    if let Some(id) = generation {
-        let status = phone::status();
-        if status["receipt"]
-            .as_str()
-            .and_then(|m| m.split_once(':'))
-            .map(|m| m.0)
-            != Some(id.as_str())
-        {
-            return Err("手机已断开或配对发生变化，请重新授权。".into());
+async fn guide_ready(app: tauri::AppHandle, receipt: Option<String>) -> Res<()> {
+    if let Some(expected) = receipt {
+        // Reject a second upload even if its file has not been written yet.
+        if phone::status()["receipt"].as_str() != Some(expected.as_str()) {
+            return Err("上传或配对发生变化，已暂停送审。".into());
         }
     }
     let view = app.get_webview_window("main").ok_or("练习室不可用")?;

@@ -87,10 +87,7 @@ function tone(hz) {
                 window.forgot = args.teacher;
                 return;
               case "guide_ready":
-                if (
-                  args.generation &&
-                  !window.marker.startsWith(args.generation + ":")
-                )
+                if (args.receipt && window.marker !== args.receipt)
                   throw Error("pair changed");
                 return;
               case "coach_ask": {
@@ -752,6 +749,19 @@ function tone(hz) {
       prefs.wide = false;
       render(true);
     });
+    // Two requests have started, although only the first WAV is visible to the library.
+    await startLead();
+    await p.waitForTimeout(25);
+    await p.evaluate(async () => {
+      feed(activeRecordingLesson());
+      const parts = marker.split(":");
+      parts[1] = String(Number(parts[1]) + 1);
+      window.marker = parts.join(":");
+      await sync();
+    });
+    await p.waitForFunction(() => guide.state === "paused" || askCount > 3);
+    assert.equal(await p.evaluate(() => askCount), 3);
+    await click("finishGuide");
     await startLead(false);
     for (const width of [880, 1100, 1320]) {
       await p.setViewportSize({ width, height: width === 880 ? 600 : 780 });
@@ -776,6 +786,26 @@ function tone(hz) {
     await startLead();
     await click("pauseGuide");
     await upload();
+    await p.evaluate(() => {
+      window.holdUploads = true;
+      feed(activeRecordingLesson());
+    });
+    await click("resumeGuide");
+    await p.waitForFunction(() => guide.state === "ready");
+    await click("record");
+    await p.waitForFunction(() => !!recorder);
+    await p.evaluate(async () => {
+      window.holdUploads = false;
+      await sync();
+    });
+    assert(
+      await p.evaluate(
+        () => guide.state === "ready" && recorder.ticket === guideTicket(),
+      ),
+    );
+    await click("pauseGuide");
+    await click("record");
+    await p.waitForFunction(() => !recorder);
     await click("resumeGuide");
     await p.waitForFunction(() => guide?.state === "ready");
     assert.equal(await p.evaluate(() => askCount), 3);
@@ -787,6 +817,7 @@ function tone(hz) {
     await p.evaluate(async () => {
       const old = marker;
       feed(activeRecordingLesson());
+      window.freshReceipt = marker;
       window.marker = old;
       await sync();
     });
@@ -794,6 +825,7 @@ function tone(hz) {
     assert.equal(await p.evaluate(() => askCount), 3);
     await click("finishGuide");
     await p.evaluate(() => {
+      window.marker = window.freshReceipt;
       room().draft = "unsent-draft";
       room().note = "unsent-note";
       room().memory = "unsent-memory";
@@ -817,7 +849,10 @@ function tone(hz) {
       assert.deepEqual(Object.keys(sent.lesson.测量[0]), ["音轨", "整段测量"]);
       assert.equal(sent.session.teacher, "actor");
       assert.equal(sent.session.key, classSession);
-      assert.equal(sent.guidedSource, i === 1 ? "mic" : "a".repeat(24));
+      assert.equal(
+        sent.guidedSource,
+        i === 1 ? "mic" : await p.evaluate(() => marker),
+      );
       assert(!JSON.stringify(sent).includes("unsent-"));
       assert(!JSON.stringify(sent).includes("private-"));
       await p.evaluate(() => finishTest());
@@ -839,6 +874,7 @@ function tone(hz) {
     );
     await upload();
     assert.equal(await p.evaluate(() => askCount), 6);
+    assert(await p.evaluate(() => prefs.b === guide.turns[2].track));
     await click("compareCourse");
     assert(
       await p.evaluate(
@@ -919,6 +955,7 @@ function tone(hz) {
       lessonBytes = async (t) => {
         const data = await original(t);
         lessonBytes = original;
+        window.freshReceipt = marker;
         window.marker = "";
         return data;
       };
@@ -927,6 +964,25 @@ function tone(hz) {
     await p.waitForFunction(() => guide.state === "paused");
     assert.equal(await p.evaluate(() => askCount), 7);
     await click("finishGuide");
+    await p.evaluate(async () => {
+      window.marker = window.freshReceipt;
+      await checkPhone();
+    });
+    await startLead();
+    await p.evaluate(() => {
+      const original = lessonBytes;
+      lessonBytes = async (t) => {
+        const bytes = await original(t);
+        lessonBytes = original;
+        feed(activeRecordingLesson());
+        return bytes;
+      };
+    });
+    await upload();
+    await p.waitForFunction(() => guide.state === "paused" || askCount > 7);
+    assert.equal(await p.evaluate(() => askCount), 7);
+    await click("finishGuide");
+    await p.evaluate(() => sync());
     await mode("assist");
     await chooseTeacher("feminine");
 
@@ -990,7 +1046,12 @@ function tone(hz) {
           "batch.wav",
           { type: "audio/wav" },
         );
-        const imported = processFiles([sample, sample], false);
+        const other = new File(
+          [await (await fetch("/second.wav")).arrayBuffer()],
+          "batch.wav",
+          { type: "audio/wav" },
+        );
+        const imported = processFiles([sample, other], false);
         restoreTracks("class-actor-2");
         const before = prefs.b;
         await imported;

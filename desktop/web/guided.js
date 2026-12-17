@@ -8,6 +8,7 @@ function receiptOf(device) {
   );
   return m
     ? {
+        raw: m[0],
         generation: m[1],
         started: Number(m[2]),
         number: Number(m[3]),
@@ -246,6 +247,31 @@ async function guideTake(t, ticket, fromPhone) {
   )
     return;
   if (fromPhone ? !g.phone || t.source !== "手机" : t.source !== "电脑") return;
+  let upload = null;
+  if (fromPhone) {
+    try {
+      upload = await receipt();
+    } catch (e) {
+      if (ticket === guideTicket())
+        pauseGuide("手机接收端不可用，录音已留在本机。");
+      return;
+    }
+    if (ticket !== guideTicket()) return;
+    if (!upload || upload.generation !== g.marker.generation)
+      return pauseGuide("手机配对变化，请重新授权。");
+    // A delayed scan of a paused upload must not cancel a live computer take.
+    if ((recorder || starting) && upload.started <= ticket.after) return;
+    if (
+      upload.started !== ticket.after + 1 ||
+      upload.number !== upload.started ||
+      upload.at <= ticket.opened ||
+      upload.at > Date.now() ||
+      upload.digest !== t.id
+    )
+      return pauseGuide(
+        "无法确认本轮只有一条新上传，录音仅留在本机。请继续后再录一条。",
+      );
+  }
   if (
     !guideInView() ||
     modal.open ||
@@ -263,19 +289,6 @@ async function guideTake(t, ticket, fromPhone) {
   const valid = () =>
     allowed(g) && g.ticket === ticket && g.state === "sending";
   try {
-    if (fromPhone) {
-      const m = await receipt();
-      if (!valid()) return;
-      if (
-        !m ||
-        m.generation !== g.marker.generation ||
-        m.number <= ticket.after ||
-        m.at <= ticket.opened ||
-        m.at > Date.now() ||
-        m.digest !== t.id
-      )
-        throw Error("无法核对新上传的录音。原音仅留在本机。");
-    }
     if (!measurements.has(t.id)) {
       try {
         await sharedMeasurement(t);
@@ -293,7 +306,7 @@ async function guideTake(t, ticket, fromPhone) {
       测量: task.lesson.测量.map(({ 音轨, 整段测量 }) => ({ 音轨, 整段测量 })),
       问题: question,
     };
-    task.generation = fromPhone ? g.marker.generation : null;
+    task.receipt = upload?.raw ?? null;
     task.canSend = () => {
       if (!valid()) return false;
       if (!guideInView() || modal.open) {

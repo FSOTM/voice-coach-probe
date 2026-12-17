@@ -274,7 +274,7 @@ async function askTeacher(task) {
   const header = new TextEncoder().encode(
     JSON.stringify({
       session: task.session,
-      guidedSource: task.canSend ? (task.generation ?? "mic") : undefined,
+      guidedSource: task.canSend ? (task.receipt ?? "mic") : undefined,
       lesson: task.lesson,
       lengths: chunks.map((c) => c.length),
     }),
@@ -290,7 +290,7 @@ async function askTeacher(task) {
     offset += c.length;
   }
   if (task.canSend) {
-    await invoke("guide_ready", { generation: task.generation || null });
+    await invoke("guide_ready", { receipt: task.receipt || null });
     if (!task.canSend()) throw Error("授权已结束");
   }
   return invoke("coach_ask", packet);

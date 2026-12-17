@@ -66,6 +66,7 @@ async function sync(full = false) {
       // Keep the displayed label and the selected audio in sync during editing and consent.
       if (
         canRefresh &&
+        guide?.state !== "done" &&
         !recorder &&
         !playing &&
         latest.lesson === activeRecordingLesson()
@@ -351,7 +352,7 @@ async function verifyNative(verifyCoach) {
   // The isolated verification window is created hidden. Its automatic path must fail closed.
   let hiddenBlocked = false;
   try {
-    await invoke("guide_ready", { generation: null });
+    await invoke("guide_ready", { receipt: null });
   } catch (e) {
     hiddenBlocked = String(e).includes("练习室已隐藏");
   }
@@ -363,7 +364,7 @@ async function verifyNative(verifyCoach) {
     // must be rejected locally before reaching the model.
     for (const [guidedSource, reason] of [
       ["mic", "练习室已隐藏"],
-      ["0".repeat(24), "配对发生变化"],
+      [["0".repeat(24), 1, 1, 1, "f".repeat(64)].join(":"), "配对发生变化"],
     ]) {
       const raw = new TextEncoder().encode(
         JSON.stringify({
