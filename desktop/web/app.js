@@ -534,7 +534,7 @@ function restoreTracks(key) {
 }
 function selectTake(t) {
   if (!t) return;
-  if (page === "studio" && guide?.sent) guide.keepSelection = true;
+  if (page === "studio" && receivingFeedback()) guide.keepSelection = true;
   if (t.id !== picked) stop();
   picked = t.id;
   prefs.b = t.id;
@@ -1083,7 +1083,8 @@ async function act(action, id = "", btn) {
       if (!t) return;
       stop();
       const a = action.endsWith("A");
-      if (guide?.sent && page !== "analysis") guide.keepSelection = true;
+      if (receivingFeedback() && page !== "analysis")
+        guide.keepSelection = true;
       if (guide?.selection && page !== "analysis")
         guide.selection[a ? "a" : "b"] = id;
       if (a) prefs.a = id;
@@ -1098,7 +1099,7 @@ async function act(action, id = "", btn) {
     case "swap":
       if (!byId(prefs.b) || !byId(prefs.a)) return notify("请先选好两条音轨");
       stop();
-      if (page === "studio" && guide?.sent) guide.keepSelection = true;
+      if (page === "studio" && receivingFeedback()) guide.keepSelection = true;
       [prefs.a, prefs.b] = [prefs.b, prefs.a];
       picked = prefs.b;
       save();
@@ -1231,7 +1232,7 @@ async function act(action, id = "", btn) {
       stop();
       if (guide) {
         delete guide.selection;
-        if (guide.sent) guide.keepSelection = true;
+        if (receivingFeedback()) guide.keepSelection = true;
       }
       prefs.a = list.at(-1).id;
       prefs.b = picked = list[0].id;
@@ -1467,16 +1468,33 @@ async function init() {
     };
     if (verifying) Object.assign(report, await verifyNative(data.verifyCoach));
     else {
+      // A damaged preview must not disable phone discovery or inbox polling.
+      setInterval(checkPhone, 7000);
+      setInterval(() => sync(), 3500);
       if (picked) {
-        const info = await decode(byId(picked));
-        report.decoded = info.duration > 0;
+        const id = picked;
+        try {
+          const info = await decode(byId(id));
+          report.decoded = info.duration > 0;
+        } catch {
+          report.decoded = false;
+          if (
+            prefs.b === id &&
+            picked === id &&
+            page === "studio" &&
+            !recorder &&
+            !modal.open
+          ) {
+            prefs.b = picked = "";
+            render();
+          }
+          notify("上次选中的录音无法读取，请重新选轨。手机接收仍可使用。");
+        }
       }
       if (data.skipped)
         notify("有 " + data.skipped + " 个文件暂时未读入，原文件已保留");
       else if (data.imported)
         notify("已合并 " + data.imported + " 条原音，旧文件保留在原处");
-      setInterval(checkPhone, 7000);
-      setInterval(() => sync(), 3500);
     }
   } catch (e) {
     report.error = String(e);

@@ -33,6 +33,9 @@ function allowed(g) {
     performance.now() - g.start < 3600000
   );
 }
+function receivingFeedback() {
+  return guide && (guide.state === "sending" || guide.sent);
+}
 function restoreStudioSelection() {
   if (!guide?.selection) return;
   prefs.a = guide.selection.a;
@@ -216,7 +219,8 @@ function beginGuide() {
   if (previous.length) {
     prefs.a =
       !p.missingFirst && byId(previous[0].track) ? previous[0].track : "";
-    if (byId(previous.at(-1).track)) prefs.b = picked = previous.at(-1).track;
+    const last = previous.at(-1).track;
+    prefs.b = picked = byId(last) && !unreadableTakes.has(last) ? last : "";
     save();
   }
   endLive(g.id);
@@ -419,6 +423,7 @@ async function guideTake(t, ticket, fromPhone) {
       const first = g.missingFirst ? "" : byId(g.turns[0].track)?.id || "";
       if (page !== "studio") {
         g.selection = { a: first, b: t.id };
+        save();
         return;
       }
       stop();

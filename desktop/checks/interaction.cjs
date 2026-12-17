@@ -145,6 +145,8 @@ function tone(hz) {
               case "input_devices":
                 return ["USB"];
               case "audio_data":
+                if (args.id === sessionStorage.getItem("broken"))
+                  throw Error("unreadable");
                 return (
                   data.get(args.id) ||
                   (await (await fetch("/morning.wav")).arrayBuffer())
@@ -1231,6 +1233,26 @@ function tone(hz) {
         }),
       );
     });
+    await p.evaluate(() => {
+      const saved = JSON.parse(sessionStorage.getItem("restore"));
+      saved.b = "3".padStart(64, "0");
+      sessionStorage.setItem("broken", saved.b);
+      sessionStorage.setItem("restore", JSON.stringify(saved));
+    });
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
+    assert(await p.evaluate(() => report.decoded === false && !report.error));
+    await click("recover");
+    await p.check("#grantText");
+    await click("beginGuide");
+    await p.waitForFunction(() => guide?.state === "ready");
+    assert(await p.evaluate(() => !prefs.b));
+    await p.evaluate(() => feed(prefs.lesson));
+    await p.waitForFunction(() => !!byId(marker.split(":")[4]), null, {
+      timeout: 10000,
+    });
+    assert(await p.evaluate(() => !window.askCount));
+    await p.evaluate(() => sessionStorage.removeItem("broken"));
     await p.reload();
     await p.waitForFunction(() => window.report?.ready);
     assert(
