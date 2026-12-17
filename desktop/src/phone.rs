@@ -117,7 +117,11 @@ mod tests {
     use super::*;
     #[test]
     fn reads_only_local_receipt_metadata() {
-        let receipt = format!("{}:1:1:{}", "a".repeat(24), "0".repeat(63) + "1");
+        let receipt = format!(
+            "{}:1:1:1700000000000:{}",
+            "a".repeat(24),
+            "0".repeat(63) + "1"
+        );
         let page = format!(r#"<meta name="take-receipt" content="{receipt}"><b>家庭局域网</b>"#);
         let status = parse_status(page);
         assert_eq!(status["state"], "paired");

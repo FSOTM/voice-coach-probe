@@ -57,7 +57,9 @@ function tone(hz) {
         let v = entry("手机");
         v.lesson = lesson;
         v.id = (++number).toString(16).padStart(64, "0");
-        window.marker = [generation, number, number, v.id].join(":");
+        window.marker = [generation, number, number, Date.now(), v.id].join(
+          ":",
+        );
         rows.unshift(v);
         fresh.push(v);
       };
@@ -200,6 +202,14 @@ function tone(hz) {
         path: join(__dirname, "../web", path === "/" ? "index.html" : path),
       });
     });
+    const windows = require("node:fs").readFileSync(
+      join(__dirname, "../src/windows.rs"),
+      "utf8",
+    );
+    assert.match(
+      windows.split("tauri::generate_handler![")[1].split("]")[0],
+      /\bguide_ready\b/,
+    );
     await p.goto("http://studio.localhost/");
     const click = (action) =>
       p
@@ -585,6 +595,7 @@ function tone(hz) {
     };
     const upload = () =>
       p.evaluate(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 12));
         feed(activeRecordingLesson());
         await sync();
       });
@@ -597,6 +608,23 @@ function tone(hz) {
         receipt = original;
         feed(activeRecordingLesson());
         return snapshot;
+      };
+    });
+    await startLead();
+    await p.evaluate(() => sync());
+    await p.waitForFunction(() => guide.state === "paused");
+    assert.equal(await p.evaluate(() => askCount), 3);
+    await click("finishGuide");
+    await p.evaluate(() => {
+      const original = receipt;
+      let queries = 0;
+      receipt = async () => {
+        const m = await original();
+        if (++queries === 2) {
+          feed(activeRecordingLesson());
+          receipt = original;
+        }
+        return m;
       };
     });
     await startLead();
@@ -680,6 +708,14 @@ function tone(hz) {
     );
     await upload();
     assert.equal(await p.evaluate(() => askCount), 6);
+    await click("compareCourse");
+    assert(
+      await p.evaluate(
+        () =>
+          prefs.b === guide.turns[2].track && prefs.a === guide.turns[0].track,
+      ),
+    );
+    await p.evaluate(() => stop());
     await startLead();
     await p.evaluate(async () => {
       const original = lessonBytes;

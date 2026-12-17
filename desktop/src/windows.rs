@@ -447,6 +447,7 @@ pub fn run() {
             coach_read,
             coach_save,
             coach_ask,
+            guide_ready,
             coach_forget,
             measure_audio,
             input_devices,

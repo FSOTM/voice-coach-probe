@@ -996,6 +996,14 @@ async function act(action, id = "", btn) {
       if (btn?.closest(".take") && t && t.id !== picked) selectTake(t);
       togglePlay(id);
       break;
+    case "compareCourse":
+      if (guide?.state !== "done") return;
+      stop();
+      prefs.a = guide.turns[0].track;
+      picked = prefs.b = guide.turns[2].track;
+      save();
+      render();
+      return playList([prefs.a, prefs.b], true);
     case "alternate":
       if (inCompare) {
         stop();
@@ -1340,7 +1348,11 @@ async function init() {
         prefs.b = prefs.a = "";
       }
     }
-    if (!schoolLoadError && prefs.lesson.startsWith("class-") && !professional())
+    if (
+      !schoolLoadError &&
+      prefs.lesson.startsWith("class-") &&
+      !professional()
+    )
       prefs.lesson = classKey();
     for (const [id, p] of Object.entries(teacherPacks))
       p.units.forEach((u, i) =>

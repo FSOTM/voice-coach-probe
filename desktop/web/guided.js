@@ -3,13 +3,16 @@ let guide = null,
   proposal = null;
 function receiptOf(device) {
   if (!["paired", "online"].includes(device.state)) return null;
-  const m = /^([0-9a-f]{24}):(\d+):(\d+):([0-9a-f]{64}|)$/.exec(device.receipt);
+  const m = /^([0-9a-f]{24}):(\d+):(\d+):(\d+):([0-9a-f]{64}|)$/.exec(
+    device.receipt,
+  );
   return m
     ? {
         generation: m[1],
         started: Number(m[2]),
         number: Number(m[3]),
-        digest: m[4],
+        at: Number(m[4]),
+        digest: m[5],
       }
     : null;
 }
@@ -53,7 +56,7 @@ function pauseGuide(reason) {
 function guidePrompt(u) {
   const status = {
     arming: "正在准备，请稍后再录",
-    baseline: "等待新录音",
+    baseline: "正在确认手机，请稍后再录",
     ready: "等待新录音",
     sending: "正在请教",
     paused: "已暂停",
@@ -79,7 +82,7 @@ function guideFeedback() {
 }
 function guideControls() {
   if (!guide || guide.state === "done")
-    return `<div class="row">${guide ? button("alternate", "首尾对比", "ArrowLeftRight", "pale") : ""}${button("authorize", guide ? "重新带练" : "开始 AI 主导课", "Play", "primary")}</div><small>先核对本次授权范围，再开始带练</small>`;
+    return `<div class="row">${guide ? button("compareCourse", "首尾对比", "ArrowLeftRight", "pale") : ""}${button("authorize", guide ? "重新带练" : "开始 AI 主导课", "Play", "primary")}</div><small>先核对本次授权范围，再开始带练</small>`;
   const paused = guide.state === "paused";
   return `<div class="spread">${button(paused ? "resumeGuide" : "pauseGuide", paused ? "继续上课" : "暂停送审", paused ? "Play" : "Pause", "pale")}${button("finishGuide", "结束课堂", "Square", "outline")}</div>
  <small>${paused ? "暂停期录音不会补交" : (guide.phone ? "已配对手机和电脑" : "仅电脑") + " · 已授权自动发送"} · 已发出的请求无法撤回</small>`;
@@ -162,7 +165,7 @@ async function armGuide(g) {
         throw Error("手机配对或接收端已变化，请结束后重新授权。");
       if (!allowed(g) || ticket !== g.ticket) return;
       // The first status response can be stale before the UI becomes ready.
-      // Paint the waiting state first, then exclude everything already in flight.
+      // Exclude requests started while preparing, including a delayed second response.
       g.state = "baseline";
       render();
       await new Promise((resolve) =>
@@ -175,6 +178,7 @@ async function armGuide(g) {
       ticket.after = baseline.started;
     }
     if (!allowed(g) || ticket !== g.ticket) return;
+    ticket.opened = Date.now();
     g.state = "ready";
     render();
   } catch (e) {
@@ -216,6 +220,7 @@ async function guideTake(t, ticket, fromPhone) {
         !m ||
         m.generation !== g.marker.generation ||
         m.number <= ticket.after ||
+        m.at <= ticket.opened ||
         m.digest !== t.id
       )
         throw Error("无法核对新上传的录音。原音仅留在本机。");

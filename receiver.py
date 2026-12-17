@@ -89,14 +89,14 @@ class Pair:
         # Non-secret generation, unrelated to the bearer token. Never persist receipts.
         self.generation = secrets.token_hex(12)
         self.started = 0
-        self.receipt = (0, "")
+        self.receipt = (0, 0, "")
 
     def upload_marker(self):
         with self.lock:
             if not self.session:
                 return ""
-            number, digest = self.receipt
-            return f"{self.generation}:{self.started}:{number}:{digest}"
+            number, started_at, digest = self.receipt
+            return f"{self.generation}:{self.started}:{number}:{started_at}:{digest}"
 
     def set_routes(self,routes):
         with self.lock:
@@ -270,6 +270,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(403,{})
             p.started += 1
             number = p.started
+            started_at = time.time_ns() // 1_000_000
         data=self.rfile.read(size)
         if len(data)!=size or not valid_wave(data):
             return self.reply(415,{})
@@ -287,7 +288,7 @@ class Handler(BaseHTTPRequestHandler):
                     out.write(data)
                 p.count+=1
                 if number > p.receipt[0]:
-                    p.receipt = (number, digest)
+                    p.receipt = (number, started_at, digest)
             p.last_received=datetime.now().strftime("%H:%M:%S")+" · "+p.via+" · "+digest[:10]
         self.reply(200,dict(sha256=digest,routes=p.routes))
 
