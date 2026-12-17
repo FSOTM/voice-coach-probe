@@ -127,7 +127,7 @@ function tone(hz) {
                   duration: 3.5,
                   phrase: 3.1,
                   rms: -23,
-                  warnings: [],
+                  warnings: ["local-only-warning"],
                   curve: [
                     [0, 180, -40],
                     [1, 190, -18],
@@ -633,6 +633,8 @@ function tone(hz) {
       receipt = async () => {
         const m = await original();
         if (++queries === 2) {
+          window.confirmStatus =
+            document.getElementById("guideStatus").textContent;
           feed(activeRecordingLesson());
           receipt = original;
         }
@@ -647,6 +649,7 @@ function tone(hz) {
     await p.waitForFunction(() => guide.state === "paused");
     assert.equal(await p.evaluate(() => askCount), 3);
     await click("finishGuide");
+    assert.notEqual(await p.evaluate(() => window.confirmStatus), "等待新录音");
     // Let an upload start while the ready message is in the DOM but still unpainted.
     await p.evaluate(() => {
       window.holdUploads = true;
@@ -781,6 +784,9 @@ function tone(hz) {
       });
       const sent = await p.evaluate(() => lastAsk);
       assert.equal(sent.lengths.length, 1);
+      assert(sent.lesson.测量.length);
+      assert(!JSON.stringify(sent).includes("local-only-warning"));
+      assert.deepEqual(Object.keys(sent.lesson.测量[0]), ["音轨", "整段测量"]);
       assert.equal(sent.session.teacher, "actor");
       assert.equal(sent.guidedSource, i === 1 ? "mic" : "a".repeat(24));
       assert(!JSON.stringify(sent).includes("unsent-"));
@@ -826,6 +832,26 @@ function tone(hz) {
     });
     await p.waitForFunction(() => !pendingLessons.size);
     assert.equal(await p.evaluate(() => askCount), 6);
+    await click("finishGuide");
+    // Finish any scan tied to another course before opening the new lesson.
+    await p.evaluate(() => {
+      const key = prefs.lesson;
+      prefs.lesson = "class-switch-1";
+      window.delayScan = true;
+      window.scanning = sync();
+      prefs.lesson = key;
+    });
+    await click("authorize");
+    await p.check("#grantPhone");
+    await click("beginGuide");
+    await p.waitForTimeout(100);
+    assert(await p.evaluate(() => guide.state === "arming" && !guideTicket()));
+    await p.evaluate(async () => {
+      window.delayScan = false;
+      resumeScan();
+      await scanning;
+    });
+    await p.waitForFunction(() => guide.state === "ready");
     await click("finishGuide");
     // A scan started before authorization can receive a valid post-ready upload.
     await p.evaluate(() => {
@@ -942,6 +968,14 @@ function tone(hz) {
         () => professional() && prefs.a === "ref-sea" && !prefs.b,
       ),
     );
+    await p.evaluate(() => {
+      const bad = JSON.parse(sessionStorage.getItem("school"));
+      bad.rooms[bad.active].unit = 999;
+      sessionStorage.setItem("school", JSON.stringify(bad));
+    });
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
+    assert(await p.evaluate(() => schoolLoadError && prefs.mode === "free"));
     await p.evaluate(() => sessionStorage.setItem("school", "unreadable"));
     await p.reload();
     await p.waitForFunction(() => window.report?.ready);

@@ -78,8 +78,24 @@ async function loadSchool() {
     )
   )
     throw Error("课堂无法识别");
+  if (Array.isArray(data.rooms) || typeof data.rooms !== "object")
+    throw Error("课堂格式错误");
+  for (const [id, r] of Object.entries(data.rooms)) {
+    const pack = Object.hasOwn(teacherPacks, id)
+      ? teacherPacks[id]
+      : data.custom[id];
+    if (
+      !Number.isInteger(r?.unit) ||
+      !pack?.units?.[r.unit] ||
+      !Object.hasOwn(teacherStyles, r.style) ||
+      typeof r.draft !== "string" ||
+      !Array.isArray(r.turns) ||
+      !r.turns.every((t) => t?.advice && Object.hasOwn(teacherStyles, t.style))
+    )
+      throw Error("课堂进度无法识别");
+    r.mode = "text";
+  }
   school = data;
-  for (const r of Object.values(school.rooms)) r.mode = "text";
 }
 function teacherCards() {
   return Object.keys({ ...teacherPacks, ...school.custom })

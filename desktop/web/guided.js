@@ -185,29 +185,36 @@ async function armGuide(g) {
   render();
   try {
     if (g.phone) {
+      // A previous classroom or full scan must not consume this round's upload.
+      if (
+        pendingPhone &&
+        (pendingPhone.full || pendingPhone.lesson !== g.course)
+      ) {
+        await pendingPhone.done;
+        if (!allowed(g) || ticket !== g.ticket) return;
+      }
       const m = await receipt();
       if (!m || m.generation !== g.marker.generation)
         throw Error("手机配对或接收端已变化，请结束后重新授权。");
       if (!allowed(g) || ticket !== g.ticket) return;
-    }
-    // Keep the ticket closed through the first paint of the waiting prompt.
-    g.state = "painting";
-    render();
-    await new Promise((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(resolve)),
-    );
-    if (!allowed(g) || ticket !== g.ticket) return;
-    if (g.phone) {
-      // Read the receiver sequence after paint, independent of wall-clock jumps.
+      // Finish the receiver handshake before announcing readiness.
       const baseline = await receipt();
       if (!allowed(g) || ticket !== g.ticket) return;
       if (!baseline || baseline.generation !== g.marker.generation)
         throw Error("手机配对已变化，请重新授权。");
       ticket.after = baseline.started;
     }
+    const beforePaint = Date.now();
+    g.state = "painting";
+    ticket.paint = new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+    render();
+    await ticket.paint;
+    if (!allowed(g) || ticket !== g.ticket) return;
     if (!guideInView() || modal.open)
       throw Error("请保持顶部带练状态和暂停按钮可见。");
-    ticket.opened = Date.now();
+    ticket.opened = Math.max(beforePaint, Date.now());
     g.state = "ready";
   } catch (e) {
     if (guide === g && ticket === g.ticket) pauseGuide(String(e));
@@ -255,6 +262,7 @@ async function guideTake(t, ticket, fromPhone) {
         m.generation !== g.marker.generation ||
         m.number <= ticket.after ||
         m.at <= ticket.opened ||
+        m.at > Date.now() ||
         m.digest !== t.id
       )
         throw Error("无法核对新上传的录音。原音仅留在本机。");
@@ -273,7 +281,7 @@ async function guideTake(t, ticket, fromPhone) {
     task.lesson = {
       ...g.profile,
       本轮输入: "听录音 B",
-      测量: task.lesson.测量,
+      测量: task.lesson.测量.map(({ 音轨, 整段测量 }) => ({ 音轨, 整段测量 })),
       问题: question,
     };
     task.generation = fromPhone ? g.marker.generation : null;

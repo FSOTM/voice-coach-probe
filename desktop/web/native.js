@@ -44,12 +44,17 @@ function remember(t) {
 let libraryRefreshPending = false;
 async function sync(full = false) {
   if (pendingPhone || verifying) return;
-  pendingPhone = true;
+  const lesson = activeRecordingLesson();
+  let finish;
+  pendingPhone = {
+    lesson,
+    full,
+    done: new Promise((resolve) => {
+      finish = resolve;
+    }),
+  };
   try {
-    const { fresh, skipped } = await invoke("sync_library", {
-      lesson: activeRecordingLesson(),
-      full,
-    });
+    const { fresh, skipped } = await invoke("sync_library", { lesson, full });
     const incoming = fresh.filter((t) => t.source === "手机" && !byId(t.id));
     for (const t of fresh) remember(t);
     const canRefresh =
@@ -91,6 +96,7 @@ async function sync(full = false) {
     notify("同步失败 · " + e);
   } finally {
     pendingPhone = false;
+    finish();
   }
 }
 async function checkPhone() {
@@ -155,6 +161,12 @@ async function inputDevices() {
 }
 async function startMic() {
   if (starting || recorder) return;
+  if (guide?.state === "arming") return notify("带练正在准备，请稍后再录");
+  if (guide?.state === "painting") {
+    const ticket = guide.ticket;
+    await ticket.paint;
+    if (ticket !== guideTicket() || starting || recorder) return;
+  }
   starting = true;
   const ticket = guideTicket();
   stop();
