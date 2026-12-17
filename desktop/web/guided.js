@@ -38,6 +38,7 @@ function receivingFeedback() {
 }
 function restoreStudioSelection() {
   if (!guide?.selection) return;
+  stop();
   prefs.a = guide.selection.a;
   prefs.b = picked = guide.selection.b;
   delete guide.selection;
@@ -51,6 +52,7 @@ function stopGuide() {
   if (g) {
     clearTimeout(g.timer);
     endLive(g.id);
+    if (page === "analysis") render();
   }
 }
 function pauseGuide(reason) {

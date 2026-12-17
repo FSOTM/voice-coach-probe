@@ -1034,7 +1034,10 @@ function tone(hz) {
     await startLead();
     const previousB = await p.evaluate(() => prefs.b);
     await p.evaluate(() => act("inspectTake", "ref-sea"));
+    await p.locator('[data-wave="ref-sea"]').first().click();
+    assert(await p.evaluate(() => seekId === "ref-sea"));
     await nav("studio");
+    assert(await p.evaluate(() => !seekId && !playing));
     assert.equal(await p.evaluate(() => prefs.b), previousB);
     await nav("growth");
     await click("compareLast");
