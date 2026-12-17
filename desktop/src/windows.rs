@@ -158,6 +158,13 @@ fn coach_save(state: State<'_, Studio>, data: String) -> Res<()> {
     state.db()?.put("coach.v1", &data)
 }
 #[tauri::command]
+async fn coach_forget(teacher: String) -> Res<()> {
+    tauri::async_runtime::spawn_blocking(move || crate::coach::run(json!({"forget":teacher})))
+        .await
+        .map_err(err)??;
+    Ok(())
+}
+#[tauri::command]
 async fn coach_ask(state: State<'_, Studio>, request: Request<'_>) -> Res<Value> {
     if state.verify && !state.verify_coach {
         return Err("验证模式不发送请求".into());
@@ -401,6 +408,7 @@ pub fn run() {
             coach_read,
             coach_save,
             coach_ask,
+            coach_forget,
             measure_audio,
             input_devices,
             record_start,

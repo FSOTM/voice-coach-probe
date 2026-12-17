@@ -1,40 +1,127 @@
 use crate::phone;
 use serde_json::Value;
-use std::{env, io::Write, path::PathBuf, process::Stdio};
+use std::{
+    env,
+    io::{BufRead, BufReader, Write},
+    path::PathBuf,
+    process::{Child, Stdio},
+    sync::{mpsc, Mutex},
+    thread,
+    time::Duration,
+};
 use voicelink_studio::{err, Res};
 
+struct Bridge {
+    child: Child,
+    input: mpsc::Sender<Vec<u8>>,
+    replies: mpsc::Receiver<Res<Value>>,
+}
+
+// One outstanding frame. Never replay a request after a partial write or a timeout.
+static BRIDGE: Mutex<Option<Bridge>> = Mutex::new(None);
+const LOST: &str = "课堂连接中断，请检查 WSL 和 Codex 后重新预览。";
+
+impl Bridge {
+    fn launch() -> Res<Self> {
+        let wsl = PathBuf::from(env::var_os("SystemRoot").ok_or("找不到 Windows 目录")?)
+            .join("System32/wsl.exe");
+        // Only this packaged bridge is an argument. No user data, paths or tokens on the command line.
+        let mut child = phone::command(&wsl)
+            .args([
+                "--cd",
+                "/tmp",
+                "--exec",
+                "/bin/bash",
+                "-lc",
+                "exec node -e \"$1\"",
+                "voicelink",
+                include_str!("../coach.cjs"),
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| "无法启动 WSL。请检查默认发行版、Node.js 和 Codex。")?;
+        let mut writer = child.stdin.take().ok_or(LOST)?;
+        let reader = BufReader::new(child.stdout.take().ok_or(LOST)?);
+        let (input, frames) = mpsc::channel::<Vec<u8>>();
+        let (tx, replies) = mpsc::channel();
+        let failed = tx.clone();
+        thread::spawn(move || {
+            for frame in frames {
+                if writer.write_all(&frame).is_err() {
+                    let _ = failed.send(Err(LOST.into()));
+                    break;
+                }
+            }
+        });
+        // Drain login banners concurrently even while writing a large dual audio request.
+        thread::spawn(move || {
+            for line in reader.split(b'\n') {
+                let Ok(line) = line else { break };
+                if let Some(json) = line.strip_prefix(b"VL1 ") {
+                    if tx.send(voicelink_studio::coach_result(json)).is_err() {
+                        return;
+                    }
+                }
+            }
+            let _ = tx.send(Err(LOST.into()));
+        });
+        Ok(Self {
+            child,
+            input,
+            replies,
+        })
+    }
+    fn request(&self, packet: Value) -> Res<Value> {
+        let forget = packet.get("forget").is_some();
+        let mut frame = serde_json::to_vec(&packet).map_err(err)?;
+        frame.push(b'\n');
+        self.input.send(frame).map_err(|_| LOST)?;
+        let result = self
+            .replies
+            .recv_timeout(Duration::from_secs(135))
+            .map_err(|_| LOST)??;
+        if result["ended"] == true && result["error"].is_string() {
+            return Ok(result);
+        }
+        if let Some(message) = result["error"].as_str() {
+            return Err(message.to_owned());
+        }
+        if (forget && result["ok"] != true) || (!forget && !result["advice"].is_object()) {
+            return Err(LOST.into());
+        }
+        Ok(result)
+    }
+}
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 pub fn run(packet: Value) -> Res<Value> {
-    let wsl = PathBuf::from(env::var_os("SystemRoot").ok_or("找不到 Windows 目录")?)
-        .join("System32/wsl.exe");
-    // Only this packaged bridge is an argument. No user data, paths or tokens on the command line.
-    let mut child = phone::command(&wsl)
-        .args([
-            "--cd",
-            "/tmp",
-            "--exec",
-            "/bin/bash",
-            "-lc",
-            "exec node -e \"$1\"",
-            "voicelink",
-            include_str!("../coach.cjs"),
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| "无法启动 WSL。请检查默认发行版、Node.js 和 Codex。")?;
-    let data = serde_json::to_vec(&packet).map_err(err)?;
-    let written = child.stdin.take().ok_or("无法写入请求")?.write_all(&data);
-    let output = child.wait_with_output().map_err(err)?;
-    if written.is_err() || !output.status.success() {
-        return Err("无法连接老师。请确认默认 WSL 中的 Node.js 与 Codex 已安装且已登录。".into());
+    let mut slot = BRIDGE.lock().map_err(err)?;
+    if let Some(service) = slot.as_mut() {
+        if !matches!(service.child.try_wait(), Ok(None)) {
+            *slot = None
+        }
     }
-    let result = voicelink_studio::coach_result(&output.stdout)?;
-    if let Some(message) = result["error"].as_str() {
-        return Err(message.to_owned());
+    if slot.is_none() {
+        if packet.get("forget").is_some() {
+            return Ok(serde_json::json!({"ok":true}));
+        }
+        *slot = Some(Bridge::launch()?);
     }
-    if !result["advice"].is_object() {
-        return Err("老师返回的内容不完整".into());
+    let result = slot.as_ref().ok_or(LOST)?.request(packet);
+    if let Ok(value) = &result {
+        if let Some(error) = value["error"].as_str() {
+            return Err(error.to_owned());
+        }
     }
-    Ok(result)
+    if result.is_err() {
+        *slot = None
+    }
+    result
 }
