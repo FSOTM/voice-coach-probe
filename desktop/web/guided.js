@@ -46,7 +46,7 @@ function pauseGuide(reason) {
   if (!guide || guide.state === "done") return;
   if (guide.sent) {
     stopGuide();
-    notify("已结束带练。已发出的请求无法撤回，回复保留在课堂记录。");
+    notify("已结束带练。若请求已提交则无法撤回，收到回复后会保存在课堂记录。");
   } else {
     guide.ticket = null;
     guide.state = "paused";
@@ -354,7 +354,10 @@ async function guideTake(t, ticket, fromPhone) {
     if (String(e).startsWith("本机拦截：")) g.sent = false;
     if (g.sent || valid()) teacherErrors.set(g.id, String(e?.message || e));
     if (valid()) {
-      pauseGuide("请检查录音和连接");
+      if (g.sent) {
+        stopGuide();
+        notify("无法确认请求是否已送达。带练已结束，不会自动重试。");
+      } else pauseGuide("请检查录音和连接");
     }
   } finally {
     pendingLessons.delete(g.id);

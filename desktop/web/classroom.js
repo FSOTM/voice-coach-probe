@@ -235,7 +235,7 @@ function previewLesson() {
     `<p>${esc(task.lesson.专业)} · ${lessonModes[task.mode]}</p>
  <p>${task.prior ? "选择续课时，老师可使用本会话中先前确认的对话与录音。" + (task.prior.clips.length ? "历史录音包括 " + esc(task.prior.clips.join("、")) : "") : "本轮新开会话，不携带旧音频。"}</p>
  <div class="legend">${clips || "本轮不添加新录音"}${clips ? "<small>发送整段声音，含截选范围之外的部分。以 24 kHz 单声道 WAV 传送。</small>" : ""}</div>
- <small>${task.prior ? "续课只追加本轮输入、测量、问题和新附件。若会话失效，将用下方完整文字重建。" : ""}${task.session.key ? "允许续课后本轮内容可在本会话中继续使用。要停用，请在本课记录中关闭连续教学。" : ""}交给 Codex 在线处理，文件名留在本机。请确认有权分享。</small>
+ <small>${task.prior ? "续课只追加本轮输入、测量、问题和新附件。若会话失效，将用下方完整文字重建。" : ""}${task.session.key ? "允许续课后本轮内容可在本会话中继续使用。要停用，请在练习室老师头像下关闭连续教学。" : ""}交给 Codex 在线处理，文件名留在本机。请确认有权分享。</small>
  ${task.tracks.length && task.session.key ? "<small>选择「仅本轮使用」将结束旧会话并新开独立会话，按下方完整文字和新附件请教，结束后不再沿用本轮。反馈仍保存在本机。</small>" : ""}
  <pre class="lessonPreview">${esc(JSON.stringify(task.lesson, null, 2))}</pre>`,
     button("close", "取消", "", "outline") +

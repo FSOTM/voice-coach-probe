@@ -23,8 +23,15 @@ const LOST: &str = "课堂连接中断，请检查 WSL 和 Codex 后重新预览
 
 impl Bridge {
     fn launch() -> Res<Self> {
-        let wsl = PathBuf::from(env::var_os("SystemRoot").ok_or("找不到 Windows 目录")?)
+        let wsl = PathBuf::from(env::var_os("SystemRoot").ok_or("本机拦截：找不到 Windows 目录")?)
             .join("System32/wsl.exe");
+        Self::launch_at(wsl)
+    }
+    fn launch_at(wsl: PathBuf) -> Res<Self> {
+        // A launch failure precedes any frame. Never classify a partial write as unsent.
+        Self::spawn(wsl).map_err(|e| format!("本机拦截：{e}"))
+    }
+    fn spawn(wsl: PathBuf) -> Res<Self> {
         // Only this packaged bridge is an argument. No user data, paths or tokens on the command line.
         let mut child = phone::command(&wsl)
             .args([
@@ -110,6 +117,15 @@ impl Drop for Bridge {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+#[test]
+fn missing_wsl_is_a_local_rejection() {
+    let dir = tempfile::tempdir().unwrap();
+    let failure = Bridge::launch_at(dir.path().join("absent.exe"))
+        .err()
+        .unwrap();
+    assert!(failure.starts_with("本机拦截：无法启动 WSL"));
 }
 
 pub fn stop() {
