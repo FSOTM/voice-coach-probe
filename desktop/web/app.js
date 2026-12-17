@@ -646,13 +646,23 @@ async function addAudio(
   stats.set(t.id, info);
   if (ref && !t.ref) commit(t, { asRef: true });
   if (!ref && t.ref) commit(t, { ref: false, asRef: true, lesson: key });
-  if (!ref && !recorder && !playing) prefs.b = picked = t.id;
+  if (
+    !ref &&
+    key === prefs.lesson &&
+    !recorder &&
+    !playing &&
+    !guide &&
+    !modal.open
+  )
+    prefs.b = picked = t.id;
   save();
   render();
   return added;
 }
 async function processFiles(files, asRef) {
   if (recorder) return notify("请先停止录音");
+  const course = prefs.lesson,
+    fromPage = page;
   let success = 0,
     duplicate = 0,
     reason = "";
@@ -661,7 +671,7 @@ async function processFiles(files, asRef) {
       const added = await addAudio(
         file,
         "导入",
-        prefs.lesson,
+        course,
         file.name.replace(/\.[^.]+$/, "") || file.name,
         asRef,
       );
@@ -671,8 +681,17 @@ async function processFiles(files, asRef) {
       reason = e.message;
     }
   }
-  if ((success || duplicate) && asRef) navigate("refs");
-  else if (success && page !== "studio") navigate("library");
+  if (
+    course === prefs.lesson &&
+    fromPage === page &&
+    !guide &&
+    !modal.open &&
+    !recorder &&
+    !starting
+  ) {
+    if ((success || duplicate) && asRef) navigate("refs");
+    else if (success && page !== "studio") navigate("library");
+  }
   notify(
     "已导入 " +
       success +

@@ -799,6 +799,8 @@ function tone(hz) {
       room().memory = "unsent-memory";
     });
     await startLead();
+    const classSession = await p.evaluate(() => guide.key);
+    assert(classSession);
     for (let i = 0; i < 3; i++) {
       if (i === 1) {
         await click("record");
@@ -814,12 +816,18 @@ function tone(hz) {
       assert(!JSON.stringify(sent).includes("local-only-warning"));
       assert.deepEqual(Object.keys(sent.lesson.测量[0]), ["音轨", "整段测量"]);
       assert.equal(sent.session.teacher, "actor");
+      assert.equal(sent.session.key, classSession);
       assert.equal(sent.guidedSource, i === 1 ? "mic" : "a".repeat(24));
       assert(!JSON.stringify(sent).includes("unsent-"));
       assert(!JSON.stringify(sent).includes("private-"));
       await p.evaluate(() => finishTest());
       await p.waitForFunction(() => !pendingLessons.size);
       assert.equal(await p.evaluate(() => guide.turns.length), i + 1);
+      if (i === 0) {
+        await click("pauseGuide");
+        await click("resumeGuide");
+        await p.waitForFunction(() => guide.state === "ready");
+      }
     }
     assert(
       await p.evaluate(
@@ -973,6 +981,28 @@ function tone(hz) {
           sessionStorage.getItem("school") === original
         );
       }),
+    );
+    assert(
+      await p.evaluate(async () => {
+        const source = prefs.lesson;
+        const sample = new File(
+          [await loadBlob(byId("ref-sea"))],
+          "batch.wav",
+          { type: "audio/wav" },
+        );
+        const imported = processFiles([sample, sample], false);
+        restoreTracks("class-actor-2");
+        const before = prefs.b;
+        await imported;
+        return (
+          before === prefs.b &&
+          items.filter((t) => t.name === "batch").length === 2 &&
+          items
+            .filter((t) => t.name === "batch")
+            .every((t) => t.lesson === source)
+        );
+      }),
+      "A pending batch cannot switch classroom tracks",
     );
     // Preferences saved a new teacher but the classroom still has the previous one.
     await p.evaluate(() =>
