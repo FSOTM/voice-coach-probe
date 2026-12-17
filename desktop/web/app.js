@@ -759,6 +759,7 @@ async function act(action, id = "", btn) {
     case "restartLesson":
     case "teacherHistory":
     case "reviewLesson":
+    case "sendOnce":
     case "sendLesson":
     case "packTools":
     case "packCopy":

@@ -159,6 +159,9 @@ fn coach_save(state: State<'_, Studio>, data: String) -> Res<()> {
 }
 #[tauri::command]
 async fn coach_forget(teacher: String) -> Res<()> {
+    if teacher.is_empty() || teacher.len() > 64 {
+        return Err("课堂标识无效".into());
+    }
     tauri::async_runtime::spawn_blocking(move || crate::coach::run(json!({"forget":teacher})))
         .await
         .map_err(err)??;
@@ -423,6 +426,7 @@ pub fn run() {
     match result {
         Ok(app) => app.run(|handle, event| {
             if let tauri::RunEvent::Exit = event {
+                crate::coach::stop();
                 if handle.state::<Studio>().owned.load(Ordering::Acquire) {
                     let _ = phone::admin("stop");
                 }

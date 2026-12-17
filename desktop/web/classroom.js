@@ -5,12 +5,17 @@ let school = { active: "switch", custom: {}, rooms: {} },
 const pendingLessons = new Set(),
   teacherErrors = new Map();
 // Live handles and attachment names are never persisted or sent to the model.
-const liveRooms = new Map();
+const liveRooms = new Map(),
+  ending = new Map();
 function endLive(id) {
   liveRooms.delete(id);
-  invoke("coach_forget", { teacher: id }).catch(() =>
-    notify("课堂连接已失效。下次将开启新会话。"),
-  );
+  const done = Promise.resolve(ending.get(id))
+    .then(() => invoke("coach_forget", { teacher: id }))
+    .catch(() => notify("课堂连接已失效。下次将开启新会话。"));
+  ending.set(id, done);
+  done.then(() => {
+    if (ending.get(id) === done) ending.delete(id);
+  });
 }
 function usageLine(turn) {
   if (!turn.round) return "";
@@ -137,7 +142,7 @@ function classroom() {
  <textarea id="teacherNote" aria-label="老师专属笔记" maxlength="800" rows="3" placeholder="目标、感受、上次有效的方法…">${esc(r.note)}</textarea><small>仅在本课堂使用。发送前可以核对。</small></section>
  <section class="card pad stack"><div class="spread"><h2>长期教学记忆</h2>${button("memoryEditor", "管理记忆", "NotebookText", "textbtn")}</div>
  <p class="memoryText">${esc(r.memory || "完成一轮后，这里会记录课题、练习和自检方法。")}</p>
- <small>${!r.context ? "连续教学已关闭。仅保留本机记录。" : r.pinned ? "手动保存 · 不自动覆盖" : "自动提取上次课的练习要点 · 仅本老师可用"}</small></section>
+ <small>${!r.context ? "连续教学已关闭。仅保留本机记录。" : r.pinned ? "手动保存 · 不自动覆盖" : "随上次反馈更新 · 可编辑并固定"}</small></section>
  </div>
  <div class="stack">
  <section class="card pad stack">
@@ -152,6 +157,7 @@ function classroom() {
  <div class="spread sendRow"><select aria-label="本轮发送内容" id="sendMode">${lessonOptions(lessonModes, r.mode || "text")}</select>
  ${busy ? '<span class="thinking">正在请教，切换老师也能继续…</span>' : button("reviewLesson", "预览并请教", "Send", "primary")}</div>
  <div class="spread"><small>${r.context ? "连续教学 · 空闲 1 小时后新开会话" : "独立请教 · 每次新开会话"}</small>${busy ? "" : button("restartLesson", "重新开始", "", "textbtn")}</div>
+ ${r.context ? "<small>续课时“只发文字”仍可使用本会话已发录音。重新开始可结束旧音频上下文。</small>" : ""}
  <small>使用 WSL 中已登录的 Codex，可能消耗账户额度。请教前可预览。</small>
  ${teacherErrors.has(id) ? '<div class="measureNotes">' + esc(teacherErrors.get(id)) + "</div>" : ""}
  </section>
@@ -212,7 +218,7 @@ function buildLesson(mode) {
     近期对话: r.context
       ? r.turns
           .slice(-3)
-          .filter((t) => !r.freshAfter || t.at > r.freshAfter)
+          .filter((t) => !t.isolated && (!r.freshAfter || t.at > r.freshAfter))
           .map((t) => ({
             曾问: t.question,
             上次反馈: t.advice.observation,
@@ -260,10 +266,14 @@ function previewLesson() {
     `<p>${esc(task.lesson.专业)} · ${lessonModes[task.mode]}</p>
  <p>${task.prior ? "继续本老师的会话。可使用本会话中先前确认的对话与录音。" + (task.prior.clips.length ? "历史录音包括 " + esc(task.prior.clips.join("、")) : "") : "本轮新开会话，不携带旧音频。"}</p>
  <div class="legend">${clips || "本轮不添加新录音"}${clips ? "<small>发送整段声音，含截选范围之外的部分。以 24 kHz 单声道 WAV 传送。</small>" : ""}</div>
- <small>${task.prior ? "续课只追加本轮输入、测量、问题和新附件。若会话失效，将用下方完整文字重建。" : ""}${task.session.key ? "本轮内容可在后续续课时使用。要停用，请在本课记录中关闭连续教学。" : ""}交给 Codex 在线处理，文件名留在本机。请确认有权分享。</small>
+ <small>${task.prior ? "续课只追加本轮输入、测量、问题和新附件。若会话失效，将用下方完整文字重建。" : ""}${task.session.key ? "允许续课后本轮内容可在本会话中继续使用。要停用，请在本课记录中关闭连续教学。" : ""}交给 Codex 在线处理，文件名留在本机。请确认有权分享。</small>
+ ${task.tracks.length && task.session.key ? "<small>仅本轮使用会新开独立会话，按下方完整文字和新附件请教，结束后不再沿用本轮。反馈仍保存在本机。</small>" : ""}
  <pre class="lessonPreview">${esc(JSON.stringify(task.lesson, null, 2))}</pre>`,
     button("close", "取消", "", "outline") +
-      button("sendLesson", "确认发送", "Send", "primary"),
+      (task.tracks.length && task.session.key
+        ? button("sendOnce", "仅本轮使用", "", "outline") +
+          button("sendLesson", "发送并允许续课", "Send", "primary")
+        : button("sendLesson", "确认发送", "Send", "primary")),
   );
 }
 async function lessonBytes(t) {
@@ -288,6 +298,7 @@ async function lessonBytes(t) {
   return new Uint8Array(pcm.buffer);
 }
 async function askTeacher(task) {
+  await ending.get(task.id);
   const chunks = await Promise.all(
     task.tracks.map((t) => lessonBytes(byId(t.id))),
   );
@@ -344,7 +355,7 @@ async function sendLesson() {
         ],
       });
     } else liveRooms.delete(id);
-    if (r.context && !r.pinned)
+    if (task.session.key && !r.pinned)
       r.memory = [task.title, advice.exercise, advice.check, advice.repair]
         .join("\n")
         .slice(0, 1800);
@@ -353,6 +364,7 @@ async function sendLesson() {
       title: task.title,
       question: task.question,
       track: task.track,
+      isolated: !task.session.key,
       mode: task.mode,
       style: task.style,
       advice,
@@ -465,7 +477,7 @@ function teacherAction(action, id) {
     case "memoryEditor":
       showModal(
         "管理教学记忆",
-        `<p>仅供${esc(p.name)}使用。保存后固定这份记忆，清除后从下一次连续教学重新积累。两种操作都会结束当前会话，停止沿用旧对话和录音，保留本地历史与专属笔记。</p>
+        `<p>仅供${esc(p.name)}使用。保存后固定这份记忆，清除后从下一次连续教学重新提取要点。两种操作都会结束当前会话，停止沿用旧对话和录音，保留本地历史与专属笔记。</p>
       <label>目标、有效方法和下次练习<textarea id="teacherMemory" rows="7" maxlength="1800">${esc(r.memory)}</textarea></label>`,
         button("clearMemory", "清除记忆", "", "outline") +
           ok("storeMemory", "保存并固定"),
@@ -500,6 +512,10 @@ function teacherAction(action, id) {
     case "reviewLesson":
       previewLesson();
       return;
+    case "sendOnce":
+      if (!review?.tracks.length) return;
+      review.session.key = "";
+      return sendLesson();
     case "sendLesson":
       return sendLesson();
     case "packTools":

@@ -13,7 +13,7 @@ use voicelink_studio::{err, Res};
 
 struct Bridge {
     child: Child,
-    input: mpsc::Sender<Vec<u8>>,
+    input: Option<mpsc::Sender<Vec<u8>>>,
     replies: mpsc::Receiver<Res<Value>>,
 }
 
@@ -69,7 +69,7 @@ impl Bridge {
         });
         Ok(Self {
             child,
-            input,
+            input: Some(input),
             replies,
         })
     }
@@ -77,7 +77,11 @@ impl Bridge {
         let forget = packet.get("forget").is_some();
         let mut frame = serde_json::to_vec(&packet).map_err(err)?;
         frame.push(b'\n');
-        self.input.send(frame).map_err(|_| LOST)?;
+        self.input
+            .as_ref()
+            .ok_or(LOST)?
+            .send(frame)
+            .map_err(|_| LOST)?;
         let result = self
             .replies
             .recv_timeout(Duration::from_secs(135))
@@ -96,8 +100,22 @@ impl Bridge {
 }
 impl Drop for Bridge {
     fn drop(&mut self) {
+        self.input.take(); // EOF lets the Node bridge reap its server and remove its directory.
+        for _ in 0..40 {
+            if matches!(self.child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+pub fn stop() {
+    // Exiting with a turn in flight closes inherited pipes when the process exits.
+    if let Ok(mut slot) = BRIDGE.try_lock() {
+        *slot = None;
     }
 }
 

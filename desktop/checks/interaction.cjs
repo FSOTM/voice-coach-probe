@@ -349,6 +349,10 @@ function tone(hz) {
       window.expectedPCM = [await lessonBytes(b), await lessonBytes(a)];
     });
     await click("reviewLesson");
+    assert.equal(
+      await p.textContent('[data-action="sendLesson"]'),
+      "发送并允许续课",
+    );
     const previewB = await p.evaluate(() => review.tracks[0].id);
     await p.evaluate(async () => {
       feed(activeRecordingLesson());
@@ -390,6 +394,21 @@ function tone(hz) {
     assert(
       await p.evaluate(
         () =>
+          !buildLesson("text").prior &&
+          !buildLesson("text").lesson.近期对话.length,
+      ),
+    );
+    await p.selectOption("#sendMode", "listen");
+    await click("reviewLesson");
+    await click("sendOnce");
+    await p.waitForFunction(() => window.askCount === 3);
+    assert.equal(await p.evaluate(() => lastAsk.session.key), "");
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    assert(
+      await p.evaluate(
+        () =>
+          room().turns.at(-1).isolated &&
           !buildLesson("text").prior &&
           !buildLesson("text").lesson.近期对话.length,
       ),
