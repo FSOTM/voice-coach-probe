@@ -334,6 +334,15 @@ async function verifyNative(verifyCoach) {
     throw Error("Unexpected classroom grant");
   prefs.mode = "assist";
   render();
+  // The isolated verification window is created hidden. Its automatic path must fail closed.
+  let hiddenBlocked = false;
+  try {
+    await invoke("guide_ready", { generation: null });
+  } catch (e) {
+    hiddenBlocked = String(e).includes("练习室已隐藏");
+  }
+  if (!hiddenBlocked)
+    throw Error("Hidden classroom did not block automatic submission");
   let coachAnswer;
   if (verifyCoach) {
     prefs.b = "ref-night";
@@ -360,6 +369,7 @@ async function verifyNative(verifyCoach) {
   }
   return {
     teachers: true,
+    hiddenBlocked,
     coachAnswer,
     memory: true,
     playback: true,

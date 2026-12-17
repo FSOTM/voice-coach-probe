@@ -663,6 +663,7 @@ function tone(hz) {
       const sent = await p.evaluate(() => lastAsk);
       assert.equal(sent.lengths.length, 1);
       assert.equal(sent.session.teacher, "actor");
+      assert.equal(sent.guidedSource, i === 1 ? "mic" : "a".repeat(24));
       assert(!JSON.stringify(sent).includes("unsent-"));
       assert(!JSON.stringify(sent).includes("private-"));
       await p.evaluate(() => finishTest());

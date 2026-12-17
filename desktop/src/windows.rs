@@ -188,14 +188,25 @@ async fn guide_ready(app: tauri::AppHandle, generation: Option<String>) -> Res<(
     Ok(())
 }
 #[tauri::command]
-async fn coach_ask(state: State<'_, Studio>, request: Request<'_>) -> Res<Value> {
+async fn coach_ask(
+    app: tauri::AppHandle,
+    state: State<'_, Studio>,
+    request: Request<'_>,
+) -> Res<Value> {
     if state.verify && !state.verify_coach {
         return Err("验证模式不发送请求".into());
     }
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("缺少教学请求".into());
     };
-    let packet = voicelink_studio::coach_packet(bytes)?;
+    let mut packet = voicelink_studio::coach_packet(bytes)?;
+    if let Some(source) = packet
+        .as_object_mut()
+        .and_then(|obj| obj.remove("guidedSource"))
+    {
+        let id = source.as_str().ok_or("带练来源无效")?;
+        guide_ready(app, (id != "mic").then(|| id.to_owned())).await?;
+    }
     tauri::async_runtime::spawn_blocking(move || crate::coach::run(packet))
         .await
         .map_err(err)?

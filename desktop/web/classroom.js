@@ -258,6 +258,7 @@ async function askTeacher(task) {
   const header = new TextEncoder().encode(
     JSON.stringify({
       session: task.session,
+      guidedSource: task.canSend ? (task.generation ?? "mic") : undefined,
       lesson: task.lesson,
       lengths: chunks.map((c) => c.length),
     }),

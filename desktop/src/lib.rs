@@ -26,6 +26,8 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
     #[serde(deny_unknown_fields)]
     struct Envelope {
         session: Session,
+        #[serde(rename = "guidedSource")]
+        guided_source: Option<String>,
         lesson: Value,
         lengths: Vec<usize>,
     }
@@ -71,7 +73,17 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
     if !raw.is_empty() {
         return Err("附加数据与选中的音轨不一致".into());
     }
-    Ok(json!({"session":header.session,"lesson":header.lesson,"audio":audio}))
+    let mut packet = json!({"session":header.session,"lesson":header.lesson,"audio":audio});
+    if let Some(source) = header.guided_source {
+        if audio.len() != 1
+            || (source != "mic"
+                && (source.len() != 24 || !source.bytes().all(|b| b.is_ascii_hexdigit())))
+        {
+            return Err("带练音轨无效".into());
+        }
+        packet["guidedSource"] = Value::String(source);
+    }
+    Ok(packet)
 }
 pub fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -484,6 +496,22 @@ mod tests {
                 .len(),
             2
         );
+    }
+    #[test]
+    fn guided_audio_requires_single_track_and_valid_origin() {
+        let packet = |origin: &str, n: usize| {
+            let header=json!({"session":{"teacher":"actor","key":"k"},"guidedSource":origin,"lesson":{},"lengths":vec![4800;n]}).to_string();
+            let mut bytes = (header.len() as u32).to_le_bytes().to_vec();
+            bytes.extend(header.as_bytes());
+            bytes.resize(bytes.len() + 4800 * n, 0);
+            coach_packet(&bytes)
+        };
+        assert!(packet("", 1).is_err());
+        assert!(packet("mic", 0).is_err());
+        assert!(packet("mic", 2).is_err());
+        assert!(packet("not-a-pair", 1).is_err());
+        assert_eq!(packet("mic", 1).unwrap()["guidedSource"], "mic");
+        assert!(packet(&"a".repeat(24), 1).is_ok());
     }
     #[test]
     fn migrate_without_overwriting() {
