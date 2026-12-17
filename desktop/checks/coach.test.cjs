@@ -15,17 +15,17 @@ function fixture(t) {
     `#!/usr/bin/env node
 const fs=require("fs");
 const send=x=>console.log(JSON.stringify(x));
-let n=0;
+let n=0,closed=[];
 require("readline").createInterface({input:process.stdin}).on("line",line=>{
  const {id,method,params:p}=JSON.parse(line);
  const reply=result=>send({id,result});
  if(method==="initialize")return reply({});
  if(method==="thread/start")return reply({thread:{id:"thread"+(++n)},model:"fixture"});
- if(method==="thread/unsubscribe")return reply({status:"unsubscribed"});
+ if(method==="thread/unsubscribe"){closed.push(p.threadId);return reply({status:"unsubscribed"})}
  if(method!=="turn/start")return;
  const {threadId,input}=p,turnId="turn"+id;
  const question=JSON.parse(input[0].text).问题;
- fs.appendFileSync(process.env.REPORT,JSON.stringify({pid:process.pid,files:fs.readdirSync("."),threadId,input,cwd:process.cwd()})+"\\n");
+ fs.appendFileSync(process.env.REPORT,JSON.stringify({pid:process.pid,closed,files:fs.readdirSync("."),threadId,input,cwd:process.cwd()})+"\\n");
  reply({turn:{id:turnId}});
  const emit=(method,params)=>send({method,params:{threadId,turnId,...params}});
  if(question==="bad")return send({error:{code:-1},id});
@@ -147,5 +147,22 @@ test("invalid feedback closes only that classroom", opts, async (t) => {
   assert.ok((await ask("second", "blank")).ended);
   assert.equal((await ask("actor", "two")).reused, true);
   assert.equal((await ask("second", "retry")).reused, false);
+  await close();
+});
+test("single-use releases old and temporary audio threads", opts, async (t) => {
+  const { ask, close } = fixture(t);
+  await ask("actor", "one", "k", ["Qg=="]);
+  const isolated = await ask("actor", "two", "", ["QQ=="]);
+  assert(!isolated.reused && !isolated.active);
+  assert.equal((await ask("actor", "three", "k")).reused, false);
+  const [old, once, next] = await close();
+  assert.deepEqual(once.closed, [old.threadId]);
+  assert.deepEqual(next.closed, [old.threadId, once.threadId]);
+});
+test("24 turns without telemetry trigger a new classroom", opts, async (t) => {
+  const { ask, close } = fixture(t);
+  for (let i = 1; i <= 24; i++)
+    assert.equal((await ask("actor", "missing")).active, i < 24);
+  assert.equal((await ask("actor", "missing")).round, 1);
   await close();
 });
