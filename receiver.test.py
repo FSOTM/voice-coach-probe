@@ -221,6 +221,22 @@ class Transport(unittest.TestCase):
         # The handler flushes the HTTP response before signalling shutdown.
         self.assertTrue(admin.stop.wait(timeout=2), "receiver did not signal shutdown")
 
+    def test_receipt_tracks_only_new_authenticated_uploads(self):
+        pair = self.server.pair
+        self.assertEqual(pair.upload_marker(), "")
+        key = self.request("pair", self.ticket["token"])[1]["session"]
+        generation = pair.generation
+        self.assertEqual(pair.upload_marker(), generation + ":0:0:")
+        self.assertEqual(self.request("take", "bad", self.body)[0], 403)
+        self.assertEqual(pair.started, 0)
+        digest = self.request("take", key, self.body)[1]["sha256"]
+        self.assertEqual(pair.upload_marker(), generation + ":1:1:" + digest)
+        self.request("take", key, self.body)
+        self.assertEqual(pair.upload_marker(), generation + ":2:1:" + digest)
+        pair.revoke()
+        self.assertNotEqual(pair.generation, generation)
+        self.assertEqual(pair.upload_marker(), "")
+
     def test_duplicate_and_integrity(self):
         key=self.request("pair",self.ticket["token"])[1]["session"]
         self.assertTrue(valid_wave(self.body))

@@ -57,7 +57,7 @@ pub fn status() -> Value {
         .unwrap_or("")
         .split(" · ")
         .collect::<Vec<_>>();
-    json!({"state":state,"mode":mode,"routes":routes,"via":between(&html,"最近在线 · ","</h2>"),"qr":qr,"last":between(&html,"<p>最近收到 ","</p>")})
+    json!({"state":state,"receipt":between(&html,"name=\"take-receipt\" content=\"","\""),"mode":mode,"routes":routes,"via":between(&html,"最近在线 · ","</h2>"),"qr":qr,"last":between(&html,"<p>最近收到 ","</p>")})
 }
 pub fn admin(action: &str) -> Res<()> {
     if !matches!(action, "revoke" | "stop") {

@@ -79,10 +79,24 @@ class Pair:
         self.session=self.path.read_text("ascii") if self.path and self.path.exists() else None
         self.csrf=secrets.token_hex(24)
         self.last_received=self.last_seen=None
+        self.reset_uploads()
         self.issued = 0
         self.count = 0
         self.code = None
         self.mode="manual"
+
+    def reset_uploads(self):
+        # Non-secret generation, unrelated to the bearer token. Never persist receipts.
+        self.generation = secrets.token_hex(12)
+        self.started = 0
+        self.receipt = (0, "")
+
+    def upload_marker(self):
+        with self.lock:
+            if not self.session:
+                return ""
+            number, digest = self.receipt
+            return f"{self.generation}:{self.started}:{number}:{digest}"
 
     def set_routes(self,routes):
         with self.lock:
@@ -125,6 +139,7 @@ class Pair:
             if self.path:
                 self.path.unlink(missing_ok=True)
             self.session=self.code=None
+            self.reset_uploads()
             self.last_seen=None
             self.csrf=secrets.token_hex(24)
 
@@ -187,6 +202,7 @@ class Handler(BaseHTTPRequestHandler):
               <p>配对码每五分钟更新，请勿分享。扫码成功后可以关闭网页。</p>
               <details><summary>无法扫码？复制配对信息</summary><textarea readonly>{code}</textarea></details>"""
         page = f"""<!doctype html><meta charset="UTF-8"><title>VoiceLink 0.3 · 电脑接收端</title>
+        <meta name="take-receipt" content="{pair.upload_marker()}">
         <meta name="network-mode" content="{pair.mode}">
         <meta http-equiv="refresh" content="{refresh}">
         <style>body{{font:16px system-ui;text-align:center;background:#f4f5fc;color:#192449;margin:3vh auto}}
@@ -248,6 +264,11 @@ class Handler(BaseHTTPRequestHandler):
             while remaining and (chunk:=self.rfile.read(min(remaining,65536))):
                 remaining-=len(chunk)
             return self.reply(403,{})
+        with p.lock:
+            if not p.authorized(auth):
+                return self.reply(403,{})
+            p.started += 1
+            number = p.started
         data=self.rfile.read(size)
         if len(data)!=size or not valid_wave(data):
             return self.reply(415,{})
@@ -264,6 +285,7 @@ class Handler(BaseHTTPRequestHandler):
                 with path.open("xb") as out:
                     out.write(data)
                 p.count+=1
+                p.receipt = (number, digest)
             p.last_received=datetime.now().strftime("%H:%M:%S")+" · "+p.via+" · "+digest[:10]
         self.reply(200,dict(sha256=digest,routes=p.routes))
 
