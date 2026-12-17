@@ -34,7 +34,7 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
  const item={type:"agentMessage",text:JSON.stringify(advice)};
  emit("item/completed",{item});
  emit("item/completed",{threadId:"other",item:{...item,text:"not valid"}});
- if(question!=="missing")emit("thread/tokenUsage/updated",{tokenUsage:{modelContextWindow:100,last:{inputTokens:60,totalTokens:question==="full"?80:64,cachedInputTokens:45,outputTokens:4}}});
+ if(question!=="missing")emit("thread/tokenUsage/updated",{tokenUsage:{modelContextWindow:100,last:{inputTokens:60,totalTokens:question==="partial"?undefined:question==="full"?80:64,cachedInputTokens:45,outputTokens:4}}});
  if(question==="malformed")return emit("turn/completed",{});
  emit("turn/completed",{turn:{id:question==="wrong"?"other":turnId,status:"completed"}});
 });`,
@@ -159,10 +159,15 @@ test("single-use releases old and temporary audio threads", opts, async (t) => {
   assert.deepEqual(once.closed, [old.threadId]);
   assert.deepEqual(next.closed, [old.threadId, once.threadId]);
 });
-test("24 turns without telemetry trigger a new classroom", opts, async (t) => {
-  const { ask, close } = fixture(t);
-  for (let i = 1; i <= 24; i++)
-    assert.equal((await ask("actor", "missing")).active, i < 24);
-  assert.equal((await ask("actor", "missing")).round, 1);
-  await close();
-});
+for (const telemetry of ["missing", "partial"])
+  test(
+    "24 turns with " + telemetry + " telemetry trigger a new classroom",
+    opts,
+    async (t) => {
+      const { ask, close } = fixture(t);
+      for (let i = 1; i <= 24; i++)
+        assert.equal((await ask("actor", telemetry)).active, i < 24);
+      assert.equal((await ask("actor", "missing")).round, 1);
+      await close();
+    },
+  );

@@ -236,11 +236,15 @@ async function ask({ session, lesson, audio }) {
   const last = usage?.last;
   s.at = Date.now();
   s.count++;
-  const full =
-    usage?.modelContextWindow > 0 &&
-    last?.totalTokens >= usage.modelContextWindow * 0.8;
-  if (!key || full || (!usage?.modelContextWindow && s.count >= 24))
-    await discard(teacher);
+  const measured =
+    Number.isFinite(usage?.modelContextWindow) &&
+    usage.modelContextWindow > 0 &&
+    Number.isFinite(last?.totalTokens) &&
+    last.totalTokens > 0;
+  const full = measured
+    ? last.totalTokens >= usage.modelContextWindow * 0.8
+    : s.count >= 24;
+  if (!key || full) await discard(teacher);
   return {
     model: s.model,
     advice,

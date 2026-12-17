@@ -13,3 +13,14 @@ $report.ui | ConvertTo-Json -Depth 5
 if ($test.ExitCode -ne 0 -or -not $report.verify -or $report.ui.error -or -not $report.ui.roundtrip -or -not $report.ui.playback -or $report.ui.screens.Count -ne 9 -or !$report.ui.teachers -or ($Coach -and !$report.ui.coachAnswer.observation) -or [Math]::Abs($report.ui.analysis - 200) -gt 1) {
     throw "Native integration verification failed."
 }
+if ($Coach) {
+    $samples = Get-Content -Encoding UTF8 -Raw (Join-Path $PSScriptRoot '../samples.json') | ConvertFrom-Json
+    $night = $null
+    foreach ($sample in $samples) { if ($sample[0] -eq 'night') { $night = $sample; break } }
+    if (!$night) { throw "Missing synthetic reference." }
+    $expected = $night[3] -replace '[\p{P}\s]', ''
+    foreach ($answer in @($report.ui.coachAnswer.observation, $report.ui.coachAnswer.followUp)) {
+        $actual = [string]$answer -replace '[\p{P}\s]', ''
+        if (!$expected -or !$actual.Contains($expected)) { throw "Missing expected synthetic line in coach response." }
+    }
+}

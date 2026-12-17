@@ -389,6 +389,10 @@ function tone(hz) {
     assert.equal(await p.evaluate(() => review.session.key), actorKey);
     assert.equal(await p.evaluate(() => review.tracks.length), 0);
     await click("close");
+    await p.evaluate(() => {
+      const t = room().turns[0];
+      room().turns.push({ ...t, at: t.at - 10000, question: "earlier-clock" });
+    });
     await click("restartLesson");
     assert.equal(await p.evaluate(() => forgot), "actor");
     assert(
@@ -423,6 +427,15 @@ function tone(hz) {
       await p.evaluate(
         () => room().memory.includes("x") && !!buildLesson("text").prior,
       ),
+    );
+    assert.deepEqual(
+      await p.evaluate(() => {
+        const t = room().turns[0];
+        for (let i = 0; i < 3; i++)
+          room().turns.push({ ...t, isolated: true, question: "once" });
+        return buildLesson("text").lesson.近期对话.map((h) => h.曾问);
+      }),
+      ["private-question"],
     );
     await click("memoryEditor");
     await p.fill("#teacherMemory", "private-memory");

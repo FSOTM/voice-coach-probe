@@ -217,8 +217,8 @@ function buildLesson(mode) {
     教学记忆: r.context ? r.memory || "" : "",
     近期对话: r.context
       ? r.turns
+          .filter((t) => !t.isolated)
           .slice(-3)
-          .filter((t) => !t.isolated && (!r.freshAfter || t.at > r.freshAfter))
           .map((t) => ({
             曾问: t.question,
             上次反馈: t.advice.observation,
@@ -497,7 +497,7 @@ function teacherAction(action, id) {
         r.memory = "";
         r.pinned = false;
       }
-      r.freshAfter = r.turns.at(-1)?.at || 0;
+      for (const turn of r.turns) turn.isolated = true;
       endLive(school.active);
       notify("已结束会话。下次仅使用预览中的内容。");
       break;
@@ -595,7 +595,7 @@ document.addEventListener("change", async (e) => {
       return;
     case "teacherContext":
       r.context = el.checked;
-      r.freshAfter = r.turns.at(-1)?.at || 0;
+      for (const turn of r.turns) turn.isolated = true;
       endLive(school.active);
       render();
       break;
