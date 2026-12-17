@@ -40,7 +40,7 @@ fn single_receipt(value: &str) -> bool {
         && digest.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-// IPC carries a JSON envelope, then at most two 24 kHz mono PCM16 blocks.
+// IPC carries a JSON envelope, then current audio and up to two approved historical takes.
 pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     #[derive(Deserialize)]
@@ -49,6 +49,8 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
         session: Session,
         #[serde(rename = "guidedSource")]
         guided_source: Option<String>,
+        #[serde(rename = "historyCount", default)]
+        history_count: usize,
         lesson: Value,
         lengths: Vec<usize>,
     }
@@ -75,7 +77,15 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
     {
         return Err("课堂标识无效".into());
     }
-    if !header.lesson.is_object() || header.lengths.len() > 2 {
+    let history = header.history_count;
+    if history > 2
+        || (history > 0
+            && (header.guided_source.is_none()
+                || header.lesson["近期对话"].as_array().map(Vec::len) != Some(history)))
+    {
+        return Err("续课附件与历史轮次不一致".into());
+    }
+    if !header.lesson.is_object() || header.lengths.len() > 2 + history.min(1) {
         return Err("课堂请求格式无效".into());
     }
     let mut raw = &bytes[4 + n..];
@@ -96,10 +106,13 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
     }
     let mut packet = json!({"session":header.session,"lesson":header.lesson,"audio":audio});
     if let Some(source) = header.guided_source {
-        if audio.len() != 1 || (source != "mic" && !single_receipt(&source)) {
+        if audio.len() != 1 + history || (source != "mic" && !single_receipt(&source)) {
             return Err("带练音轨无效".into());
         }
         packet["guidedSource"] = Value::String(source);
+        if history > 0 {
+            packet["historyCount"] = json!(history);
+        }
     }
     Ok(packet)
 }
@@ -544,6 +557,25 @@ mod tests {
         let marker = format!("{}:2:2:1000:{}", "a".repeat(24), "b".repeat(64));
         assert!(packet(&marker, 1).is_ok());
         assert!(packet(&marker.replace(":2:2:", ":3:2:"), 1).is_err());
+    }
+    #[test]
+    fn resume_requires_guided_source_and_matching_context() {
+        let packet = |count: usize, history: usize, source: Option<&str>| {
+            let header = json!({"session":{"teacher":"actor","key":"k"},"guidedSource":source,
+               "historyCount":history,"lesson":{"近期对话":[{},{}]},"lengths":vec![4800;count]})
+            .to_string();
+            let mut bytes = (header.len() as u32).to_le_bytes().to_vec();
+            bytes.extend(header.as_bytes());
+            bytes.resize(bytes.len() + 4800 * count, 0);
+            coach_packet(&bytes)
+        };
+        assert!(packet(3, 2, None).is_err());
+        assert!(packet(3, 1, Some("mic")).is_err());
+        assert!(packet(2, 2, Some("mic")).is_err());
+        assert!(packet(4, 3, Some("mic")).is_err());
+        let p = packet(3, 2, Some("mic")).unwrap();
+        assert_eq!(p["historyCount"], 2);
+        assert_eq!(p["audio"].as_array().unwrap().len(), 3);
     }
     #[test]
     fn damaged_preferences_are_not_a_first_run() {
