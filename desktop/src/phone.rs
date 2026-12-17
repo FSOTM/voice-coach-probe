@@ -38,6 +38,9 @@ pub fn status() -> Value {
     let Ok(html) = page() else {
         return json!({"state":"off","routes":[]});
     };
+    parse_status(html)
+}
+fn parse_status(html: String) -> Value {
     let qr = between(&html, "data:image/png;base64,", "\"").filter(|s| {
         s.len() < 120000
             && s.bytes()
@@ -108,4 +111,17 @@ pub fn start(bin: &Path, root: &Path, mode: &str) -> Res<()> {
         std::thread::sleep(Duration::from_millis(260));
     }
     Err("接收端未能启动，请检查网络、端口或 Tailscale 登录状态".into())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reads_only_local_receipt_metadata() {
+        let receipt = format!("{}:1:1:{}", "a".repeat(24), "0".repeat(63) + "1");
+        let page = format!(r#"<meta name="take-receipt" content="{receipt}"><b>家庭局域网</b>"#);
+        let status = parse_status(page);
+        assert_eq!(status["state"], "paired");
+        assert_eq!(status["receipt"], receipt);
+        assert!(parse_status("<b>旧版</b>".into())["receipt"].is_null());
+    }
 }

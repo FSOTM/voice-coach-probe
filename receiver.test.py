@@ -210,6 +210,13 @@ class Transport(unittest.TestCase):
                 c.close()
         key=self.request("pair",self.ticket["token"])[1]["session"]
         nonce=admin.pair.csrf
+        digest = self.request("take",key,self.body)[1]["sha256"]
+        from contextlib import closing
+        with closing(http.client.HTTPConnection(*admin.server_address, timeout=5)) as c:
+            c.request("GET","/",headers={"Host":"127.0.0.1:18774"})
+            html = c.getresponse().read().decode()
+        self.assertIn(f'<meta name="take-receipt" content="{admin.pair.generation}:1:1:{digest}">', html)
+        self.assertNotIn(key, html)
         self.assertEqual(control("/revoke","bad"),403)
         self.assertEqual(control("/revoke",nonce,"https://example.org"),403)
         self.assertEqual(self.request("revoke",key)[0],403)
@@ -236,6 +243,12 @@ class Transport(unittest.TestCase):
         pair.revoke()
         self.assertNotEqual(pair.generation, generation)
         self.assertEqual(pair.upload_marker(), "")
+        generation = pair.generation
+        new_key = self.request("pair", json.loads(pair.ticket())["token"])[1]["session"]
+        self.assertNotEqual(pair.generation, generation)
+        self.assertEqual(self.request("take", key, self.body)[0], 403)
+        self.assertEqual(self.request("take", new_key, self.body[:-2])[0], 415)
+        self.assertEqual(pair.upload_marker(), pair.generation + ":1:0:")
 
     def test_duplicate_and_integrity(self):
         key=self.request("pair",self.ticket["token"])[1]["session"]

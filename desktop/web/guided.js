@@ -52,7 +52,7 @@ function pauseGuide(reason) {
 }
 function guidePrompt(u) {
   const status = {
-    arming: "正在准备",
+    arming: "正在准备，请稍后再录",
     ready: "等待新录音",
     sending: "正在请教",
     paused: "已暂停",
@@ -264,8 +264,8 @@ async function guideTake(t, ticket, fromPhone) {
     } else if (!saved) pauseGuide("记录未保存。请先重试保存。");
     else await armGuide(g);
   } catch (e) {
+    if (g.sent || valid()) teacherErrors.set(g.id, String(e?.message || e));
     if (valid()) {
-      teacherErrors.set(g.id, String(e?.message || e));
       pauseGuide("请检查录音和连接");
     }
   } finally {

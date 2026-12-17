@@ -126,6 +126,7 @@ class Pair:
             digest=hashlib.sha256(token.encode()).hexdigest()
             if self.path:
                 write_private(self.path,digest.encode())
+            self.reset_uploads()
             self.session=digest
             self.code=None
             return token
@@ -285,7 +286,8 @@ class Handler(BaseHTTPRequestHandler):
                 with path.open("xb") as out:
                     out.write(data)
                 p.count+=1
-                p.receipt = (number, digest)
+                if number > p.receipt[0]:
+                    p.receipt = (number, digest)
             p.last_received=datetime.now().strftime("%H:%M:%S")+" · "+p.via+" · "+digest[:10]
         self.reply(200,dict(sha256=digest,routes=p.routes))
 

@@ -643,6 +643,7 @@ function tone(hz) {
       assert.equal(sent.lengths.length, 1);
       assert.equal(sent.session.teacher, "actor");
       assert(!JSON.stringify(sent).includes("unsent-"));
+      assert(!JSON.stringify(sent).includes("private-"));
       await p.evaluate(() => finishTest());
       await p.waitForFunction(() => !pendingLessons.size);
       assert.equal(await p.evaluate(() => guide.turns.length), i + 1);

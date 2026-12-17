@@ -1340,7 +1340,7 @@ async function init() {
         prefs.b = prefs.a = "";
       }
     }
-    if (prefs.lesson.startsWith("class-") && !professional())
+    if (!schoolLoadError && prefs.lesson.startsWith("class-") && !professional())
       prefs.lesson = classKey();
     for (const [id, p] of Object.entries(teacherPacks))
       p.units.forEach((u, i) =>
@@ -1369,7 +1369,7 @@ async function init() {
         notify("缓存读取失败，将重新分析");
       }
     }
-    if (!verifying) save();
+    if (!verifying && !schoolLoadError) save();
     render();
     scheduleAnalysis(true);
     await checkPhone();
