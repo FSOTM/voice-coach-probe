@@ -344,6 +344,7 @@ function tone(hz) {
     await p.evaluate(async () => {
       const b = byId(prefs.b),
         a = byId(prefs.a);
+      a.name = b.name = "same-track-label";
       b.blob = await (await fetch("/first.wav")).blob();
       a.blob = await (await fetch("/second.wav")).blob();
       window.expectedPCM = [await lessonBytes(b), await lessonBytes(a)];
@@ -384,6 +385,10 @@ function tone(hz) {
     await p.evaluate(() => finishTest());
     await p.waitForFunction(() => !pendingLessons.size);
     const actorKey = await p.evaluate(() => lastAsk.session.key);
+    assert.equal(
+      await p.evaluate(() => liveRooms.get("actor").clips.length),
+      2,
+    );
     await click("reviewLesson");
     assert((await p.textContent(".dbody")).includes("历史录音包括"));
     assert.equal(await p.evaluate(() => review.session.key), actorKey);

@@ -35,6 +35,7 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
  emit("item/completed",{item});
  emit("item/completed",{threadId:"other",item:{...item,text:"not valid"}});
  if(question!=="missing")emit("thread/tokenUsage/updated",{tokenUsage:{modelContextWindow:100,last:{inputTokens:60,totalTokens:question==="partial"?undefined:question==="full"?80:64,cachedInputTokens:45,outputTokens:4}}});
+ if(question==="full")emit("thread/tokenUsage/updated",{turnId:"older",tokenUsage:{modelContextWindow:100,last:{totalTokens:2}}});
  if(question==="malformed")return emit("turn/completed",{});
  emit("turn/completed",{turn:{id:question==="wrong"?"other":turnId,status:"completed"}});
 });`,

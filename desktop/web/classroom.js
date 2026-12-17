@@ -348,17 +348,26 @@ async function sendLesson() {
         key: task.session.key,
         signature: task.signature,
         clips: [
-          ...new Set([
-            ...(reused ? task.prior?.clips || [] : []),
-            ...task.tracks.map((t) => t.name),
-          ]),
+          ...(reused ? task.prior?.clips || [] : []),
+          ...task.tracks.map(
+            (t, i) =>
+              "第 " +
+              round +
+              " 轮 " +
+              (i ? "A" : "B") +
+              " · " +
+              t.name +
+              " · " +
+              dur(t),
+          ),
         ],
       });
     } else liveRooms.delete(id);
     if (task.session.key && !r.pinned)
       r.memory = [task.title, advice.exercise, advice.check, advice.repair]
         .join("\n")
-        .slice(0, 1800);
+        .slice(0, 1800)
+        .replace(/[\uD800-\uDBFF]$/, "");
     r.turns.push({
       at: Date.now(),
       title: task.title,

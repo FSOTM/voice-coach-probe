@@ -84,8 +84,7 @@ function receive(line) {
       c = current;
     if (!c || p?.threadId !== c.threadId) return;
     if (msg.method === "thread/tokenUsage/updated") {
-      c.usage = p.tokenUsage;
-      c.usageTurn = p.turnId;
+      c.usage.set(p.turnId, p.tokenUsage);
       return;
     }
     if (msg.method === "item/started" || msg.method === "item/completed") {
@@ -193,7 +192,7 @@ async function ask({ session, lesson, audio }) {
       { type: "audio", url: "data:audio/wav;base64," + encoded },
     );
   const completed = new Promise((finish) => {
-    current = { threadId: s.threadId, finish };
+    current = { threadId: s.threadId, finish, usage: new Map() };
   });
   const { turn } = await rpc("turn/start", {
     threadId: s.threadId,
@@ -209,7 +208,7 @@ async function ask({ session, lesson, audio }) {
   });
   if (!turn?.id || (await completed) !== turn.id) throw Error();
   const { answer } = current;
-  const usage = current.usageTurn === turn.id ? current.usage : null;
+  const usage = current.usage.get(turn.id);
   current = null;
   let parsed;
   try {
