@@ -1328,6 +1328,9 @@ function tone(hz) {
     const savedTake = await p.evaluate(() => prefs.b);
     await upload();
     const bad = await p.evaluate(() => prefs.b);
+    // The initial waveform decode clears unreadableTakes on success.
+    // Let it finish before simulating a later failure for this recording.
+    await p.waitForFunction((id) => stats.has(id) && !decoding.has(id), bad);
     await p.evaluate((id) => unreadableTakes.add(id), bad);
     await click("useSaved");
     assert.equal(await p.locator("#savedTake option").count(), 1);
