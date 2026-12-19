@@ -1810,8 +1810,13 @@ function tone(hz) {
     await p.clock.setSystemTime(
       new Date(await p.evaluate(() => Date.now() + 61 * 60000)),
     );
+    await p.evaluate(() => (window.fullDisk = true));
     await p.evaluate(() => finishTest());
     await p.waitForFunction(() => !pendingLessons.size);
+    assert.match(await p.innerText("#notice"), /记录未保存/);
+    await p.evaluate(() => (window.fullDisk = false));
+    await click("retrySchool");
+    await p.waitForFunction(() => !saveFailed);
     assert(
       await p.evaluate(
         (key) =>

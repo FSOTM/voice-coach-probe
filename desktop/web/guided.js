@@ -569,9 +569,13 @@ async function sendGuided(g, t, ticket, upload) {
     }
     g.sent = false;
     // A late reply is valid evidence, never a fresh grant after sleep or clock correction.
-    if (g.turns.length < 3 && grantExpired(g)) {
+    if (!g.once && g.turns.length < 3 && grantExpired(g)) {
       stopGuide();
-      notify("老师已回复，自动送审授权已过期。可从记录继续。");
+      notify(
+        saved
+          ? "老师已回复，自动送审授权已过期。可从记录继续。"
+          : "自动送审已停止，记录未保存。请先重试保存。",
+      );
       return;
     }
     if (g.turns.length < 3 && !g.once) renewGrant(g);
