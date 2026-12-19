@@ -106,7 +106,9 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
     }
     let mut packet = json!({"session":header.session,"lesson":header.lesson,"audio":audio});
     if let Some(source) = header.guided_source {
-        if audio.len() != 1 + history || (source != "mic" && !single_receipt(&source)) {
+        if audio.len() != 1 + history
+            || (!matches!(source.as_str(), "mic" | "saved") && !single_receipt(&source))
+        {
             return Err("带练音轨无效".into());
         }
         packet["guidedSource"] = Value::String(source);
@@ -553,6 +555,8 @@ mod tests {
         assert!(packet("mic", 2).is_err());
         assert!(packet("not-a-pair", 1).is_err());
         assert_eq!(packet("mic", 1).unwrap()["guidedSource"], "mic");
+        assert!(packet("saved", 2).is_err());
+        assert_eq!(packet("saved", 1).unwrap()["guidedSource"], "saved");
         assert!(packet(&"a".repeat(24), 1).is_err());
         let marker = format!("{}:2:2:1000:{}", "a".repeat(24), "b".repeat(64));
         assert!(packet(&marker, 1).is_ok());
@@ -571,6 +575,8 @@ mod tests {
         };
         assert!(packet(3, 2, None).is_err());
         assert!(packet(3, 1, Some("mic")).is_err());
+        assert!(packet(3, 1, Some("saved")).is_err());
+        assert!(packet(3, 2, Some("saved")).is_ok());
         assert!(packet(2, 2, Some("mic")).is_err());
         assert!(packet(4, 3, Some("mic")).is_err());
         let p = packet(3, 2, Some("mic")).unwrap();

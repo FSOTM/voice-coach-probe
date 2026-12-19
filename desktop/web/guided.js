@@ -60,6 +60,9 @@ function pauseGuide(reason) {
   if (guide.sent) {
     stopGuide();
     notify("已结束带练。若请求已提交则无法撤回，收到回复后会保存在课堂记录。");
+  } else if (guide.once) {
+    stopGuide();
+    notify("已取消本次提交，录音与已完成进度仍在本机。");
   } else {
     guide.ticket = null;
     guide.state = "paused";
@@ -71,14 +74,16 @@ function guideStatus() {
   const status = {
     arming: "正在准备，请稍后再录",
     painting: "等待新录音",
-    ready: "等待新录音",
-    sending: "正在请教",
+    ready: guide?.phone ? "等待新录音 · 手机和电脑" : "等待电脑录音",
+    sending: guide?.once && !guide.sent ? "准备提交" : "正在请教",
     paused: "已暂停",
     done: "已完成",
   };
   return guide ? status[guide.state] : "等待授权";
 }
 function guideBar() {
+  if (guide.once)
+    return `<div class="row guideBar"><b id="guideStatus" role="status">${guideStatus()}</b>${guide.sent ? button("finishGuide", "结束课堂", "Square", "outline") : button("pauseGuide", "取消本次提交", "X", "outline")}</div>`;
   const paused = guide.state === "paused";
   return `<div class="row guideBar"><b id="guideStatus" role="status">${guide.phone && guide.state === "painting" ? "等待新录音 · 手机确认中" : guideStatus()}</b>${button(paused ? "resumeGuide" : "pauseGuide", paused ? "继续上课" : "暂停送审", paused ? "Play" : "Pause", "pale")}${button("finishGuide", "结束课堂", "Square", "outline")}</div>`;
 }
@@ -86,7 +91,7 @@ function guideInView() {
   return [
     "#guideStatus",
     "header [data-action=pauseGuide]",
-    "header [data-action=finishGuide]",
+    ...(guide?.once ? [] : ["header [data-action=finishGuide]"]),
   ].every((selector) => {
     const el = document.querySelector(selector);
     if (!el) return false;
@@ -123,24 +128,74 @@ function guideFeedback() {
   const last = (guide?.turns ?? courseProgress()?.turns)?.at(-1);
   return last ? teacherAdvice(last) : "";
 }
+function availableTakes(turns) {
+  return inSession().filter(
+    (t) =>
+      courseRecording(t, prefs.lesson) &&
+      !unreadableTakes.has(t.id) &&
+      !turns.some((h) => h.track === t.id),
+  );
+}
+function takeLabel(t) {
+  return esc(
+    [
+      t.source,
+      new Date(t.time).toLocaleString("zh-CN", { hour12: false }),
+      dur(t),
+      t.name,
+    ].join(" · "),
+  );
+}
 function guideControls() {
+  const steps = guide?.turns ?? courseProgress()?.turns ?? [];
+  const latest = availableTakes(steps)[0];
+  const manual =
+    latest &&
+    !receivingFeedback() &&
+    (!guide || ["ready", "paused"].includes(guide.state))
+      ? `<div class="row manualTake">${button("useSaved", "使用已有录音继续本轮", "Send", "pale")}</div>`
+      : "";
   const c = !guide && courseProgress();
   if (c)
-    return `<div class="spread">${button("recover", resumeLabel(c), "Play", "primary")}${button("authorize", "重新开始", "RotateCcw", "outline")}</div><small>已保留进度 · 继续前可预览</small>`;
+    return `<div class="spread">${button("recover", resumeLabel(c), "Play", "primary")}${button("authorize", "重新开始", "RotateCcw", "outline")}</div>${manual}<small>已保留进度 · 继续前可预览</small>`;
   if (
     guide?.state === "done" &&
     (guide.missingFirst || !byId(guide.turns[0].track))
   )
     return `<small>首轮原音不可用，无法首尾对比。</small>${button("authorize", "重新带练", "Play", "primary")}`;
   if (!guide || guide.state === "done")
-    return `<div class="row">${guide ? button("compareCourse", "首尾对比", "ArrowLeftRight", "pale") : ""}${button("authorize", guide ? "重新带练" : "开始 AI 主导课", "Play", "primary")}</div><small>先核对本次授权范围，再开始带练</small>`;
+    return `<div class="row">${guide ? button("compareCourse", "首尾对比", "ArrowLeftRight", "pale") : ""}${button("authorize", guide ? "重新带练" : "开始 AI 主导课", "Play", "primary")}</div>${manual}<small>先核对本次授权范围，再开始带练</small>`;
   const paused = guide.state === "paused";
-  return `<small>${paused ? "暂停期录音不会补交" : (guide.phone ? "已配对手机和电脑" : "仅电脑") + " · 已授权自动发送"} · 已发出的请求无法撤回</small>`;
+  const received = byId(guide.received);
+  if (guide.once)
+    return guide.sent
+      ? "<small>请求已发出，无法撤回。离开后反馈仍会保存。</small>"
+      : "<small>仅提交这一次，发出前离开练习室将取消提交。</small>";
+  const reason = paused
+    ? "自动送审已暂停"
+    : guide.phone
+      ? "不在本轮自动发送范围内"
+      : "本轮仅电脑自动发送";
+  return `${received ? `<small role="status">手机录音 ${fmt(received.time)} · ${dur(received)} 已入库。${reason}，这条未送审。</small>` : ""}${manual}<small>${paused ? "暂停期间不会自动补交" : (guide.phone ? "已配对手机和电脑" : "仅电脑") + " · 已授权自动发送"} · 已发出的请求无法撤回</small>`;
 }
-function proposeGuide(resume = null) {
-  if (pendingLessons.size) return notify("请等老师回复后再开始");
+function sourcePreview(marker) {
+  if (!marker)
+    return "<p>本次仅电脑自动发送。要加入手机请先确认配对和接收端。</p>";
+  return `<section class="objective sources"><b>请选择自动发送的设备</b>
+    <label><input type="radio" name="source" id="grantPhone">手机和电脑</label>
+    <small>当前配对手机的上传也会送审，包括延迟补传的旧录音。</small>
+    <label><input type="radio" name="source" id="grantMic">仅电脑</label>
+    <small>手机录音只入库，需手动选择后送审。</small>
+    <div id="deviceError" role="alert"></div></section>`;
+}
+function proposeGuide(resume = null, manual = false) {
+  if (pendingLessons.size) return notify("上一项操作尚未结束，请稍后重试");
+  const choices = manual ? availableTakes(resume?.turns || []) : [];
+  if (manual && !choices.length) return notify("本课没有可补交的录音");
+  if (manual && guide?.state === "ready")
+    pauseGuide("自动送审已暂停。取消补交后可继续上课。");
+  const live = manual && guide?.requireLive ? guide : null;
   const task = buildLesson("text");
-  teacherErrors.delete(task.id);
   const { 专业, 教学方法, 语气, 本节 } = task.lesson;
   const questions = [
     "这是三轮带练的第一轮。听这一遍，从台词中指出一处具体证据，只给一个下一步动作。若课题为对谁说这句话，下一遍改为对久别重逢的朋友说。",
@@ -149,6 +204,9 @@ function proposeGuide(resume = null) {
   ];
   const marker = receiptOf(phone);
   proposal = {
+    manual,
+    choices,
+    live,
     resume,
     id: task.id,
     course: prefs.lesson,
@@ -158,18 +216,26 @@ function proposeGuide(resume = null) {
     context: room().context,
   };
   showModal(
-    resume ? "确认续课范围" : "授权本次 AI 主导课",
+    manual
+      ? "使用已有录音 · 第 " + (1 + (resume?.turns.length || 0)) + " 轮"
+      : resume
+        ? "确认续课范围"
+        : "授权本次 AI 主导课",
     `<h3>${esc(专业)} · ${esc(本节.课题)}</h3>
  ${!resume && courseProgress() ? "<p>确认后从第一轮开始，替换本课进度，原录音和反馈仍保留。</p>" : ""}
- <p>接下来最多 ${3 - (resume?.turns.length || 0)} 轮。显示“等待新录音”后，新录的整段电脑原音（含截选外部分）、所选测量和教案会自动发给 Codex，消耗账户额度。</p>
- ${marker ? '<label><input id="grantPhone" type="checkbox"> 允许当前配对手机上传的整段录音（含延迟补传的旧录音）</label>' : "<p>当前仅支持电脑。要加入手机请先确认配对和新版接收端。</p>"}
- ${rebuildPreview(proposal)}
- <p>不提交其他历史、笔记、草稿或课前对话。反馈留在本地课堂记录。${room().context ? "仅在这三轮之间复用课堂上下文。" : "每轮单独请教，不继承上一遍录音。"} 离开练习室暂停送审，切课或满一小时结束授权，进度保留。暂停期间不补发。</p>
+ ${
+   manual
+     ? `<label>本课录音 · 最新在前<select id="savedTake">${choices.map((t, i) => `<option value="${esc(t.id)}">${i + 1}. ${takeLabel(t)}</option>`).join("")}</select></label>
+ <p>仅本次将选中录音的整段原音（含截选外部分）、测量和教案发给 Codex，消耗账户额度。确认后结束自动送审。</p>`
+     : `${sourcePreview(marker)}<p>接下来最多 ${3 - (resume?.turns.length || 0)} 轮。进入等待状态后，新录的整段电脑原音（含截选外部分）、所选测量和教案会自动发给 Codex，消耗账户额度。</p>`
+ }
+ ${live ? "<p>沿用当前带练会话，老师可使用本会话已发的录音和反馈。</p>" : rebuildPreview(proposal)}
+ <p>不提交其他历史、笔记、草稿或课前对话。反馈留在本地课堂记录。${manual ? "发出前离开练习室将取消本次提交。发出后无法撤回，切页仍会保存反馈。" : (room().context ? "仅在这三轮之间复用课堂上下文。" : "每轮单独请教，不继承上一遍录音。") + "离开练习室暂停送审，切课或满一小时结束授权，进度保留。暂停期间不补发。"}</p>
  <details><summary>查看发送的教案、问题与测量范围</summary><pre class="lessonPreview">${esc(JSON.stringify({ ...proposal.profile, 问题: questions, 测量: teacherPack().metrics.map((k) => indicators[k][0]) }, null, 2))}</pre></details>`,
     button("close", "取消", "", "outline") +
       button(
         "beginGuide",
-        resume ? "授权并继续" : "授权并开始",
+        manual ? "确认提交本轮" : resume ? "授权并继续" : "授权并开始",
         "Play",
         "primary",
       ),
@@ -190,11 +256,33 @@ function beginGuide() {
   )
     return;
   const previous = p.resume?.turns ?? [];
+  const selected = p.choices.find((t) => t.id === $("savedTake")?.value);
+  if (p.manual && (!selected || !availableTakes(previous).includes(selected))) {
+    $("error").textContent = "录音已变化或无法读取，请重新选择";
+    return;
+  }
+  if (
+    !p.manual &&
+    p.marker &&
+    !$("grantPhone").checked &&
+    !$("grantMic").checked
+  ) {
+    $("deviceError").textContent = "请先选择手机和电脑，或仅电脑。";
+    $("grantPhone").focus();
+    return;
+  }
   const includeText = !!$("grantText")?.checked;
   const includeAudio = includeText && !!$("grantHistory")?.checked;
   if (includeAudio && !p.historyVerified) return;
   if (p.resume && p.resume !== courseProgress())
     return notify("进度已变化，请重新确认");
+  if (p.live) {
+    if (!allowed(p.live) || p.live.state !== "paused")
+      return notify("课堂已变化，请重新确认");
+    proposal = null;
+    modal.close();
+    return submitSaved(p.live, selected);
+  }
   stopGuide();
   const g = (guide = {
     ...p,
@@ -218,7 +306,7 @@ function beginGuide() {
     checkpoint(room(g.id), g);
     saveSchool();
   }
-  if (previous.length) {
+  if (previous.length && !p.manual) {
     stop();
     prefs.a =
       !p.missingFirst && byId(previous[0].track) ? previous[0].track : "";
@@ -228,10 +316,22 @@ function beginGuide() {
   }
   endLive(g.id);
   teacherErrors.delete(g.id);
+  if (p.manual) return submitSaved(g, selected);
   armGuide(g);
 }
+function submitSaved(g, t) {
+  stop();
+  teacherErrors.delete(g.id);
+  g.once = true;
+  g.phone = false;
+  g.received = null;
+  g.reason = "";
+  // One explicit selection never creates an automatic recording ticket.
+  g.ticket = null;
+  return sendGuided(g, t, null, null);
+}
 async function armGuide(g) {
-  if (!allowed(g)) return;
+  if (g.once || !allowed(g)) return;
   teacherErrors.delete(g.id);
   const ticket = (g.ticket = {});
   g.reason = "";
@@ -276,7 +376,7 @@ async function armGuide(g) {
       throw Error("请保持顶部带练状态和暂停按钮可见。");
     ticket.opened = Math.max(beforePaint, Date.now());
     g.state = "ready";
-    $("guideStatus").textContent = guideStatus();
+    render();
   } catch (e) {
     if (guide === g && ticket === g.ticket) pauseGuide(String(e));
   } finally {
@@ -322,7 +422,7 @@ async function guideTake(t, ticket, fromPhone) {
       upload.digest !== t.id
     )
       return pauseGuide(
-        "无法确认本轮只有一条新上传，录音仅留在本机。请继续后再录一条。",
+        "无法确认本轮只有一条新上传，未自动送审。可选择已有录音提交。",
       );
   }
   if (
@@ -332,13 +432,19 @@ async function guideTake(t, ticket, fromPhone) {
     recorder ||
     starting
   )
-    return pauseGuide("已保存录音。请在准备好后继续并重新录制。");
+    return pauseGuide("已保存录音，未自动送审。可选择已有录音提交。");
+  return sendGuided(g, t, ticket, upload);
+}
+async function sendGuided(g, t, ticket, upload) {
   const r = room(g.id);
+  g.received = null;
   g.state = "sending";
   g.keepSelection = false;
   pendingLessons.add(g.id);
-  picked = prefs.b = t.id;
-  save();
+  if (!g.once) {
+    picked = prefs.b = t.id;
+    save();
+  }
   render();
   const valid = () =>
     allowed(g) && g.ticket === ticket && g.state === "sending";
@@ -371,6 +477,7 @@ async function guideTake(t, ticket, fromPhone) {
     }
     if (g.requireLive) task.lesson.要求原会话 = true;
     task.receipt = upload?.raw ?? null;
+    task.savedTake = g.once;
     task.canSend = () => {
       if (!valid()) return false;
       if (!guideInView() || modal.open) {
@@ -378,6 +485,13 @@ async function guideTake(t, ticket, fromPhone) {
         return false;
       }
       g.sent = true;
+      if (g.once) {
+        if (!g.keepSelection) {
+          picked = prefs.b = t.id;
+          save();
+        }
+        render();
+      }
       return true;
     };
     const result = await askTeacher(task);
@@ -433,6 +547,11 @@ async function guideTake(t, ticket, fromPhone) {
       prefs.a = first;
       picked = prefs.b = t.id;
       save();
+    } else if (g.once) {
+      stopGuide();
+      notify(
+        saved ? "本轮已完成，请确认下一轮的发送范围" : "记录未保存，请重试保存",
+      );
     } else if (g.key && result.active === false) {
       stopGuide();
       notify("会话已结束，已保留进度，请重新确认续课范围");
@@ -449,9 +568,13 @@ async function guideTake(t, ticket, fromPhone) {
       } else if (g.sent) {
         stopGuide();
         notify("无法确认请求是否已送达。带练已结束，不会自动重试。");
+      } else if (g.once) {
+        stopGuide();
+        notify("本轮未提交，请检查录音和连接");
       } else pauseGuide("请检查录音和连接");
     }
   } finally {
+    if (guide === g && g.once && g.state !== "done") stopGuide();
     pendingLessons.delete(g.id);
     if (page === "studio" && school.active === g.id) render();
   }

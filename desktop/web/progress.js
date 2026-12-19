@@ -110,11 +110,13 @@ function recoveryText(turns) {
   }));
 }
 function canReplay(turn, course) {
-  const t = byId(turn.track);
+  return turn.course === course && courseRecording(byId(turn.track), course);
+}
+function courseRecording(t, course) {
   return (
     t &&
-    turn.course === course &&
     t.lesson === course &&
+    !t.demo &&
     !t.file &&
     !t.ref &&
     ["手机", "电脑"].includes(t.source)
@@ -122,6 +124,17 @@ function canReplay(turn, course) {
 }
 function suspendForPage() {
   if (!guide || guide.state === "done" || guide.state === "paused") return;
+  // A one-time selection cannot be re-armed. A dispatched request can
+  // finish normally, but leaving before dispatch revokes this confirmation.
+  if (guide.once) {
+    if (!guide.sent) {
+      const message = "已离开练习室，本轮未提交。请重新选择录音并确认。";
+      teacherErrors.set(guide.id, message);
+      stopGuide();
+      notify(message);
+    }
+    return;
+  }
   guide.ticket = null;
   guide.state = "paused";
   guide.reason = guide.sent
@@ -159,6 +172,8 @@ async function checkOriginals(input) {
   }
 }
 document.addEventListener("change", (e) => {
+  if (e.target.id === "grantPhone" || e.target.id === "grantMic")
+    $("deviceError").textContent = "";
   if (e.target.id === "grantHistory" && e.target.checked) {
     $("grantText").checked = true;
     checkOriginals(e.target);

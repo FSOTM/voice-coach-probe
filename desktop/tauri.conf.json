@@ -1,6 +1,6 @@
 {
   "productName": "VoiceLink Studio",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "identifier": "io.voicecoach.studio",
   "build": {"frontendDist":"web"},
   "app": {

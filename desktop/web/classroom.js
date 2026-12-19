@@ -292,13 +292,29 @@ async function lessonBytes(t) {
 async function askTeacher(task) {
   await ending.get(task.id);
   const chunks = await Promise.all(
-    task.tracks.map((t) => lessonBytes(byId(t.id))),
+    task.tracks.map(async (t, i) => {
+      try {
+        return await lessonBytes(byId(t.id));
+      } catch (e) {
+        if (!task.savedTake) throw e;
+        if (!i) unreadableTakes.add(t.id);
+        throw Error(
+          i
+            ? "历史原音无法读取，请取消附带历史原音后重试。"
+            : "无法读取这条录音，请选择其他可播放的 0.1 至 120 秒录音。",
+        );
+      }
+    }),
   );
   const header = new TextEncoder().encode(
     JSON.stringify({
       session: task.session,
       historyCount: task.historyCount,
-      guidedSource: task.canSend ? (task.receipt ?? "mic") : undefined,
+      guidedSource: task.canSend
+        ? task.savedTake
+          ? "saved"
+          : (task.receipt ?? "mic")
+        : undefined,
       lesson: task.lesson,
       lengths: chunks.map((c) => c.length),
     }),

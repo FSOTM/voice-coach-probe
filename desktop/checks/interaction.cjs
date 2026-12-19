@@ -595,6 +595,11 @@ function tone(hz) {
     const freeB = await p.evaluate(() => prefs.b);
     await mode("assist");
     await mode("lead");
+    assert(
+      await p.evaluate(() =>
+        document.activeElement.matches(".coachActions button"),
+      ),
+    );
     assert.deepEqual(await p.evaluate(() => [prefs.a, prefs.b, prefs.lesson]), [
       startTracks[0],
       freeB,
@@ -602,7 +607,12 @@ function tone(hz) {
     ]);
     const startLead = async (phone = true) => {
       await click("authorize");
-      if (phone) await p.check("#grantPhone");
+      if (!phone) {
+        await click("beginGuide");
+        assert(await p.evaluate(() => modal.open && !guide));
+        assert.match(await p.innerText("#deviceError"), /请先选择/);
+      }
+      await p.check(phone ? "#grantPhone" : "#grantMic");
       await click("beginGuide");
       await p.waitForFunction(() => guide?.state === "ready");
     };
@@ -771,6 +781,8 @@ function tone(hz) {
     assert.equal(await p.evaluate(() => askCount), 3);
     await click("finishGuide");
     await startLead(false);
+    assert.equal(await p.innerText("#guideStatus"), "等待电脑录音");
+    assert(await p.locator("[data-action=useSaved]").isVisible());
     for (const width of [880, 1100, 1320]) {
       await p.setViewportSize({ width, height: width === 880 ? 600 : 780 });
       assert(
@@ -1247,6 +1259,7 @@ function tone(hz) {
     assert(await p.evaluate(() => report.decoded === false && !report.error));
     await click("recover");
     await p.check("#grantText");
+    await p.check("#grantMic");
     await click("beginGuide");
     await p.waitForFunction(() => guide?.state === "ready");
     assert(await p.evaluate(() => !prefs.b));
@@ -1255,6 +1268,13 @@ function tone(hz) {
       timeout: 10000,
     });
     assert(await p.evaluate(() => !window.askCount));
+    assert.equal(await p.innerText("#guideStatus"), "等待电脑录音");
+    assert.match(await p.innerText(".coachActions"), /已入库.*未送审/);
+    await click("useSaved");
+    assert.equal(await p.locator("#savedTake option").count(), 1);
+    assert(!(await p.isChecked("#grantText")));
+    await p.keyboard.press("Escape");
+    assert(await p.evaluate(() => !window.askCount && !guideTicket()));
     await p.evaluate(() => sessionStorage.removeItem("broken"));
     await p.reload();
     await p.waitForFunction(() => window.report?.ready);
@@ -1289,12 +1309,101 @@ function tone(hz) {
     assert(await p.evaluate(() => !window.askCount));
     await p.reload();
     await p.waitForFunction(() => window.report?.ready);
+    // A one-time selection stays fixed during preview and while waiting for feedback.
+    await p.evaluate(async () => {
+      const invoke = window.__TAURI__.core.invoke;
+      window.__TAURI__.core.invoke = (cmd, args) => {
+        if (cmd === "audio_data") {
+          const path =
+            { 2: "/first.wav", 3: "/second.wav", 4: "/morning.wav" }[
+              args.id.slice(-1)
+            ] || "/second.wav";
+          return fetch(path).then((r) => r.arrayBuffer());
+        }
+        return invoke(cmd, args);
+      };
+      feed(prefs.lesson);
+      await sync();
+    });
+    const savedTake = await p.evaluate(() => prefs.b);
+    await upload();
+    const bad = await p.evaluate(() => prefs.b);
+    // The initial waveform decode clears unreadableTakes on success.
+    // Let it finish before simulating a later failure for this recording.
+    await p.waitForFunction((id) => stats.has(id) && !decoding.has(id), bad);
+    await p.evaluate((id) => unreadableTakes.add(id), bad);
+    await click("useSaved");
+    assert.equal(await p.locator("#savedTake option").count(), 1);
+    assert.equal(await p.inputValue("#savedTake"), savedTake);
+    await p.keyboard.press("Escape");
+    await p.evaluate((id) => unreadableTakes.delete(id), bad);
+    await click("useSaved");
+    assert.notEqual(await p.inputValue("#savedTake"), savedTake);
+    await p.selectOption("#savedTake", savedTake);
+    assert.equal(await p.inputValue("#savedTake"), savedTake);
+    assert.equal(await p.locator("#savedTake option").count(), 2);
+    await p.check("#grantHistory");
+    await p.evaluate(async () => {
+      feed(prefs.lesson);
+      await sync();
+    });
+    assert.equal(await p.inputValue("#savedTake"), savedTake);
+    const initialSchool = await p.evaluate(() =>
+      sessionStorage.getItem("school"),
+    );
+    await click("beginGuide");
+    await p.waitForFunction(() => !!window.lastAsk);
+    const single = await p.evaluate(() => lastAsk);
+    assert.equal(single.guidedSource, "saved");
+    assert.equal(single.historyCount, 2);
+    assert.equal(single.lengths.length, 3);
+    assert.deepEqual(
+      await p.evaluate(() => {
+        let offset = 0;
+        return lastAsk.lengths.map((size) => {
+          const samples = new Int16Array(
+            sentPCM.buffer,
+            sentPCM.byteOffset + offset,
+            size / 2,
+          );
+          offset += size;
+          let crossings = 0;
+          for (let i = 1; i < samples.length; i++)
+            if (samples[i - 1] <= 0 && samples[i] > 0) crossings++;
+          return Math.round(crossings / 3.5);
+        });
+      }),
+      [200, 300, 420],
+    );
+    assert(!JSON.stringify(single).includes("unsent-"));
+    await p.evaluate(async () => {
+      feed(prefs.lesson);
+      await sync();
+    });
+    assert.equal(await p.evaluate(() => prefs.b), savedTake);
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => guide?.state === "done");
+    assert(
+      await p.evaluate(
+        (id) =>
+          !courseProgress() &&
+          askCount === 1 &&
+          guide.turns[2].track === id &&
+          prefs.b === id &&
+          prefs.a === guide.turns[0].track,
+        savedTake,
+      ),
+    );
+    await p.evaluate((s) => sessionStorage.setItem("school", s), initialSchool);
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
     // A cold recovery without historical consent does not include old
     // feedback or audio, even with continuity turned on.
     for (const scenario of ["compare", "swap", "broken"]) {
       const text = scenario === "broken";
       await click("recover");
       if (text) await p.check("#grantText");
+      await p.check("#grantMic");
       await click("beginGuide");
       await p.waitForFunction(() => guide.state === "ready");
       await click("record");
@@ -1349,6 +1458,7 @@ function tone(hz) {
     await click("teacherHistory");
     await click("openProgress");
     await p.check("#grantHistory");
+    await p.check("#grantMic");
     assert(await p.isChecked("#grantText"));
     await click("beginGuide");
     await p.waitForFunction(() => guide.state === "ready");
@@ -1380,6 +1490,144 @@ function tone(hz) {
     await p.reload();
     await p.waitForFunction(() => window.report?.ready);
     assert(await p.evaluate(() => !guide && !courseProgress()));
+    // A one-time take never becomes an automatic grant, even mid-course.
+    await upload();
+    await click("useSaved");
+    await click("beginGuide");
+    await p.waitForFunction(() => window.askCount === 1);
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    assert(
+      await p.evaluate(() => !guide && courseProgress().turns.length === 1),
+    );
+    await upload();
+    await click("record");
+    await p.waitForFunction(() => !!recorder);
+    await click("record");
+    await p.waitForFunction(() => !recorder);
+    assert.equal(await p.evaluate(() => askCount), 1);
+    await click("useSaved");
+    const goodB = await p.evaluate(() => prefs.b);
+    const brokenCandidate = await p.evaluate(
+      (id) =>
+        [...document.querySelectorAll("#savedTake option")].find(
+          (option) => option.value !== id,
+        ).value,
+      goodB,
+    );
+    await p.selectOption("#savedTake", brokenCandidate);
+    await p.evaluate(
+      (id) => sessionStorage.setItem("broken", id),
+      brokenCandidate,
+    );
+    await click("beginGuide");
+    await p.waitForFunction(() => !pendingLessons.size && !modal.open);
+    assert(
+      await p.evaluate(
+        (id) =>
+          prefs.b === id &&
+          !guide &&
+          askCount === 1 &&
+          courseProgress().turns.length === 1,
+        goodB,
+      ),
+    );
+    await click("useSaved");
+    assert.equal(
+      await p
+        .locator('#savedTake option[value="' + brokenCandidate + '"]')
+        .count(),
+      0,
+    );
+    await p.keyboard.press("Escape");
+    await p.evaluate(() => render());
+    assert.match(await p.innerText(".discussion"), /无法读取这条录音/);
+    await click("useSaved");
+    await p.evaluate(() => {
+      const invoke = window.__TAURI__.core.invoke;
+      window.__TAURI__.core.invoke = async (cmd, args) => {
+        if (cmd === "guide_ready") {
+          window.__TAURI__.core.invoke = invoke;
+          await new Promise((resolve) => (window.releaseSubmission = resolve));
+        }
+        return invoke(cmd, args);
+      };
+    });
+    await click("beginGuide");
+    await p.waitForFunction(() => !!window.releaseSubmission);
+    assert.match(await p.innerText(".guideBar"), /取消本次提交/);
+    await nav("analysis");
+    await nav("studio");
+    assert.equal(await p.locator("[data-action=resumeGuide]").count(), 0);
+    assert.match(await p.innerText(".discussion"), /本轮未提交/);
+    await click("useSaved");
+    assert.match(await p.innerText("#notice"), /上一项操作尚未结束/);
+    assert(await p.evaluate(() => !modal.open && askCount === 1));
+    await p.evaluate(() => releaseSubmission());
+    await p.waitForFunction(() => !pendingLessons.size);
+    assert(
+      await p.evaluate(
+        () => !guide && askCount === 1 && courseProgress().turns.length === 1,
+      ),
+    );
+    await click("useSaved");
+    await click("beginGuide");
+    await p.waitForFunction(() => askCount === 2);
+    assert(
+      await p.evaluate(
+        () =>
+          lastAsk.guidedSource === "saved" &&
+          lastAsk.lengths.length === 1 &&
+          !lastAsk.lesson.近期对话 &&
+          !lastAsk.historyCount,
+      ),
+    );
+    await nav("analysis");
+    await nav("studio");
+    assert.equal(await p.innerText("#guideStatus"), "正在请教");
+    assert.equal(await p.locator("[data-action=pauseGuide]").count(), 0);
+    assert.match(await p.innerText(".coachActions"), /请求已发出，无法撤回/);
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    assert(
+      await p.evaluate(() => !guide && courseProgress().turns.length === 2),
+    );
+    await upload();
+    assert.equal(await p.evaluate(() => askCount), 2);
+    await startLead();
+    const hotKey = await p.evaluate(() => guide.key);
+    await upload();
+    await p.waitForFunction(() => askCount === 3);
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => guide.state === "ready");
+    await click("pauseGuide");
+    await upload();
+    await click("resumeGuide");
+    await p.waitForFunction(() => guide.state === "ready");
+    assert.match(await p.innerText("#guideStatus"), /等待新录音.*手机和电脑/);
+    assert.match(await p.innerText(".coachActions"), /已入库.*未送审/);
+    await click("useSaved");
+    await click("beginGuide");
+    await p.waitForFunction(() => askCount === 4);
+    assert(
+      await p.evaluate(
+        (key) =>
+          key &&
+          lastAsk.session.key === key &&
+          lastAsk.lesson.要求原会话 &&
+          lastAsk.lengths.length === 1 &&
+          !lastAsk.historyCount,
+        hotKey,
+      ),
+    );
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    await upload();
+    assert(
+      await p.evaluate(
+        () => !guide && askCount === 4 && courseProgress().turns.length === 2,
+      ),
+    );
     console.log(
       "Desktop UI checks passed: 9 pages, teacher isolation, consent, audio modes, presets, acoustic comparison and trends, microphone and phone events, file import, favorites, reference and A/B, theme and revocation.",
     );
