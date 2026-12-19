@@ -297,6 +297,7 @@ async function askTeacher(task) {
         return await lessonBytes(byId(t.id));
       } catch (e) {
         if (!task.savedTake) throw e;
+        if (!i) unreadableTakes.add(t.id);
         throw Error(
           i
             ? "历史原音无法读取，请取消附带历史原音后重试。"

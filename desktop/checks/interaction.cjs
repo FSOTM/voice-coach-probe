@@ -1311,13 +1311,34 @@ function tone(hz) {
     await p.waitForFunction(() => window.report?.ready);
     // A one-time selection stays fixed during preview and while waiting for feedback.
     await p.evaluate(async () => {
+      const invoke = window.__TAURI__.core.invoke;
+      window.__TAURI__.core.invoke = (cmd, args) => {
+        if (cmd === "audio_data") {
+          const path =
+            { 2: "/first.wav", 3: "/second.wav", 4: "/morning.wav" }[
+              args.id.slice(-1)
+            ] || "/second.wav";
+          return fetch(path).then((r) => r.arrayBuffer());
+        }
+        return invoke(cmd, args);
+      };
       feed(prefs.lesson);
       await sync();
     });
     const savedTake = await p.evaluate(() => prefs.b);
+    await upload();
+    const bad = await p.evaluate(() => prefs.b);
+    await p.evaluate((id) => unreadableTakes.add(id), bad);
     await click("useSaved");
-    assert.equal(await p.inputValue("#savedTake"), savedTake);
     assert.equal(await p.locator("#savedTake option").count(), 1);
+    assert.equal(await p.inputValue("#savedTake"), savedTake);
+    await p.keyboard.press("Escape");
+    await p.evaluate((id) => unreadableTakes.delete(id), bad);
+    await click("useSaved");
+    assert.notEqual(await p.inputValue("#savedTake"), savedTake);
+    await p.selectOption("#savedTake", savedTake);
+    assert.equal(await p.inputValue("#savedTake"), savedTake);
+    assert.equal(await p.locator("#savedTake option").count(), 2);
     await p.check("#grantHistory");
     await p.evaluate(async () => {
       feed(prefs.lesson);
@@ -1333,6 +1354,24 @@ function tone(hz) {
     assert.equal(single.guidedSource, "saved");
     assert.equal(single.historyCount, 2);
     assert.equal(single.lengths.length, 3);
+    assert.deepEqual(
+      await p.evaluate(() => {
+        let offset = 0;
+        return lastAsk.lengths.map((size) => {
+          const samples = new Int16Array(
+            sentPCM.buffer,
+            sentPCM.byteOffset + offset,
+            size / 2,
+          );
+          offset += size;
+          let crossings = 0;
+          for (let i = 1; i < samples.length; i++)
+            if (samples[i - 1] <= 0 && samples[i] > 0) crossings++;
+          return Math.round(crossings / 3.5);
+        });
+      }),
+      [200, 300, 420],
+    );
     assert(!JSON.stringify(single).includes("unsent-"));
     await p.evaluate(async () => {
       feed(prefs.lesson);
@@ -1477,6 +1516,7 @@ function tone(hz) {
     });
     await click("beginGuide");
     await p.waitForFunction(() => !!window.releaseSubmission);
+    assert.match(await p.innerText(".guideBar"), /取消本次提交/);
     await nav("analysis");
     await nav("studio");
     assert.equal(await p.locator("[data-action=resumeGuide]").count(), 0);
@@ -1503,6 +1543,8 @@ function tone(hz) {
     await nav("analysis");
     await nav("studio");
     assert.equal(await p.innerText("#guideStatus"), "正在请教");
+    assert.equal(await p.locator("[data-action=pauseGuide]").count(), 0);
+    assert.match(await p.innerText(".coachActions"), /请求已发出，无法撤回/);
     await p.evaluate(() => finishTest());
     await p.waitForFunction(() => !pendingLessons.size);
     assert(
