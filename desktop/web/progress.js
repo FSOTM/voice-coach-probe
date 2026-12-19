@@ -124,6 +124,17 @@ function courseRecording(t, course) {
 }
 function suspendForPage() {
   if (!guide || guide.state === "done" || guide.state === "paused") return;
+  // A one-time selection cannot be re-armed. A dispatched request can
+  // finish normally, but leaving before dispatch revokes this confirmation.
+  if (guide.once) {
+    if (!guide.sent) {
+      const message = "已离开练习室，本轮未提交。请重新选择录音并确认。";
+      teacherErrors.set(guide.id, message);
+      stopGuide();
+      notify(message);
+    }
+    return;
+  }
   guide.ticket = null;
   guide.state = "paused";
   guide.reason = guide.sent

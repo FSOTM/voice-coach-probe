@@ -1268,7 +1268,8 @@ function tone(hz) {
       timeout: 10000,
     });
     assert(await p.evaluate(() => !window.askCount));
-    assert.match(await p.innerText("#guideStatus"), /手机已收.*未送审/);
+    assert.equal(await p.innerText("#guideStatus"), "等待电脑录音");
+    assert.match(await p.innerText(".coachActions"), /已入库.*未送审/);
     await click("useSaved");
     assert.equal(await p.locator("#savedTake option").count(), 1);
     assert(!(await p.isChecked("#grantText")));
@@ -1447,6 +1448,102 @@ function tone(hz) {
     await p.reload();
     await p.waitForFunction(() => window.report?.ready);
     assert(await p.evaluate(() => !guide && !courseProgress()));
+    // A one-time take never becomes an automatic grant, even mid-course.
+    await upload();
+    await click("useSaved");
+    await click("beginGuide");
+    await p.waitForFunction(() => window.askCount === 1);
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    assert(
+      await p.evaluate(() => !guide && courseProgress().turns.length === 1),
+    );
+    await upload();
+    await click("record");
+    await p.waitForFunction(() => !!recorder);
+    await click("record");
+    await p.waitForFunction(() => !recorder);
+    assert.equal(await p.evaluate(() => askCount), 1);
+    await click("useSaved");
+    await p.evaluate(() => {
+      const invoke = window.__TAURI__.core.invoke;
+      window.__TAURI__.core.invoke = async (cmd, args) => {
+        if (cmd === "guide_ready") {
+          window.__TAURI__.core.invoke = invoke;
+          await new Promise((resolve) => (window.releaseSubmission = resolve));
+        }
+        return invoke(cmd, args);
+      };
+    });
+    await click("beginGuide");
+    await p.waitForFunction(() => !!window.releaseSubmission);
+    await nav("analysis");
+    await nav("studio");
+    assert.equal(await p.locator("[data-action=resumeGuide]").count(), 0);
+    assert.match(await p.innerText(".discussion"), /本轮未提交/);
+    await p.evaluate(() => releaseSubmission());
+    await p.waitForFunction(() => !pendingLessons.size);
+    assert(
+      await p.evaluate(
+        () => !guide && askCount === 1 && courseProgress().turns.length === 1,
+      ),
+    );
+    await click("useSaved");
+    await click("beginGuide");
+    await p.waitForFunction(() => askCount === 2);
+    assert(
+      await p.evaluate(
+        () =>
+          lastAsk.guidedSource === "saved" &&
+          lastAsk.lengths.length === 1 &&
+          !lastAsk.lesson.近期对话 &&
+          !lastAsk.historyCount,
+      ),
+    );
+    await nav("analysis");
+    await nav("studio");
+    assert.equal(await p.innerText("#guideStatus"), "正在请教");
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    assert(
+      await p.evaluate(() => !guide && courseProgress().turns.length === 2),
+    );
+    await upload();
+    assert.equal(await p.evaluate(() => askCount), 2);
+    await startLead();
+    const hotKey = await p.evaluate(() => guide.key);
+    await upload();
+    await p.waitForFunction(() => askCount === 3);
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => guide.state === "ready");
+    await click("pauseGuide");
+    await upload();
+    await click("resumeGuide");
+    await p.waitForFunction(() => guide.state === "ready");
+    assert.match(await p.innerText("#guideStatus"), /等待新录音.*手机和电脑/);
+    assert.match(await p.innerText(".coachActions"), /已入库.*未送审/);
+    await click("useSaved");
+    await click("beginGuide");
+    await p.waitForFunction(() => askCount === 4);
+    assert(
+      await p.evaluate(
+        (key) =>
+          key &&
+          lastAsk.session.key === key &&
+          lastAsk.lesson.要求原会话 &&
+          lastAsk.lengths.length === 1 &&
+          !lastAsk.historyCount,
+        hotKey,
+      ),
+    );
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    await upload();
+    assert(
+      await p.evaluate(
+        () => !guide && askCount === 4 && courseProgress().turns.length === 2,
+      ),
+    );
     console.log(
       "Desktop UI checks passed: 9 pages, teacher isolation, consent, audio modes, presets, acoustic comparison and trends, microphone and phone events, file import, favorites, reference and A/B, theme and revocation.",
     );

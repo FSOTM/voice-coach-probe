@@ -74,11 +74,7 @@ function guideStatus() {
   const status = {
     arming: "正在准备，请稍后再录",
     painting: "等待新录音",
-    ready: guide?.received
-      ? "手机已收 · 未送审"
-      : guide?.phone
-        ? "等待新录音"
-        : "等待电脑录音",
+    ready: guide?.phone ? "等待新录音 · 手机和电脑" : "等待电脑录音",
     sending: "正在请教",
     paused: "已暂停",
     done: "已完成",
