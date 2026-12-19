@@ -1,8 +1,37 @@
-# VoiceLink 录音 0.4.0
+# VoiceLink 声线练习室
 
-用 Android 手机录音，停止后把 WAV 发给已配对的电脑。无需把录音转发到聊天窗口。电脑只负责接收和保存，语音分析和教练反馈仍需另行调用。
+VoiceLink 帮你把同一句话录几遍，回听差异，结合声学测量练习表达。可以只用 Windows 电脑，也可以把 Android 手机当作无线录音器。
 
-## 0.3.1 升级
+| 组件 | 能做什么 | 从哪里开始 |
+| --- | --- | --- |
+| Windows x64 · Studio 1.7.0 | 录音、录音库、A/B 回放、声学分析和可选的 AI 带练 | [桌面端指南](desktop/README.md) · [Windows 构建](.github/workflows/windows.yml) |
+| Android · 录音 0.4.0 | 扫码配对、录音、回放和自动传到电脑 | [第一次连接](#第一次连接) · [Android 构建](.github/workflows/android.yml) |
+
+## 开始练习
+
+1. 在 Windows 上打开 VoiceLink Studio，进入「练习室 → 自由练习」。用电脑麦克风时，按 R 开始录音，再按一次停止。用手机时，先按下方步骤配对。
+2. 把两次尝试分别设为 A 和 B，交替回听。打开「详细分析」查看音高、相对音量和停顿。读数用于个人练习对比，不作医疗诊断或性别评分。
+3. 需要反馈时，可在「AI 辅助」预览一次提问，或在「AI 主导」进行三轮带练。若手机录音已入库但未送审，点「使用已有录音继续本轮」，核对录音和历史范围再提交。
+
+**数据去向**　录音库和声学分析在本机。手机自动发送的目的地是已配对电脑。在线带练另需 Windows 默认 WSL 环境中的 Node.js 和已登录的 Codex，按确认范围提交材料，可能消耗账户额度。听录音时发送整段声音，包含截选外的内容。详见[桌面端授权与连续教学](desktop/README.md#专业老师与连续教学)。
+
+## 获取与构建
+
+本仓库提供源码和构建工作流。可在 GitHub 上 Fork 本仓库，在副本中启用 Actions，手动运行 **VoiceLink Windows**，下载 `VoiceLink-Windows-x64` 便携包或 `VoiceLink-Setup` 安装程序。便携包请完整解压。手机端请参阅[构建与验证](#构建与验证)，自行构建的 APK 需要使用自己的签名密钥。
+
+## 许可证
+
+Copyright © 2026 FSOTM
+
+VoiceLink 自有代码可按自由软件基金会发布的 GNU 通用公共许可证第 3 版，或由你选择的任何后续版本，使用、修改和再分发。本软件不提供担保。详见 [GNU GPL 全文](LICENSE.md)。
+
+`SPDX-License-Identifier: GPL-3.0-or-later`
+
+第三方组件保留各自的许可和版权声明。桌面界面图标使用 [Lucide](desktop/web/lucide-license.txt)。声学工作进程使用 [Parselmouth 0.4.7 源码](https://pypi.org/project/praat-parselmouth/0.4.7/#files)（GPLv3 或更新版本）和 [NumPy 2.2.6 源码](https://pypi.org/project/numpy/2.2.6/#files)。构建脚本与依赖清单见 [Windows 工作流](.github/workflows/windows.yml)、[接收器依赖](requirements.txt)、[桌面端锁文件](desktop/Cargo.lock)和[手机端锁文件](src-tauri/Cargo.lock)。
+
+## Android 录音与配对
+
+### 从 0.3.1 升级
 
 直接覆盖安装 0.4.0，保留应用数据和原有手机授权，不要卸载或撤销。搭配 Windows Studio 1.1.0 的「自动切换」模式，已选择「同时启用」的电脑会继续使用相同模式。在家可以关闭手机上的 Tailscale，异地请确保两端均已连接相同私网。应用不会代替用户启停 VPN。
 
@@ -45,6 +74,6 @@
 ## 构建与验证
 
 - 用项目虚拟环境执行 `-B receiver.test.py`。测试覆盖持久授权、控制页权限、证书、二维码过期、回执、非法请求和并发重复提交。用 `-B checks/adapter.py` 后接家庭 IPv4 地址和前缀可在未占用的网卡上自测。
-- 私有仓库 GitHub Actions 默认生成调试包并用 Android 15 模拟器测录音、回放、模拟线路切换、断网重启、重传和撤销。测试设备的临时地址映射只指向运行器回环服务，不登录真实 Tailscale。真机音质和摄像头识别需要另行确认。
+- [Android 工作流](.github/workflows/android.yml)默认生成调试包并用 Android 15 模拟器测录音、回放、模拟线路切换、断网重启、重传和撤销。测试设备的临时地址映射只指向运行器回环服务，不登录真实 Tailscale。真机音质和摄像头识别需要另行确认。
 - 发布时运行 `gh workflow run android.yml --ref main -f release=true`。下载 `android-release` 产物，核对 Actions 日志中的 SHA-256。以 `release=true` 配合 `reuse` 传入已构建的发布任务编号，可在模拟器上用一次性测试签名安装同一构建产物。该测试签名不用于分发。
-- 在已配置 Android Build Tools 36.0.0 的本地 WSL 环境运行 `bash sign-apk.sh 输入文件.apk 输出文件.apk`。固定签名目录为 `~/.local/share/voicelink/signing`。妥善离线备份该目录，密钥和口令不得发布。以后沿用同一目录、包名和更高版本号签名。不要重新初始化密钥。
+- 在已配置 Android Build Tools 36.0.0 的本地 WSL 环境运行 `bash sign-apk.sh 输入文件.apk 输出文件.apk`。首次自行签名前执行 `bash sign-apk.sh --init` 创建自己的密钥。固定签名目录为 `~/.local/share/voicelink/signing`。妥善离线备份该目录，密钥和口令不得发布。以后沿用同一目录、包名和更高版本号签名。不要重新初始化密钥。

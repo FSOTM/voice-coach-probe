@@ -1,10 +1,10 @@
 # VoiceLink Studio · Windows x64
 
-桌面端采用 Tauri 2、Rust、WebView2 和 SQLite。前端沿用练习室原型，麦克风采集改用 CPAL，录音以系统输入采样率保存为 16 位单声道 WAV。每条最长 120 秒。手机接收沿用兼容 Android 0.3.1 和 0.4.0的加密协议，程序包内附独立接收组件。
+桌面端采用 Tauri 2、Rust、WebView2 和 SQLite。前端沿用练习室原型，麦克风采集改用 CPAL，录音以系统输入采样率保存为 16 位单声道 WAV。每条最长 120 秒。手机接收沿用兼容 Android 0.3.1 和 0.4.0 的加密协议，程序包内附独立接收组件。
 
 ## 使用
 
-- 安装版面向当前 Windows 用户。便携包需完整解压，保留主程序旁边的 `receiver-bin` 文件夹。两版共用当前 Windows 用户的资料库。重复打开会唤起已有窗口。
+- 安装版面向当前 Windows 用户。便携包需完整解压，保留主程序旁边的 `receiver-bin` 和 `analysis-bin` 文件夹。两版共用当前 Windows 用户的资料库。重复打开会唤起已有窗口。
 - 按 R 开始或停止电脑录音。A 和 B 分别播放两条音轨，空格暂停或继续。可以拖入音频、收藏、重命名、添加标签、选取播放片段及导出原音。片段和播放音量设置不会改写文件。
 - 在「设备管理」选择已有配对，或启动家庭网络、Tailscale 或两者并用的接收方式。请只在可信网络上开启。使用手机应用扫描电脑内的配对码，配对后停止录音即可自动发送。接收时显示在当前练习和录音库中。推荐「自动切换」配合 Android 0.4.0。保留首次授权，优先走家庭网络，异地使用已连接的 Tailscale。若地址改变，应用会通过原有可信线路或家庭局域网发现刷新地址。只有专用家庭网卡发布发现服务，访客隔离或组播限制可能阻止发现。
 - 关闭窗口会留在系统托盘。用托盘菜单退出程序。设备管理页可单独停止接收及撤销授权。退出程序会停止由本次程序启动的接收进程，已在独立运行的旧版接收进程继续运行。若显示「独立接收端」，请先停止旧接收端再启用自动切换，无需撤销配对。
@@ -19,7 +19,7 @@
 
 ## 构建和检查
 
-- 本目录在私有仓库中对应 `desktop/`，仓库根保留手机原型及接收组件。将 [Windows 工作流](ci/windows.yml) 放在仓库的 `.github/workflows/windows.yml` 下，运行 `gh workflow run windows.yml`。发布内容包括 x64 便携包和 NSIS 安装程序。自动构建不包含个人资料、授权密钥或音频。
+- 在已启用 Actions 且有工作流写入权限的仓库里，打开 [Windows 工作流](../.github/workflows/windows.yml) 手动构建，或运行 `gh workflow run windows.yml`。发布内容包括 x64 便携包和 NSIS 安装程序。自动构建不包含个人资料、授权密钥或音频。
 - 在本目录下运行 `cargo test --locked --lib` 测试存储与迁移。将环境变量 `VOICELINK_MIGRATION_SOURCE` 指向旧项目根，再执行 `cargo test --locked --test migration -- --nocapture` 可在临时资料库核验实际文件，源目录只读。
 - Windows 运行 [verify.ps1](checks/verify.ps1) 并通过 `-Program` 指定可执行文件，检查隔离资料库、应用窗口、模拟 WAV 入库、读回、去重和静音播放。不会启动麦克风。开发环境可用 Playwright 从主项目根执行 `node desktop/checks/interaction.cjs`，使用合成样音和模拟的原生接口验证各页面。
 
