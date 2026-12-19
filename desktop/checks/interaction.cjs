@@ -1803,6 +1803,27 @@ function tone(hz) {
       new Date(await p.evaluate(() => Date.now() + 35 * 60000)),
     );
     assert(await p.evaluate(() => !guideTicket() && !guide && askCount === 5));
+    await startLead();
+    await upload();
+    await p.waitForFunction(() => askCount === 6);
+    const sentKey = await p.evaluate(() => lastAsk.session.key);
+    await p.clock.setSystemTime(
+      new Date(await p.evaluate(() => Date.now() + 61 * 60000)),
+    );
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    assert(
+      await p.evaluate(
+        (key) =>
+          !guide &&
+          !guideTicket() &&
+          currentContext()?.key === key &&
+          courseProgress().turns.length === 1,
+        sentKey,
+      ),
+    );
+    await upload();
+    assert.equal(await p.evaluate(() => askCount), 6);
     console.log(
       "Desktop UI checks passed: 9 pages, teacher isolation, consent, audio modes, presets, acoustic comparison and trends, microphone and phone events, file import, favorites, reference and A/B, theme and revocation.",
     );
