@@ -1738,6 +1738,57 @@ function tone(hz) {
       ),
     );
     assert.match(await p.innerText("#contextStatus"), /新开会话/);
+    // A live text-only classroom does not imply coverage of the saved lesson.
+    await mode("assist");
+    await click("reviewLesson");
+    await click("sendLesson");
+    await p.waitForFunction(() => askCount === 2);
+    const freshKey = await p.evaluate(() => lastAsk.session.key);
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    await mode("lead");
+    await click("useSaved");
+    assert(
+      !(await p.isChecked("#grantHistory")) &&
+        !(await p.isChecked("#grantText")),
+    );
+    await p.check("#grantText");
+    await click("beginGuide");
+    await p.waitForFunction(() => askCount === 3);
+    assert(
+      await p.evaluate(
+        (key) =>
+          lastAsk.session.key === key &&
+          lastAsk.lesson.带练补充.反馈[0].轮次 === 1 &&
+          lastAsk.lengths.length === 1,
+        freshKey,
+      ),
+    );
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    await upload();
+    await click("useSaved");
+    assert.equal(await p.locator("#grantText").count(), 0);
+    await p.check("#grantHistory");
+    await click("beginGuide");
+    await p.waitForFunction(() => askCount === 4);
+    assert.deepEqual(await p.evaluate(() => lastAsk.lesson.带练补充), {
+      原音轮次: [1],
+      反馈: [],
+    });
+    assert(
+      await p.evaluate(
+        (key) => lastAsk.session.key === key && lastAsk.lengths.length === 2,
+        freshKey,
+      ),
+    );
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    await p.clock.fastForward(59 * 60000);
+    await startLead();
+    await p.clock.fastForward(60000);
+    assert(await p.evaluate(() => !guide && !guideTicket() && askCount === 4));
+    assert.match(await p.innerText(".discussion"), /已失效/);
     console.log(
       "Desktop UI checks passed: 9 pages, teacher isolation, consent, audio modes, presets, acoustic comparison and trends, microphone and phone events, file import, favorites, reference and A/B, theme and revocation.",
     );

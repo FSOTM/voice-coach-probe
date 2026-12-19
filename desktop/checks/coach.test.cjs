@@ -107,6 +107,40 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
 }
 const opts = { skip: process.platform === "win32", timeout: 12000 };
 test(
+  "only explicitly missing material is appended to a live session",
+  opts,
+  async (t) => {
+    const { ask, close, setTime } = fixture(t);
+    setTime(5000);
+    await ask("actor", "first", "k");
+    setTime(4999);
+    const lesson = {
+      专业: "actor",
+      问题: "follow",
+      要求原会话: true,
+      带练补充: { 反馈: [], 原音轮次: [2] },
+    };
+    assert(
+      (
+        await ask("actor", "follow", "k", ["Qg==", "Mg=="], {
+          lesson,
+          historyCount: 1,
+        })
+      ).reused,
+    );
+    assert((await ask("actor", "again", "k")).reused);
+    const rows = await close();
+    assert.equal(rows.length, 3);
+    assert.equal(rows[0].threadId, rows[1].threadId);
+    assert.match(rows[1].input[3].text, /历史第 2/);
+    assert.deepEqual(
+      JSON.parse(rows[1].input[0].text).带练补充,
+      lesson.带练补充,
+    );
+    assert.deepEqual(JSON.parse(rows[2].input[0].text), { 问题: "again" });
+  },
+);
+test(
   "B/A in memory, hot turns, teacher isolation, expiry, capacity, consent and usage",
   opts,
   async (t) => {

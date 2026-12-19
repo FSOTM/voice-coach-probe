@@ -138,8 +138,7 @@ async function discard(slot) {
   await rpc("thread/unsubscribe", { threadId: session.threadId });
 }
 function expired(s) {
-  const age = Date.now() - s.at;
-  return age < 0 || age >= idleMs;
+  return Math.max(Date.now() - s.at, performance.now() - s.tick) >= idleMs;
 }
 async function sweep() {
   for (const [slot, s] of rooms) if (expired(s)) await discard(slot);
@@ -182,6 +181,7 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
     教学记忆,
     要求原会话,
     学员笔记,
+    带练补充,
     ...profile
   } = lesson;
   const signature = JSON.stringify(profile);
@@ -195,7 +195,12 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
       error: "原会话已失效，本轮未发给模型。请重新预览，可选用已保存的录音。",
       ended: true,
     };
-  if (historyCount && (reused || historyCount !== audio.length - 1))
+  if (
+    (带练补充 &&
+      (!要求原会话 || !reused || 带练补充.原音轮次?.length !== historyCount)) ||
+    (historyCount &&
+      ((reused && !带练补充) || historyCount !== audio.length - 1))
+  )
     return { error: "请重新确认续课范围", ended: true };
   if (!s) {
     const result = await rpc("thread/start", {
@@ -224,6 +229,7 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
     rooms.set(slot, s);
   }
   const delta = { 本轮输入, 测量, 问题 };
+  if (带练补充) delta.带练补充 = 带练补充;
   if (学员笔记 !== undefined && 学员笔记 !== (s.note ?? ""))
     delta.学员笔记 = 学员笔记;
   const input = [
@@ -241,7 +247,7 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
           i === 0
             ? "接下来是本轮 B"
             : historyCount
-              ? "接下来是历史第 " + i + " 轮录音"
+              ? "接下来是历史第 " + (带练补充?.原音轮次[i - 1] ?? i) + " 轮录音"
               : "接下来是参考 A",
         text_elements: [],
       },
@@ -305,6 +311,7 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
   const advice = Object.fromEntries(fields.map((k) => [k, parsed[k]]));
   if (学员笔记 !== undefined) s.note = 学员笔记;
   s.at = Date.now();
+  s.tick = performance.now();
   s.count++;
   if (!key || nearCapacity(usage)) await discard(slot);
   return {

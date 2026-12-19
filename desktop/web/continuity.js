@@ -3,19 +3,18 @@ const liveRooms = new Map(),
   ending = new Map();
 const idleMs = 3600000;
 let expiryTimer;
+function idleTime(item) {
+  return Math.max(Date.now() - item.at, performance.now() - item.tick);
+}
 function refreshContextStatus() {
   clearTimeout(expiryTimer);
   currentContext(null);
+  if (guide && !guide.sent && guide.state !== "done") checkGuideContext(guide);
   const label = $("contextStatus");
   if (label) label.textContent = contextStatus();
   if (liveRooms.size) {
-    const oldest = Math.min(
-      ...Array.from(liveRooms.values(), (item) => item.at),
-    );
-    expiryTimer = setTimeout(
-      refreshContextStatus,
-      Math.max(1, oldest + idleMs - Date.now()),
-    );
+    const age = Math.max(...Array.from(liveRooms.values(), idleTime));
+    expiryTimer = setTimeout(refreshContextStatus, Math.max(1, idleMs - age));
   }
 }
 document.addEventListener("visibilitychange", () => {
@@ -47,9 +46,8 @@ function contextSlot(
   return JSON.stringify([id, course, profile]);
 }
 function currentContext(slot = contextSlot()) {
-  const now = Date.now();
   for (const [key, item] of liveRooms)
-    if (now < item.at || now - item.at >= idleMs) liveRooms.delete(key);
+    if (idleTime(item) >= idleMs) liveRooms.delete(key);
   return liveRooms.get(slot);
 }
 function planSession(id, course, profile) {
@@ -95,7 +93,11 @@ function retainContext(task, result) {
   const clips = task.tracks.map((track, i) => {
     const t = byId(track.id);
     const label =
-      i === 0 ? "B" : task.historyCount ? "历史第 " + i + " 轮" : "A";
+      i === 0
+        ? "B"
+        : task.historyCount
+          ? "历史第 " + (task.lesson.带练补充?.原音轮次[i - 1] ?? i) + " 轮"
+          : "A";
     return (
       "第 " +
       result.round +
@@ -112,6 +114,12 @@ function retainContext(task, result) {
     course,
     key: session.key,
     at: Date.now(),
+    tick: performance.now(),
+    audio: new Set([...(prior?.audio || []), ...task.tracks.map((t) => t.id)]),
+    feedback: new Set([
+      ...(prior?.feedback || []),
+      ...(task.feedbackKeys || []),
+    ]),
     round: result.round,
     clips: [...(prior?.clips || []), ...clips],
   });

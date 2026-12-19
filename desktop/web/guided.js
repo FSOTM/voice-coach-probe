@@ -20,6 +20,20 @@ function receiptOf(device) {
 async function receipt() {
   return receiptOf(await invoke("device", { action: "status" }));
 }
+function checkGuideContext(g) {
+  if (guide !== g) return false;
+  if (!g.plan.prior || currentContext(g.plan.slot) === g.plan.prior)
+    return true;
+  if (modal.open && modal.querySelector("[data-action=beginGuide]"))
+    modal.close();
+  teacherErrors.set(
+    g.id,
+    "原会话已失效，已停止自动送审。进度和未提交录音仍可使用。",
+  );
+  stopGuide();
+  if (page === "studio") render();
+  return false;
+}
 function allowed(g) {
   return (
     guide === g &&
@@ -246,7 +260,7 @@ function proposeGuide(resume = null, manual = false) {
  <p>仅提交这一次。整段录音（含截选外部分）、测量和教案将发给 Codex，消耗账户额度。确认后停止自动送审。${room().context ? "本课后续可沿用这段录音。要独立请教，请先关闭连续教学。" : "本次独立请教，不改变原会话。"}</p>`
      : `${sourcePreview(marker)}<p>接下来最多 ${3 - (resume?.turns.length || 0)} 轮。进入等待状态后，新录的整段电脑原音（含截选外部分）、所选测量和教案会自动发给 Codex，消耗账户额度。</p>`
  }
- ${contextPreview(task.prior) || rebuildPreview(proposal)}
+ ${contextPreview(task.prior)}${rebuildPreview(proposal)}
  <p>本轮不附加其他历史、笔记或草稿。反馈留在本地课堂记录。${manual ? "发出前离开练习室将取消本次提交。发出后无法撤回，切页仍会保存反馈。" : (room().context ? "带练和 AI 辅助共用本课会话，练完仍可追问。" : "每轮单独请教，不继承上一遍录音。") + "离开练习室暂停送审，切课或空闲一小时停止自动送审，进度保留。暂停期间不补发。"}</p>
  <details><summary>查看发送的教案、问题与测量范围</summary><pre class="lessonPreview">${esc(JSON.stringify({ ...proposal.profile, 问题: questions, 测量: teacherPack().metrics.map((k) => indicators[k][0]) }, null, 2))}</pre></details>`,
     button("close", "取消", "", "outline") +
@@ -289,7 +303,8 @@ function beginGuide() {
     return;
   }
   const includeText = !!$("grantText")?.checked;
-  const includeAudio = includeText && !!$("grantHistory")?.checked;
+  const includeAudio =
+    !!$("grantHistory")?.checked && (includeText || !$("grantText"));
   if (includeAudio && !p.historyVerified) return;
   if (p.resume && p.resume !== courseProgress())
     return notify("进度已变化，请重新确认");
@@ -335,7 +350,7 @@ function submitSaved(g, t) {
   return sendGuided(g, t, null, null);
 }
 async function armGuide(g) {
-  if (g.once || !allowed(g)) return;
+  if (g.once || !allowed(g) || !checkGuideContext(g)) return;
   teacherErrors.delete(g.id);
   const ticket = (g.ticket = {});
   g.reason = "";
@@ -379,6 +394,7 @@ async function armGuide(g) {
     if (!guideInView() || modal.open)
       throw Error("请保持顶部带练状态和暂停按钮可见。");
     ticket.opened = Math.max(beforePaint, Date.now());
+    if (!checkGuideContext(g)) return;
     g.state = "ready";
     render();
   } catch (e) {
@@ -470,12 +486,21 @@ async function sendGuided(g, t, ticket, upload) {
       测量: task.lesson.测量.map(({ 音轨, 整段测量 }) => ({ 音轨, 整段测量 })),
       问题: question,
     };
-    if (g.includeText) task.lesson.近期对话 = recoveryText(g.turns);
+    const feedback = g.includeText ? recoveryText(g.turns, g.textRounds) : [];
+    if (g.includeText)
+      task.feedbackKeys = g.textRounds.map((n) => feedbackKey(g.turns[n - 1]));
+    if (task.prior && (g.includeText || g.includeAudio)) {
+      task.lesson.带练补充 = {
+        反馈: feedback,
+        原音轮次: g.includeAudio ? g.audioRounds : [],
+      };
+    } else if (g.includeText) task.lesson.近期对话 = feedback;
     if (g.includeAudio) {
-      if (!g.turns.every((h) => canReplay(h, g.course)))
+      const selected = g.audioRounds.map((n) => g.turns[n - 1]);
+      if (!selected.every((h) => canReplay(h, g.course)))
         throw Error("原音不可用，请结束后选择仅用文字恢复");
-      task.historyCount = g.turns.length;
-      task.tracks.push(...g.turns.map((h) => ({ id: h.track })));
+      task.historyCount = selected.length;
+      task.tracks.push(...selected.map((h) => ({ id: h.track })));
       task.lesson.本轮输入 =
         "第一条是本轮 B，后面依次是已授权的往轮原音。请按轮次比较。";
     }
@@ -519,6 +544,7 @@ async function sendGuided(g, t, ticket, upload) {
     g.turns.push(turn);
     g.includeText = g.includeAudio = false;
     g.plan.prior = g.plan.session.key ? liveRooms.get(g.plan.slot) : null;
+    g.plan.prior?.feedback.add(feedbackKey(turn));
     checkpoint(r, g);
     r.turns.push(turn);
     r.turns = r.turns.slice(-24);
