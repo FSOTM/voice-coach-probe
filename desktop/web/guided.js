@@ -532,6 +532,9 @@ async function sendGuided(g, t, ticket, upload) {
       return true;
     };
     const result = await askTeacher(task);
+    // Only an on-time reply counts as activity. Disk I/O must never extend a grant.
+    const late = grantExpired(g);
+    if (guide === g && !g.once && g.turns.length < 2 && !late) renewGrant(g);
     const turn = {
       at: Date.now(),
       title: task.title,
@@ -569,7 +572,7 @@ async function sendGuided(g, t, ticket, upload) {
     }
     g.sent = false;
     // A late reply is valid evidence, never a fresh grant after sleep or clock correction.
-    if (!g.once && g.turns.length < 3 && grantExpired(g)) {
+    if (!g.once && g.turns.length < 3 && (late || grantExpired(g))) {
       stopGuide();
       notify(
         saved
@@ -578,7 +581,6 @@ async function sendGuided(g, t, ticket, upload) {
       );
       return;
     }
-    if (g.turns.length < 3 && !g.once) renewGrant(g);
     if (g.turns.length === 3) {
       g.reason = "";
       g.state = "done";

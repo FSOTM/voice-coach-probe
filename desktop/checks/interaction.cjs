@@ -1829,6 +1829,44 @@ function tone(hz) {
     );
     await upload();
     assert.equal(await p.evaluate(() => askCount), 6);
+    // With continuity off, the grant alone must expire an hour after the reply.
+    await p.uncheck("#teacherContext");
+    await p.evaluate(() => schoolSave);
+    await startLead();
+    await p.evaluate(() => schoolSave);
+    await upload();
+    await p.waitForFunction(() => askCount === 7);
+    await p.evaluate(() => {
+      const invoke = window.__TAURI__.core.invoke;
+      window.__TAURI__.core.invoke = async (cmd, args) => {
+        if (cmd === "coach_save") {
+          window.__TAURI__.core.invoke = invoke;
+          await new Promise((resolve) => (window.finishWrite = resolve));
+        }
+        return invoke(cmd, args);
+      };
+      finishTest();
+    });
+    await p.waitForFunction(() => !!window.finishWrite);
+    await p.clock.fastForward(10 * 60000);
+    await p.evaluate(() => finishWrite());
+    await p.waitForFunction(() => !pendingLessons.size);
+    assert(
+      await p.evaluate(
+        () =>
+          guide?.state === "ready" && guide.until - Date.now() <= 50 * 60000,
+      ),
+    );
+    await p.clock.fastForward(51 * 60000);
+    assert(
+      await p.evaluate(
+        () =>
+          !guide &&
+          !guideTicket() &&
+          askCount === 7 &&
+          courseProgress().turns.length === 1,
+      ),
+    );
     console.log(
       "Desktop UI checks passed: 9 pages, teacher isolation, consent, audio modes, presets, acoustic comparison and trends, microphone and phone events, file import, favorites, reference and A/B, theme and revocation.",
     );
