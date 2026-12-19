@@ -155,13 +155,18 @@ fn coach_save(state: State<'_, Studio>, data: String) -> Res<()> {
     state.db()?.put("coach.v1", &data)
 }
 #[tauri::command]
-async fn coach_forget(teacher: String) -> Res<()> {
-    if teacher.is_empty() || teacher.len() > 64 {
+async fn coach_forget(teacher: String, key: Option<String>) -> Res<()> {
+    if teacher.is_empty()
+        || teacher.len() > 64
+        || key.as_ref().is_some_and(|k| k.is_empty() || k.len() > 64)
+    {
         return Err("课堂标识无效".into());
     }
-    tauri::async_runtime::spawn_blocking(move || crate::coach::run(json!({"forget":teacher})))
-        .await
-        .map_err(err)??;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::coach::run(json!({"forget":teacher,"key":key}))
+    })
+    .await
+    .map_err(err)??;
     Ok(())
 }
 #[tauri::command]

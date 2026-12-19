@@ -154,28 +154,77 @@ test("invalid feedback closes only that classroom", opts, async (t) => {
   assert.equal((await ask("second", "retry")).reused, false);
   await close();
 });
-test("single-use releases old and temporary audio threads", opts, async (t) => {
-  const { ask, close } = fixture(t);
-  await ask("actor", "one", "k", ["Qg=="]);
-  const isolated = await ask("actor", "two", "", ["QQ=="]);
-  assert(!isolated.reused && !isolated.active);
-  assert.equal((await ask("actor", "three", "k")).reused, false);
-  const [old, once, next] = await close();
-  assert.deepEqual(once.closed, [old.threadId]);
-  assert.deepEqual(next.closed, [old.threadId, once.threadId]);
-});
+test(
+  "single-use releases only temporary audio, preserving the original classroom",
+  opts,
+  async (t) => {
+    const { ask, close } = fixture(t);
+    await ask("actor", "one", "k", ["Qg=="]);
+    const isolated = await ask("actor", "two", "", ["QQ=="]);
+    assert(!isolated.reused && !isolated.active);
+    assert.equal((await ask("actor", "three", "k")).reused, true);
+    const [old, once, next] = await close();
+    assert.notEqual(old.threadId, once.threadId);
+    assert.equal(next.threadId, old.threadId);
+    assert.deepEqual(once.closed, []);
+    assert.deepEqual(next.closed, [once.threadId]);
+    assert.equal(next.input.length, 1);
+  },
+);
 for (const telemetry of ["missing", "partial"])
   test(
-    "24 turns with " + telemetry + " telemetry trigger a new classroom",
+    "24 local records with " +
+      telemetry +
+      " telemetry do not limit a classroom",
     opts,
     async (t) => {
       const { ask, close } = fixture(t);
       for (let i = 1; i <= 24; i++)
-        assert.equal((await ask("actor", telemetry)).active, i < 24);
-      assert.equal((await ask("actor", "missing")).round, 1);
+        assert.equal((await ask("actor", telemetry)).active, true);
+      assert.equal((await ask("actor", "missing")).round, 25);
       await close();
     },
   );
+test(
+  "same teacher, different courses, guided and assisted modes, note deltas and reset",
+  opts,
+  async (t) => {
+    const { ask, setTime, close } = fixture(t);
+    const send = (key, fields = {}) =>
+      ask("actor", "custom", key, [], {
+        lesson: { 专业: "actor", 问题: "continue", ...fields },
+      });
+    await send("a", { 学员笔记: "private", 教学记忆: "memory" });
+    await send("b");
+    setTime(3500000);
+    assert.equal((await send("a", { 要求原会话: true })).round, 2);
+    setTime(3700000);
+    assert.equal(
+      (await send("a", { 要求原会话: true, 学员笔记: "private" })).round,
+      3,
+    );
+    assert.equal(
+      (await send("a", { 要求原会话: true, 学员笔记: "changed" })).round,
+      4,
+    );
+    await send("b");
+    await ask("actor", "targeted", "", [], { forget: "actor", key: "b" });
+    assert.equal((await send("a", { 要求原会话: true })).round, 5);
+    assert((await send("b", { 要求原会话: true })).error);
+    await ask("actor", "forget");
+    assert((await send("a", { 要求原会话: true })).error);
+    const rows = await close();
+    assert.equal(rows.length, 7);
+    for (const i of [2, 3, 4, 6])
+      assert.equal(rows[i].threadId, rows[0].threadId);
+    assert.notEqual(rows[1].threadId, rows[5].threadId);
+    assert(!JSON.stringify(rows.slice(1)).includes("private"));
+    assert.deepEqual(JSON.parse(rows[4].input[0].text), {
+      问题: "continue",
+      学员笔记: "changed",
+    });
+  },
+);
 test(
   "failed turns leave other teachers live; late answers stay isolated",
   opts,
