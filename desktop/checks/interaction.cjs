@@ -1789,6 +1789,20 @@ function tone(hz) {
     await p.clock.fastForward(60000);
     assert(await p.evaluate(() => !guide && !guideTicket() && askCount === 4));
     assert.match(await p.innerText(".discussion"), /已失效/);
+    // A wall-clock jump can expire a retained conversation before the newer grant.
+    await mode("assist");
+    await click("reviewLesson");
+    await click("sendLesson");
+    await p.waitForFunction(() => askCount === 5);
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    await p.clock.fastForward(30 * 60000);
+    await mode("lead");
+    await startLead();
+    await p.clock.setSystemTime(
+      new Date(await p.evaluate(() => Date.now() + 35 * 60000)),
+    );
+    assert(await p.evaluate(() => !guideTicket() && !guide && askCount === 5));
     console.log(
       "Desktop UI checks passed: 9 pages, teacher isolation, consent, audio modes, presets, acoustic comparison and trends, microphone and phone events, file import, favorites, reference and A/B, theme and revocation.",
     );

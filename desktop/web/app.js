@@ -1488,7 +1488,12 @@ async function init() {
     else {
       // A damaged preview must not disable phone discovery or inbox polling.
       setInterval(checkPhone, 7000);
-      setInterval(() => sync(), 3500);
+      setInterval(() => {
+        // A wall-clock correction or system sleep may precede the idle timer.
+        if (guide && !guide.sent && guide.state !== "done")
+          checkGuideContext(guide);
+        sync();
+      }, 3500);
       if (picked) {
         const id = picked;
         try {

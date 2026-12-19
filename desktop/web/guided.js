@@ -20,15 +20,24 @@ function receiptOf(device) {
 async function receipt() {
   return receiptOf(await invoke("device", { action: "status" }));
 }
+function grantExpired(g) {
+  return Date.now() >= g.until || performance.now() - g.start >= idleMs;
+}
 function checkGuideContext(g) {
   if (guide !== g) return false;
-  if (!g.plan.prior || currentContext(g.plan.slot) === g.plan.prior)
+  const expired = grantExpired(g);
+  if (
+    !expired &&
+    (!g.plan.prior || currentContext(g.plan.slot) === g.plan.prior)
+  )
     return true;
   if (modal.open && modal.querySelector("[data-action=beginGuide]"))
     modal.close();
   teacherErrors.set(
     g.id,
-    "原会话已失效，已停止自动送审。进度和未提交录音仍可使用。",
+    expired
+      ? "授权已过期，已停止自动送审。进度和录音已保留。"
+      : "原会话已失效，已停止自动送审。进度和未提交录音仍可使用。",
   );
   stopGuide();
   if (page === "studio") render();
@@ -43,8 +52,7 @@ function allowed(g) {
     school.active === g.id &&
     prefs.lesson === g.course &&
     !document.hidden &&
-    Date.now() < g.until &&
-    performance.now() - g.start < idleMs
+    !grantExpired(g)
   );
 }
 function renewGrant(g) {
@@ -350,7 +358,7 @@ function submitSaved(g, t) {
   return sendGuided(g, t, null, null);
 }
 async function armGuide(g) {
-  if (g.once || !allowed(g) || !checkGuideContext(g)) return;
+  if (g.once || !checkGuideContext(g) || !allowed(g)) return;
   teacherErrors.delete(g.id);
   const ticket = (g.ticket = {});
   g.reason = "";
@@ -404,7 +412,7 @@ async function armGuide(g) {
   }
 }
 function guideTicket() {
-  return guide && allowed(guide) && guide.state === "ready"
+  return guide?.state === "ready" && checkGuideContext(guide) && allowed(guide)
     ? guide.ticket
     : null;
 }
