@@ -119,7 +119,7 @@ function studioCoach() {
  <h3 class="row">${icon("Sparkles", 17)} 课堂对话</h3>
  <div class="tipbox">${esc(u.check)}</div><div class="row prompts">${button("hint", "做不到怎么办？", "", "pale")}${button("teacherDoc", "专业资料", "", "textbtn")}</div>`
  }
- ${busy ? '<p class="thinking">正在请教老师…</p>' : ""}
+ ${busy ? `<p class="thinking">${lead && !guide?.sent ? "正在处理本轮操作…" : "正在请教老师…"}</p>` : ""}
  ${lead ? guideFeedback() : latest ? teacherAdvice(latest) : ""}</div>
  <div class="coachActions">${
    lead

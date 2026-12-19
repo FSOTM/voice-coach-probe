@@ -1504,6 +1504,42 @@ function tone(hz) {
     await p.waitForFunction(() => !recorder);
     assert.equal(await p.evaluate(() => askCount), 1);
     await click("useSaved");
+    const goodB = await p.evaluate(() => prefs.b);
+    const brokenCandidate = await p.evaluate(
+      (id) =>
+        [...document.querySelectorAll("#savedTake option")].find(
+          (option) => option.value !== id,
+        ).value,
+      goodB,
+    );
+    await p.selectOption("#savedTake", brokenCandidate);
+    await p.evaluate(
+      (id) => sessionStorage.setItem("broken", id),
+      brokenCandidate,
+    );
+    await click("beginGuide");
+    await p.waitForFunction(() => !pendingLessons.size && !modal.open);
+    assert(
+      await p.evaluate(
+        (id) =>
+          prefs.b === id &&
+          !guide &&
+          askCount === 1 &&
+          courseProgress().turns.length === 1,
+        goodB,
+      ),
+    );
+    await click("useSaved");
+    assert.equal(
+      await p
+        .locator('#savedTake option[value="' + brokenCandidate + '"]')
+        .count(),
+      0,
+    );
+    await p.keyboard.press("Escape");
+    await p.evaluate(() => render());
+    assert.match(await p.innerText(".discussion"), /无法读取这条录音/);
+    await click("useSaved");
     await p.evaluate(() => {
       const invoke = window.__TAURI__.core.invoke;
       window.__TAURI__.core.invoke = async (cmd, args) => {
@@ -1521,6 +1557,9 @@ function tone(hz) {
     await nav("studio");
     assert.equal(await p.locator("[data-action=resumeGuide]").count(), 0);
     assert.match(await p.innerText(".discussion"), /本轮未提交/);
+    await click("useSaved");
+    assert.match(await p.innerText("#notice"), /上一项操作尚未结束/);
+    assert(await p.evaluate(() => !modal.open && askCount === 1));
     await p.evaluate(() => releaseSubmission());
     await p.waitForFunction(() => !pendingLessons.size);
     assert(

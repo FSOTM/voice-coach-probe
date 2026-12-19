@@ -189,14 +189,13 @@ function sourcePreview(marker) {
     <div id="deviceError" role="alert"></div></section>`;
 }
 function proposeGuide(resume = null, manual = false) {
-  if (pendingLessons.size) return notify("请等老师回复后再开始");
+  if (pendingLessons.size) return notify("上一项操作尚未结束，请稍后重试");
   const choices = manual ? availableTakes(resume?.turns || []) : [];
   if (manual && !choices.length) return notify("本课没有可补交的录音");
   if (manual && guide?.state === "ready")
     pauseGuide("自动送审已暂停。取消补交后可继续上课。");
   const live = manual && guide?.requireLive ? guide : null;
   const task = buildLesson("text");
-  teacherErrors.delete(task.id);
   const { 专业, 教学方法, 语气, 本节 } = task.lesson;
   const questions = [
     "这是三轮带练的第一轮。听这一遍，从台词中指出一处具体证据，只给一个下一步动作。若课题为对谁说这句话，下一遍改为对久别重逢的朋友说。",
@@ -322,6 +321,7 @@ function beginGuide() {
 }
 function submitSaved(g, t) {
   stop();
+  teacherErrors.delete(g.id);
   g.once = true;
   g.phone = false;
   g.received = null;
