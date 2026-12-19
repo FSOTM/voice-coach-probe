@@ -78,7 +78,23 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
         return Err("课堂标识无效".into());
     }
     let history = header.history_count;
-    if history > 2
+    if let Some(extra) = header.lesson.get("带练补充") {
+        let rounds = extra["原音轮次"].as_array().ok_or("缺少历史轮次")?;
+        let feedback = extra["反馈"].as_array().ok_or("缺少补充反馈范围")?;
+        let valid = |ids: Vec<Option<u64>>| {
+            matches!(ids.as_slice(), [] | [Some(1 | 2)] | [Some(1), Some(2)])
+        };
+        if header.guided_source.is_none()
+            || header.session.key.is_empty()
+            || header.lesson["要求原会话"] != true
+            || header.lesson.get("近期对话").is_some()
+            || rounds.len() != history
+            || !valid(rounds.iter().map(Value::as_u64).collect())
+            || !valid(feedback.iter().map(|item| item["轮次"].as_u64()).collect())
+        {
+            return Err("补充材料与原会话或轮次不一致".into());
+        }
+    } else if history > 2
         || (history > 0
             && (header.guided_source.is_none()
                 || header.lesson["近期对话"].as_array().map(Vec::len) != Some(history)))
@@ -582,6 +598,25 @@ mod tests {
         let p = packet(3, 2, Some("mic")).unwrap();
         assert_eq!(p["historyCount"], 2);
         assert_eq!(p["audio"].as_array().unwrap().len(), 3);
+    }
+    #[test]
+    fn supplements_require_a_live_guided_request_and_ordered_rounds() {
+        let packet = |ids: Vec<u8>, count: usize, live: bool| {
+            let header=json!({"session":{"teacher":"actor","key":"k"},"guidedSource":"saved",
+                "historyCount":count,"lesson":{"要求原会话":live,"带练补充":{"反馈":[],"原音轮次":ids}},
+                "lengths":vec![4800;count+1]}).to_string();
+            let mut bytes = (header.len() as u32).to_le_bytes().to_vec();
+            bytes.extend(header.as_bytes());
+            bytes.resize(bytes.len() + 4800 * (count + 1), 0);
+            coach_packet(&bytes)
+        };
+        assert!(packet(vec![2], 1, true).is_ok());
+        assert!(packet(vec![1, 2], 2, true).is_ok());
+        assert!(packet(vec![1], 1, false).is_err());
+        assert!(packet(vec![1, 1], 2, true).is_err());
+        assert!(packet(vec![2, 1], 2, true).is_err());
+        assert!(packet(vec![1], 2, true).is_err());
+        assert!(packet(vec![3], 1, true).is_err());
     }
     #[test]
     fn damaged_preferences_are_not_a_first_run() {

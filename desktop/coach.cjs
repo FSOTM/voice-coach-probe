@@ -1,4 +1,4 @@
-// One private stdio server. Rust serializes requests, each teacher owns a thread.
+// One private stdio server. Thread identity is independent of sending permissions.
 const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
@@ -126,44 +126,81 @@ async function connect() {
   child.on("close", () => shutdown(rejectMessage));
   createInterface({ input: child.stdout }).on("line", receive);
   await rpc("initialize", {
-    clientInfo: { name: "voicelink_studio", version: "1.7.0" },
+    clientInfo: { name: "voicelink_studio", version: "1.8.0" },
     capabilities: { experimentalApi: true },
   });
   child.stdin.write(JSON.stringify({ method: "initialized" }) + "\n");
 }
-async function discard(teacher) {
-  const session = rooms.get(teacher);
+async function discard(slot) {
+  const session = rooms.get(slot);
   if (!session) return;
-  rooms.delete(teacher);
+  rooms.delete(slot);
   await rpc("thread/unsubscribe", { threadId: session.threadId });
 }
 function expired(s) {
-  const age = Date.now() - s.at;
-  return age < 0 || age >= idleMs;
+  return Math.max(Date.now() - s.at, performance.now() - s.tick) >= idleMs;
 }
 async function sweep() {
-  for (const [teacher, s] of rooms) if (expired(s)) await discard(teacher);
+  for (const [slot, s] of rooms) if (expired(s)) await discard(slot);
+}
+function cacheUsage(usage) {
+  const last = usage?.last;
+  return last
+    ? {
+        input: last.inputTokens,
+        cached: last.cachedInputTokens,
+        write: last.cacheWriteInputTokens,
+        output: last.outputTokens,
+        window: usage.modelContextWindow,
+      }
+    : null;
+}
+function nearCapacity(usage) {
+  const limit = usage?.modelContextWindow;
+  const used = usage?.last?.totalTokens;
+  return (
+    Number.isFinite(limit) &&
+    limit > 0 &&
+    Number.isFinite(used) &&
+    used >= limit * 0.8
+  );
 }
 async function ask({ session, lesson, audio, historyCount = 0 }) {
   const { teacher, key } = session;
   const started = Date.now();
   if (!child) await connect();
   await sweep();
-  let s = rooms.get(teacher);
-  const { 本轮输入, 测量, 问题, 近期对话, 教学记忆, 要求原会话, ...profile } =
-    lesson;
+  // An empty key is reserved for an isolated request, never the parked session.
+  const slot = JSON.stringify([teacher, key]);
+  let s = rooms.get(slot);
+  const {
+    本轮输入,
+    测量,
+    问题,
+    近期对话,
+    教学记忆,
+    要求原会话,
+    学员笔记,
+    带练补充,
+    ...profile
+  } = lesson;
   const signature = JSON.stringify(profile);
-  if (s && (!key || s.key !== key || s.signature !== signature)) {
-    await discard(teacher);
+  if (s && (!key || s.signature !== signature)) {
+    await discard(slot);
     s = null;
   }
   const reused = !!s;
   if (要求原会话 && !reused)
     return {
-      error: "原会话已失效，未发送本轮。请确认续课范围后再录。",
+      error: "原会话已失效，本轮未发给模型。请重新预览，可选用已保存的录音。",
       ended: true,
     };
-  if (historyCount && (reused || historyCount !== audio.length - 1))
+  if (
+    (带练补充 &&
+      (!要求原会话 || !reused || 带练补充.原音轮次?.length !== historyCount)) ||
+    (historyCount &&
+      ((reused && !带练补充) || historyCount !== audio.length - 1))
+  )
     return { error: "请重新确认续课范围", ended: true };
   if (!s) {
     const result = await rpc("thread/start", {
@@ -183,17 +220,22 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
       throw Error();
     s = {
       threadId: result.thread.id,
+      teacher,
       model: result.model,
       key,
       signature,
       count: 0,
     };
-    rooms.set(teacher, s);
+    rooms.set(slot, s);
   }
+  const delta = { 本轮输入, 测量, 问题 };
+  if (带练补充) delta.带练补充 = 带练补充;
+  if (学员笔记 !== undefined && 学员笔记 !== (s.note ?? ""))
+    delta.学员笔记 = 学员笔记;
   const input = [
     {
       type: "text",
-      text: JSON.stringify(reused ? { 本轮输入, 测量, 问题 } : lesson),
+      text: JSON.stringify(reused ? delta : lesson),
       text_elements: [],
     },
   ];
@@ -205,7 +247,7 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
           i === 0
             ? "接下来是本轮 B"
             : historyCount
-              ? "接下来是历史第 " + i + " 轮录音"
+              ? "接下来是历史第 " + (带练补充?.原音轮次[i - 1] ?? i) + " 轮录音"
               : "接下来是参考 A",
         text_elements: [],
       },
@@ -236,7 +278,7 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
   if (turn && turn.id !== startedTurn.turn.id) throw Error();
   if (!turn || turn.status !== "completed") {
     current = null;
-    await discard(teacher);
+    await discard(slot);
     return {
       error: "本轮未完成，请检查网络、额度与附件后重新预览。",
       ended: true,
@@ -260,41 +302,26 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
         parsed[k].length <= 1200,
     )
   ) {
-    await discard(teacher);
+    await discard(slot);
     return {
       error: "老师回复格式不完整，未保存本轮。请重新预览后再试。",
       ended: true,
     };
   }
   const advice = Object.fromEntries(fields.map((k) => [k, parsed[k]]));
-  const last = usage?.last;
+  if (学员笔记 !== undefined) s.note = 学员笔记;
   s.at = Date.now();
+  s.tick = performance.now();
   s.count++;
-  const measured =
-    Number.isFinite(usage?.modelContextWindow) &&
-    usage.modelContextWindow > 0 &&
-    Number.isFinite(last?.totalTokens) &&
-    last.totalTokens > 0;
-  const full = measured
-    ? last.totalTokens >= usage.modelContextWindow * 0.8
-    : s.count >= 24;
-  if (!key || full) await discard(teacher);
+  if (!key || nearCapacity(usage)) await discard(slot);
   return {
     model: s.model,
     advice,
     reused,
-    active: rooms.has(teacher),
+    active: rooms.has(slot),
     round: s.count,
     elapsedMs: s.at - started,
-    usage: last
-      ? {
-          input: last.inputTokens,
-          cached: last.cachedInputTokens,
-          write: last.cacheWriteInputTokens,
-          output: last.outputTokens,
-          window: usage.modelContextWindow,
-        }
-      : null,
+    usage: cacheUsage(usage),
   };
 }
 let queue = Promise.resolve();
@@ -319,7 +346,12 @@ lines.on("line", (line) =>
   enqueue(async () => {
     const data = JSON.parse(line);
     if (data.forget) {
-      await discard(data.forget);
+      for (const [slot, s] of rooms)
+        if (
+          s.teacher === data.forget &&
+          (data.key == null || data.key === s.key)
+        )
+          await discard(slot);
       reply({ ok: true });
     } else reply(await ask(data));
   }),

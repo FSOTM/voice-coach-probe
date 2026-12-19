@@ -446,15 +446,42 @@ function tone(hz) {
     await p.evaluate(() => finishTest());
     await p.waitForFunction(() => !pendingLessons.size);
     const actorKey = await p.evaluate(() => lastAsk.session.key);
-    assert.equal(
-      await p.evaluate(() => liveRooms.get("actor").clips.length),
-      2,
-    );
+    assert.equal(await p.evaluate(() => currentContext().clips.length), 2);
     await click("reviewLesson");
     assert((await p.textContent(".dbody")).includes("历史录音包括"));
     assert.equal(await p.evaluate(() => review.session.key), actorKey);
     assert.equal(await p.evaluate(() => review.tracks.length), 0);
     await click("close");
+    await p.uncheck("#teacherContext");
+    assert(
+      await p.evaluate(
+        () => !buildLesson("text").prior && !buildLesson("text").session.key,
+      ),
+    );
+    await p.check("#teacherContext");
+    assert.equal(
+      await p.evaluate(() => buildLesson("text").prior.key),
+      actorKey,
+    );
+    await p.fill("#teacherQuestion", "only-on-course-zero");
+    await p.selectOption("#sendMode", "listen");
+    await p.selectOption("#teacherUnit", "1");
+    assert.equal(await p.inputValue("#teacherQuestion"), "");
+    assert.equal(await p.inputValue("#sendMode"), "text");
+    assert(
+      await p.evaluate(
+        () =>
+          !buildLesson("text").prior &&
+          !buildLesson("text").lesson.近期对话.length,
+      ),
+    );
+    await p.selectOption("#teacherUnit", "0");
+    assert.equal(await p.inputValue("#teacherQuestion"), "only-on-course-zero");
+    await p.fill("#teacherQuestion", "");
+    assert.equal(
+      await p.evaluate(() => buildLesson("text").prior.key),
+      actorKey,
+    );
     await p.evaluate(() => {
       const t = room().turns[0];
       room().turns.push({ ...t, at: t.at - 10000, question: "earlier-clock" });
@@ -852,7 +879,7 @@ function tone(hz) {
       room().memory = "unsent-memory";
     });
     await startLead();
-    const classSession = await p.evaluate(() => guide.key);
+    const classSession = await p.evaluate(() => guide.plan.session.key);
     assert(classSession);
     for (let i = 0; i < 3; i++) {
       if (i === 1) {
@@ -870,6 +897,7 @@ function tone(hz) {
       assert.deepEqual(Object.keys(sent.lesson.测量[0]), ["音轨", "整段测量"]);
       assert.equal(sent.session.teacher, "actor");
       assert.equal(sent.session.key, classSession);
+      if (i > 0) assert.equal(sent.lesson.要求原会话, true);
       assert.equal(
         sent.guidedSource,
         i === 1 ? "mic" : await p.evaluate(() => marker),
@@ -1394,6 +1422,30 @@ function tone(hz) {
         savedTake,
       ),
     );
+    await click("followUp");
+    assert.equal(await p.inputValue("#sendMode"), "text");
+    await click("reviewLesson");
+    assert(
+      await p.evaluate(
+        () =>
+          review.session.key === lastAsk.session.key &&
+          review.prior.clips.length === 3 &&
+          !review.tracks.length,
+      ),
+    );
+    await click("sendLesson");
+    await p.waitForFunction(() => askCount === 2);
+    assert(
+      await p.evaluate(
+        (key) =>
+          lastAsk.session.key === key &&
+          lastAsk.lesson.要求原会话 &&
+          !lastAsk.lengths.length,
+        single.session.key,
+      ),
+    );
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
     await p.evaluate((s) => sessionStorage.setItem("school", s), initialSchool);
     await p.reload();
     await p.waitForFunction(() => window.report?.ready);
@@ -1595,7 +1647,7 @@ function tone(hz) {
     await upload();
     assert.equal(await p.evaluate(() => askCount), 2);
     await startLead();
-    const hotKey = await p.evaluate(() => guide.key);
+    const hotKey = await p.evaluate(() => guide.plan.session.key);
     await upload();
     await p.waitForFunction(() => askCount === 3);
     await p.evaluate(() => finishTest());
@@ -1626,6 +1678,193 @@ function tone(hz) {
     assert(
       await p.evaluate(
         () => !guide && askCount === 4 && courseProgress().turns.length === 2,
+      ),
+    );
+    await p.uncheck("#teacherContext");
+    await startLead();
+    for (const count of [5, 6]) {
+      await upload();
+      await p.waitForFunction((n) => askCount === n, count);
+      assert(
+        await p.evaluate(
+          () => lastAsk.session.key === "" && !lastAsk.lesson.要求原会话,
+        ),
+      );
+      await p.evaluate(() => finishTest());
+      await p.waitForFunction(() => !pendingLessons.size);
+    }
+    await click("finishGuide");
+    await p.check("#teacherContext");
+    assert.equal(await p.evaluate(() => buildLesson("text").prior.key), hotKey);
+    await mode("assist");
+    await p.selectOption("#sendMode", "listen");
+    await click("reviewLesson");
+    await click("sendOnce");
+    await p.waitForFunction(() => askCount === 7);
+    assert(
+      await p.evaluate(
+        () =>
+          !lastAsk.session.key &&
+          !lastAsk.lesson.要求原会话 &&
+          !lastAsk.lesson.近期对话.length,
+      ),
+    );
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    assert.equal(await p.evaluate(() => buildLesson("text").prior.key), hotKey);
+    // A response crossing the original one-hour boundary must preserve the grant.
+    await p.clock.install();
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
+    await mode("lead");
+    await startLead();
+    const orderedKey = await p.evaluate(() => guide.plan.session.key);
+    await p.clock.fastForward(59 * 60000);
+    await upload();
+    await p.waitForFunction(() => window.askCount === 1);
+    await p.clock.fastForward(2 * 60000);
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => guide?.state === "ready");
+    assert.equal(await p.evaluate(() => currentContext().key), orderedKey);
+    await click("pauseGuide");
+    await upload();
+    await p.clock.fastForward(59 * 60000);
+    await click("useSaved");
+    assert.equal(await p.locator("#grantHistory").count(), 0);
+    await p.clock.fastForward(60000);
+    assert(
+      await p.evaluate(
+        () => !modal.open && !guide && !currentContext() && askCount === 1,
+      ),
+    );
+    assert.match(await p.innerText("#contextStatus"), /新开会话/);
+    // A live text-only classroom does not imply coverage of the saved lesson.
+    await mode("assist");
+    await click("reviewLesson");
+    await click("sendLesson");
+    await p.waitForFunction(() => askCount === 2);
+    const freshKey = await p.evaluate(() => lastAsk.session.key);
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    await mode("lead");
+    await click("useSaved");
+    assert(
+      !(await p.isChecked("#grantHistory")) &&
+        !(await p.isChecked("#grantText")),
+    );
+    await p.check("#grantText");
+    await click("beginGuide");
+    await p.waitForFunction(() => askCount === 3);
+    assert(
+      await p.evaluate(
+        (key) =>
+          lastAsk.session.key === key &&
+          lastAsk.lesson.带练补充.反馈[0].轮次 === 1 &&
+          lastAsk.lengths.length === 1,
+        freshKey,
+      ),
+    );
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    await upload();
+    await click("useSaved");
+    assert.equal(await p.locator("#grantText").count(), 0);
+    await p.check("#grantHistory");
+    await click("beginGuide");
+    await p.waitForFunction(() => askCount === 4);
+    assert.deepEqual(await p.evaluate(() => lastAsk.lesson.带练补充), {
+      原音轮次: [1],
+      反馈: [],
+    });
+    assert(
+      await p.evaluate(
+        (key) => lastAsk.session.key === key && lastAsk.lengths.length === 2,
+        freshKey,
+      ),
+    );
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    await p.clock.fastForward(59 * 60000);
+    await startLead();
+    await p.clock.fastForward(60000);
+    assert(await p.evaluate(() => !guide && !guideTicket() && askCount === 4));
+    assert.match(await p.innerText(".discussion"), /已失效/);
+    // A wall-clock jump can expire a retained conversation before the newer grant.
+    await mode("assist");
+    await click("reviewLesson");
+    await click("sendLesson");
+    await p.waitForFunction(() => askCount === 5);
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    await p.clock.fastForward(30 * 60000);
+    await mode("lead");
+    await startLead();
+    await p.clock.setSystemTime(
+      new Date(await p.evaluate(() => Date.now() + 35 * 60000)),
+    );
+    assert(await p.evaluate(() => !guideTicket() && !guide && askCount === 5));
+    await startLead();
+    await upload();
+    await p.waitForFunction(() => askCount === 6);
+    const sentKey = await p.evaluate(() => lastAsk.session.key);
+    await p.clock.setSystemTime(
+      new Date(await p.evaluate(() => Date.now() + 61 * 60000)),
+    );
+    await p.evaluate(() => (window.fullDisk = true));
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => !pendingLessons.size);
+    assert.match(await p.innerText("#notice"), /记录未保存/);
+    await p.evaluate(() => (window.fullDisk = false));
+    await click("retrySchool");
+    await p.waitForFunction(() => !saveFailed);
+    assert(
+      await p.evaluate(
+        (key) =>
+          !guide &&
+          !guideTicket() &&
+          currentContext()?.key === key &&
+          courseProgress().turns.length === 1,
+        sentKey,
+      ),
+    );
+    await upload();
+    assert.equal(await p.evaluate(() => askCount), 6);
+    // With continuity off, the grant alone must expire an hour after the reply.
+    await p.uncheck("#teacherContext");
+    await p.evaluate(() => schoolSave);
+    await startLead();
+    await p.evaluate(() => schoolSave);
+    await upload();
+    await p.waitForFunction(() => askCount === 7);
+    await p.evaluate(() => {
+      const invoke = window.__TAURI__.core.invoke;
+      window.__TAURI__.core.invoke = async (cmd, args) => {
+        if (cmd === "coach_save") {
+          window.__TAURI__.core.invoke = invoke;
+          await new Promise((resolve) => (window.finishWrite = resolve));
+        }
+        return invoke(cmd, args);
+      };
+      finishTest();
+    });
+    await p.waitForFunction(() => !!window.finishWrite);
+    await p.clock.fastForward(10 * 60000);
+    await p.evaluate(() => finishWrite());
+    await p.waitForFunction(() => !pendingLessons.size);
+    assert(
+      await p.evaluate(
+        () =>
+          guide?.state === "ready" && guide.until - Date.now() <= 50 * 60000,
+      ),
+    );
+    await p.clock.fastForward(51 * 60000);
+    assert(
+      await p.evaluate(
+        () =>
+          !guide &&
+          !guideTicket() &&
+          askCount === 7 &&
+          courseProgress().turns.length === 1,
       ),
     );
     console.log(

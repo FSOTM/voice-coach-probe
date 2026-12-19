@@ -255,7 +255,7 @@ function shell() {
  <div class="section-label">训练</div>${["classroom", "plans", "growth"].map(nav).join("")}
  <div class="section-label">管理</div>${["devices", "settings"].map(nav).join("")}</nav>
  <div class="sidebottom"><button class="sidebtn" data-action="companion" aria-pressed="${prefs.friend}" title="切换日系陪伴模式">${icon("Flower2", 19)}<span>陪伴模式</span><em class="switch-art ${prefs.friend ? "yes" : ""}"></em></button>
- <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.7.0</small></div></div></div></aside>
+ <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.8.0</small></div></div></div></aside>
  <header class="spread ${guiding ? "guiding" : ""}"><div class="row">${ib("collapse", "PanelLeft", "折叠或展开导航")}<span class="divider"></span><h1>${pages[page][0]}</h1>
  ${
    page === "studio"
@@ -491,12 +491,14 @@ function render(reset = false) {
   }[page]();
   $("main").scrollTop = y;
   const discuss = document.querySelector(".discussion");
-  if (
-    discuss &&
-    prefs.mode === "assist" &&
-    discuss.querySelector(".lessonAnswer")
-  )
-    discuss.scrollTop = discuss.scrollHeight;
+  if (discuss && prefs.mode === "assist") {
+    const answer = discuss.querySelector(".lessonAnswer");
+    if (answer && !discuss.querySelector('[role="alert"]:not([hidden])'))
+      discuss.scrollTop =
+        answer.getBoundingClientRect().top -
+        discuss.getBoundingClientRect().top -
+        8;
+  }
   scheduleAnalysis();
   updatePlayers();
   redraw();
@@ -524,6 +526,7 @@ function chooseLesson(key) {
   navigate("studio");
 }
 function restoreTracks(key) {
+  if (key !== prefs.lesson && !schoolLoadError) room().mode = "text";
   prefs.courseTracks ??= {};
   prefs.courseTracks[prefs.lesson] = { a: prefs.a, b: prefs.b };
   prefs.lesson = key;
@@ -786,8 +789,10 @@ async function act(action, id = "", btn) {
         render();
         return notify("授权过期，请重新确认本轮");
       }
-      if (guide?.state === "paused" && !pendingLessons.size)
+      if (guide?.state === "paused" && !pendingLessons.size) {
+        renewGrant(guide);
         return armGuide(guide);
+      }
       return notify("请等待本轮返回");
     case "finishGuide":
       stopGuide();
@@ -935,6 +940,12 @@ async function act(action, id = "", btn) {
       await invoke("reveal", { id: id || null });
       modal.close();
       break;
+    case "followUp":
+      if (guide?.state !== "done") return;
+      room().mode = "text";
+      await act("mode", "assist");
+      $("teacherQuestion")?.focus();
+      return;
     case "mode":
       if (schoolLoadError)
         return notify("课堂读取失败，暂时只能自由练习。请重启应用重试。");
@@ -1477,7 +1488,12 @@ async function init() {
     else {
       // A damaged preview must not disable phone discovery or inbox polling.
       setInterval(checkPhone, 7000);
-      setInterval(() => sync(), 3500);
+      setInterval(() => {
+        // A wall-clock correction or system sleep may precede the idle timer.
+        if (guide && !guide.sent && guide.state !== "done")
+          checkGuideContext(guide);
+        sync();
+      }, 3500);
       if (picked) {
         const id = picked;
         try {
