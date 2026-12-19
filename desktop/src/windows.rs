@@ -196,7 +196,7 @@ async fn coach_ask(
         .and_then(|obj| obj.remove("guidedSource"))
     {
         let id = source.as_str().ok_or("带练来源无效")?;
-        guide_ready(app, (id != "mic").then(|| id.to_owned()))
+        guide_ready(app, (!matches!(id, "mic" | "saved")).then(|| id.to_owned()))
             .await
             .map_err(|e| format!("本机拦截：{e}"))?;
     }

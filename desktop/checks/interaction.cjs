@@ -595,6 +595,11 @@ function tone(hz) {
     const freeB = await p.evaluate(() => prefs.b);
     await mode("assist");
     await mode("lead");
+    assert(
+      await p.evaluate(() =>
+        document.activeElement.matches(".coachActions button"),
+      ),
+    );
     assert.deepEqual(await p.evaluate(() => [prefs.a, prefs.b, prefs.lesson]), [
       startTracks[0],
       freeB,
@@ -602,7 +607,12 @@ function tone(hz) {
     ]);
     const startLead = async (phone = true) => {
       await click("authorize");
-      if (phone) await p.check("#grantPhone");
+      if (!phone) {
+        await click("beginGuide");
+        assert(await p.evaluate(() => modal.open && !guide));
+        assert.match(await p.innerText("#deviceError"), /请先选择/);
+      }
+      await p.check(phone ? "#grantPhone" : "#grantMic");
       await click("beginGuide");
       await p.waitForFunction(() => guide?.state === "ready");
     };
@@ -771,6 +781,8 @@ function tone(hz) {
     assert.equal(await p.evaluate(() => askCount), 3);
     await click("finishGuide");
     await startLead(false);
+    assert.equal(await p.innerText("#guideStatus"), "等待电脑录音");
+    assert(await p.locator("[data-action=useSaved]").isVisible());
     for (const width of [880, 1100, 1320]) {
       await p.setViewportSize({ width, height: width === 880 ? 600 : 780 });
       assert(
@@ -1247,6 +1259,7 @@ function tone(hz) {
     assert(await p.evaluate(() => report.decoded === false && !report.error));
     await click("recover");
     await p.check("#grantText");
+    await p.check("#grantMic");
     await click("beginGuide");
     await p.waitForFunction(() => guide?.state === "ready");
     assert(await p.evaluate(() => !prefs.b));
@@ -1255,6 +1268,12 @@ function tone(hz) {
       timeout: 10000,
     });
     assert(await p.evaluate(() => !window.askCount));
+    assert.match(await p.innerText("#guideStatus"), /手机已收.*未送审/);
+    await click("useSaved");
+    assert.equal(await p.locator("#savedTake option").count(), 1);
+    assert(!(await p.isChecked("#grantText")));
+    await p.keyboard.press("Escape");
+    assert(await p.evaluate(() => !window.askCount && !guideTicket()));
     await p.evaluate(() => sessionStorage.removeItem("broken"));
     await p.reload();
     await p.waitForFunction(() => window.report?.ready);
@@ -1289,12 +1308,59 @@ function tone(hz) {
     assert(await p.evaluate(() => !window.askCount));
     await p.reload();
     await p.waitForFunction(() => window.report?.ready);
+    // A one-time selection stays fixed during preview and while waiting for feedback.
+    await p.evaluate(async () => {
+      feed(prefs.lesson);
+      await sync();
+    });
+    const savedTake = await p.evaluate(() => prefs.b);
+    await click("useSaved");
+    assert.equal(await p.inputValue("#savedTake"), savedTake);
+    assert.equal(await p.locator("#savedTake option").count(), 1);
+    await p.check("#grantHistory");
+    await p.evaluate(async () => {
+      feed(prefs.lesson);
+      await sync();
+    });
+    assert.equal(await p.inputValue("#savedTake"), savedTake);
+    const initialSchool = await p.evaluate(() =>
+      sessionStorage.getItem("school"),
+    );
+    await click("beginGuide");
+    await p.waitForFunction(() => !!window.lastAsk);
+    const single = await p.evaluate(() => lastAsk);
+    assert.equal(single.guidedSource, "saved");
+    assert.equal(single.historyCount, 2);
+    assert.equal(single.lengths.length, 3);
+    assert(!JSON.stringify(single).includes("unsent-"));
+    await p.evaluate(async () => {
+      feed(prefs.lesson);
+      await sync();
+    });
+    assert.equal(await p.evaluate(() => prefs.b), savedTake);
+    await p.evaluate(() => finishTest());
+    await p.waitForFunction(() => guide?.state === "done");
+    assert(
+      await p.evaluate(
+        (id) =>
+          !courseProgress() &&
+          askCount === 1 &&
+          guide.turns[2].track === id &&
+          prefs.b === id &&
+          prefs.a === guide.turns[0].track,
+        savedTake,
+      ),
+    );
+    await p.evaluate((s) => sessionStorage.setItem("school", s), initialSchool);
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
     // A cold recovery without historical consent does not include old
     // feedback or audio, even with continuity turned on.
     for (const scenario of ["compare", "swap", "broken"]) {
       const text = scenario === "broken";
       await click("recover");
       if (text) await p.check("#grantText");
+      await p.check("#grantMic");
       await click("beginGuide");
       await p.waitForFunction(() => guide.state === "ready");
       await click("record");
@@ -1349,6 +1415,7 @@ function tone(hz) {
     await click("teacherHistory");
     await click("openProgress");
     await p.check("#grantHistory");
+    await p.check("#grantMic");
     assert(await p.isChecked("#grantText"));
     await click("beginGuide");
     await p.waitForFunction(() => guide.state === "ready");

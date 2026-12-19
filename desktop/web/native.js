@@ -66,6 +66,7 @@ async function sync(full = false) {
       // Keep the displayed label and the selected audio in sync during editing and consent.
       if (
         canRefresh &&
+        !receivingFeedback() &&
         guide?.state !== "done" &&
         !guide?.selection &&
         !recorder &&
@@ -79,6 +80,17 @@ async function sync(full = false) {
       // A scan can span the start of a round. guideTake checks the actual
       // upload start, sequence, pairing and digest against the current ticket.
       const ticket = full ? null : guideTicket();
+      if (
+        guide &&
+        guide.state !== "done" &&
+        (full || !ticket || !guide.phone)
+      ) {
+        const stored = incoming.findLast((t) => t.lesson === guide.course);
+        if (stored) {
+          guide.received = stored.id;
+          notify("手机录音已入库，未送审");
+        }
+      }
       if (ticket && guide.phone) {
         if (incoming.length === 1) void guideTake(incoming[0], ticket, true);
         else if (incoming.length > 1) {
@@ -369,10 +381,11 @@ async function verifyNative(verifyCoach) {
     throw Error("Hidden classroom did not block automatic submission");
   let coachAnswer;
   if (verifyCoach) {
-    // Exercise the actual submission command with synthetic silence. Both cases
+    // Exercise the actual submission command with synthetic silence. All cases
     // must be rejected locally before reaching the model.
     for (const [guidedSource, reason] of [
       ["mic", "练习室已隐藏"],
+      ["saved", "练习室已隐藏"],
       [["0".repeat(24), 1, 1, 1, "f".repeat(64)].join(":"), "配对发生变化"],
     ]) {
       const raw = new TextEncoder().encode(

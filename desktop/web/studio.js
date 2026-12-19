@@ -111,6 +111,7 @@ function studioCoach() {
  <div class="coachTop spread"><button data-action="faculty" class="profile">${school.active === "actor" || prefs.friend ? '<img src="coach.png" alt="">' : icon("Mic2", 26)}<span><b>${esc(p.name)} ${icon("ChevronDown", 15)}</b><small>AI 老师 · ${teacherStyles[r.style][0]}</small></span></button>${ib("teacherMenu", "Ellipsis", "课堂选项")}</div>
  <div class="spread continuity"><div class="row">${icon("History", 16)}连续教学 <label class="switch"><input type="checkbox" role="switch" aria-label="连续教学" id="teacherContext" ${r.context ? "checked" : ""} ${busy || recorder ? "disabled" : ""}></label></div>${button("teacherHistory", "课堂记录", "NotebookText", "textbtn")}</div>
  <div class="discussion">${saveWarning()}
+ ${teacherErrors.has(school.active) ? '<div role="alert" class="measureNotes">' + esc(teacherErrors.get(school.active)) + "</div>" : ""}
  ${
    lead
      ? guidePrompt(u)
@@ -118,7 +119,6 @@ function studioCoach() {
  <h3 class="row">${icon("Sparkles", 17)} 课堂对话</h3>
  <div class="tipbox">${esc(u.check)}</div><div class="row prompts">${button("hint", "做不到怎么办？", "", "pale")}${button("teacherDoc", "专业资料", "", "textbtn")}</div>`
  }
- ${teacherErrors.has(school.active) ? '<div class="measureNotes">' + esc(teacherErrors.get(school.active)) + "</div>" : ""}
  ${busy ? '<p class="thinking">正在请教老师…</p>' : ""}
  ${lead ? guideFeedback() : latest ? teacherAdvice(latest) : ""}</div>
  <div class="coachActions">${
