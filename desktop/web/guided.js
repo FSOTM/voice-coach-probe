@@ -30,8 +30,21 @@ function allowed(g) {
     prefs.lesson === g.course &&
     !document.hidden &&
     Date.now() < g.until &&
-    performance.now() - g.start < 3600000
+    performance.now() - g.start < idleMs
   );
+}
+function renewGrant(g) {
+  clearTimeout(g.timer);
+  g.start = performance.now();
+  g.until = Date.now() + idleMs;
+  g.timer = setTimeout(() => {
+    if (guide !== g) return;
+    if (modal.open && modal.querySelector("[data-action=beginGuide]"))
+      modal.close();
+    stopGuide();
+    render();
+    notify("空闲一小时，已停止自动送审，进度已保留");
+  }, idleMs);
 }
 function receivingFeedback() {
   return guide && (guide.state === "sending" || guide.sent);
@@ -51,7 +64,6 @@ function stopGuide() {
   guide = null;
   if (g) {
     clearTimeout(g.timer);
-    endLive(g.id);
     if (["analysis", "library", "growth"].includes(page)) render();
   }
 }
@@ -146,6 +158,13 @@ function takeLabel(t) {
     ].join(" · "),
   );
 }
+function followUpButton() {
+  return (
+    '<div class="row manualTake">' +
+    button("followUp", "追问老师", "Send", "pale") +
+    "</div>"
+  );
+}
 function guideControls() {
   const steps = guide?.turns ?? courseProgress()?.turns ?? [];
   const latest = availableTakes(steps)[0];
@@ -162,9 +181,9 @@ function guideControls() {
     guide?.state === "done" &&
     (guide.missingFirst || !byId(guide.turns[0].track))
   )
-    return `<small>首轮原音不可用，无法首尾对比。</small>${button("authorize", "重新带练", "Play", "primary")}`;
+    return `<small>首轮原音不可用，无法首尾对比。</small>${button("authorize", "重新带练", "Play", "primary")}${followUpButton()}`;
   if (!guide || guide.state === "done")
-    return `<div class="row">${guide ? button("compareCourse", "首尾对比", "ArrowLeftRight", "pale") : ""}${button("authorize", guide ? "重新带练" : "开始 AI 主导课", "Play", "primary")}</div>${manual}<small>先核对本次授权范围，再开始带练</small>`;
+    return `<div class="row">${guide ? button("compareCourse", "首尾对比", "ArrowLeftRight", "pale") : ""}${button("authorize", guide ? "重新带练" : "开始 AI 主导课", "Play", "primary")}</div>${manual}${guide ? followUpButton() : "<small>先核对本次授权范围，再开始带练</small>"}`;
   const paused = guide.state === "paused";
   const received = byId(guide.received);
   if (guide.once)
@@ -194,7 +213,6 @@ function proposeGuide(resume = null, manual = false) {
   if (manual && !choices.length) return notify("本课没有可补交的录音");
   if (manual && guide?.state === "ready")
     pauseGuide("自动送审已暂停。取消补交后可继续上课。");
-  const live = manual && guide?.requireLive ? guide : null;
   const task = buildLesson("text");
   const { 专业, 教学方法, 语气, 本节 } = task.lesson;
   const questions = [
@@ -206,14 +224,13 @@ function proposeGuide(resume = null, manual = false) {
   proposal = {
     manual,
     choices,
-    live,
+    plan: { session: task.session, prior: task.prior, slot: task.slot },
     resume,
     id: task.id,
     course: prefs.lesson,
     profile: { 专业, 教学方法, 语气, 本节 },
     questions,
     marker,
-    context: room().context,
   };
   showModal(
     manual
@@ -226,11 +243,11 @@ function proposeGuide(resume = null, manual = false) {
  ${
    manual
      ? `<label>本课录音 · 最新在前<select id="savedTake">${choices.map((t, i) => `<option value="${esc(t.id)}">${i + 1}. ${takeLabel(t)}</option>`).join("")}</select></label>
- <p>仅本次将选中录音的整段原音（含截选外部分）、测量和教案发给 Codex，消耗账户额度。确认后结束自动送审。</p>`
+ <p>仅提交这一次。整段录音（含截选外部分）、测量和教案将发给 Codex，消耗账户额度。确认后停止自动送审。${room().context ? "本课后续可沿用这段录音。要独立请教，请先关闭连续教学。" : "本次独立请教，不改变原会话。"}</p>`
      : `${sourcePreview(marker)}<p>接下来最多 ${3 - (resume?.turns.length || 0)} 轮。进入等待状态后，新录的整段电脑原音（含截选外部分）、所选测量和教案会自动发给 Codex，消耗账户额度。</p>`
  }
- ${live ? "<p>沿用当前带练会话，老师可使用本会话已发的录音和反馈。</p>" : rebuildPreview(proposal)}
- <p>不提交其他历史、笔记、草稿或课前对话。反馈留在本地课堂记录。${manual ? "发出前离开练习室将取消本次提交。发出后无法撤回，切页仍会保存反馈。" : (room().context ? "仅在这三轮之间复用课堂上下文。" : "每轮单独请教，不继承上一遍录音。") + "离开练习室暂停送审，切课或满一小时结束授权，进度保留。暂停期间不补发。"}</p>
+ ${contextPreview(task.prior) || rebuildPreview(proposal)}
+ <p>本轮不附加其他历史、笔记或草稿。反馈留在本地课堂记录。${manual ? "发出前离开练习室将取消本次提交。发出后无法撤回，切页仍会保存反馈。" : (room().context ? "带练和 AI 辅助共用本课会话，练完仍可追问。" : "每轮单独请教，不继承上一遍录音。") + "离开练习室暂停送审，切课或空闲一小时停止自动送审，进度保留。暂停期间不补发。"}</p>
  <details><summary>查看发送的教案、问题与测量范围</summary><pre class="lessonPreview">${esc(JSON.stringify({ ...proposal.profile, 问题: questions, 测量: teacherPack().metrics.map((k) => indicators[k][0]) }, null, 2))}</pre></details>`,
     button("close", "取消", "", "outline") +
       button(
@@ -276,31 +293,19 @@ function beginGuide() {
   if (includeAudio && !p.historyVerified) return;
   if (p.resume && p.resume !== courseProgress())
     return notify("进度已变化，请重新确认");
-  if (p.live) {
-    if (!allowed(p.live) || p.live.state !== "paused")
-      return notify("课堂已变化，请重新确认");
-    proposal = null;
+  if (p.plan.prior && currentContext(p.plan.slot) !== p.plan.prior) {
     modal.close();
-    return submitSaved(p.live, selected);
+    return notify("原会话已过期，请重新预览。录音仍在本机。");
   }
   stopGuide();
   const g = (guide = {
     ...p,
     phone: !!$("grantPhone")?.checked,
-    key: p.context ? crypto.randomUUID() : "",
     turns: previous.slice(),
     includeText,
     includeAudio,
-    start: performance.now(),
-    until: Date.now() + 3600000,
   });
-  g.timer = setTimeout(() => {
-    if (guide === g) {
-      stopGuide();
-      render();
-      notify("本次授权已过期");
-    }
-  }, 3600000);
+  renewGrant(g);
   modal.close();
   if (!p.resume && courseProgress()) {
     checkpoint(room(g.id), g);
@@ -314,7 +319,6 @@ function beginGuide() {
     prefs.b = picked = byId(last) && !unreadableTakes.has(last) ? last : "";
     save();
   }
-  endLive(g.id);
   teacherErrors.delete(g.id);
   if (p.manual) return submitSaved(g, selected);
   armGuide(g);
@@ -459,7 +463,7 @@ async function sendGuided(g, t, ticket, upload) {
     if (!valid()) return;
     const task = buildLesson("listen", t.id);
     const question = g.questions[g.turns.length];
-    task.session.key = g.key;
+    Object.assign(task, g.plan);
     task.lesson = {
       ...g.profile,
       本轮输入: "听录音 B",
@@ -475,7 +479,6 @@ async function sendGuided(g, t, ticket, upload) {
       task.lesson.本轮输入 =
         "第一条是本轮 B，后面依次是已授权的往轮原音。请按轮次比较。";
     }
-    if (g.requireLive) task.lesson.要求原会话 = true;
     task.receipt = upload?.raw ?? null;
     task.savedTake = g.once;
     task.canSend = () => {
@@ -485,6 +488,7 @@ async function sendGuided(g, t, ticket, upload) {
         return false;
       }
       g.sent = true;
+      renewGrant(g);
       if (g.once) {
         if (!g.keepSelection) {
           picked = prefs.b = t.id;
@@ -514,7 +518,7 @@ async function sendGuided(g, t, ticket, upload) {
     };
     g.turns.push(turn);
     g.includeText = g.includeAudio = false;
-    g.requireLive = !!g.key;
+    g.plan.prior = g.plan.session.key ? liveRooms.get(g.plan.slot) : null;
     checkpoint(r, g);
     r.turns.push(turn);
     r.turns = r.turns.slice(-24);
@@ -530,12 +534,12 @@ async function sendGuided(g, t, ticket, upload) {
       if (guide !== g) return;
     }
     g.sent = false;
+    renewGrant(g);
     if (g.turns.length === 3) {
       g.reason = "";
       g.state = "done";
       g.ticket = null;
       clearTimeout(g.timer);
-      endLive(g.id);
       if (g.keepSelection) return;
       const first = g.missingFirst ? "" : byId(g.turns[0].track)?.id || "";
       if (page !== "studio") {
@@ -552,7 +556,7 @@ async function sendGuided(g, t, ticket, upload) {
       notify(
         saved ? "本轮已完成，请确认下一轮的发送范围" : "记录未保存，请重试保存",
       );
-    } else if (g.key && result.active === false) {
+    } else if (g.plan.session.key && result.active === false) {
       stopGuide();
       notify("会话已结束，已保留进度，请重新确认续课范围");
     } else if (!saved) pauseGuide("记录未保存。请先重试保存。");

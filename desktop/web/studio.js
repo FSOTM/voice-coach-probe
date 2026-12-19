@@ -111,6 +111,7 @@ function studioCoach() {
  <div class="coachTop spread"><button data-action="faculty" class="profile">${school.active === "actor" || prefs.friend ? '<img src="coach.png" alt="">' : icon("Mic2", 26)}<span><b>${esc(p.name)} ${icon("ChevronDown", 15)}</b><small>AI 老师 · ${teacherStyles[r.style][0]}</small></span></button>${ib("teacherMenu", "Ellipsis", "课堂选项")}</div>
  <div class="spread continuity"><div class="row">${icon("History", 16)}连续教学 <label class="switch"><input type="checkbox" role="switch" aria-label="连续教学" id="teacherContext" ${r.context ? "checked" : ""} ${busy || recorder ? "disabled" : ""}></label></div>${button("teacherHistory", "课堂记录", "NotebookText", "textbtn")}</div>
  <div class="discussion">${saveWarning()}
+ <small id="contextStatus">${contextStatus()}</small>
  ${teacherErrors.has(school.active) ? '<div role="alert" class="measureNotes">' + esc(teacherErrors.get(school.active)) + "</div>" : ""}
  ${
    lead
@@ -124,7 +125,7 @@ function studioCoach() {
  <div class="coachActions">${
    lead
      ? guideControls()
-     : `<div class="compose"><textarea id="teacherQuestion" aria-label="请教老师" rows="2" maxlength="1200" placeholder="想问老师什么？（选填）">${esc(r.draft)}</textarea>
+     : `<div class="compose"><textarea id="teacherQuestion" aria-label="请教老师" rows="2" maxlength="1200" placeholder="想问老师什么？（选填）">${esc(courseDraft(r))}</textarea>
  <div class="spread"><select aria-label="本轮发送内容" id="sendMode">${lessonOptions(lessonModes, r.mode || "text")}</select>
  ${busy ? "<small>等待回应</small>" : button("reviewLesson", "请教老师", "Send", "primary")}</div></div>
  <small>预览确认后才发送 · ${r.context ? "续课可沿用已授权录音" : "每次独立请教"}</small>`

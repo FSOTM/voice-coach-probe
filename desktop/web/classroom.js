@@ -4,28 +4,6 @@ let school = { active: "actor", custom: {}, rooms: {} },
   review = null;
 const pendingLessons = new Set(),
   teacherErrors = new Map();
-// Live handles and attachment names are never persisted or sent to the model.
-const liveRooms = new Map(),
-  ending = new Map();
-function endLive(id) {
-  liveRooms.delete(id);
-  const done = Promise.resolve(ending.get(id))
-    .then(() => invoke("coach_forget", { teacher: id }))
-    .catch(() => notify("课堂连接已失效。下次将开启新会话。"));
-  ending.set(id, done);
-  done.then(() => {
-    if (ending.get(id) === done) ending.delete(id);
-  });
-}
-function usageLine(turn) {
-  if (!turn.round) return "";
-  const u = turn.usage;
-  const cache =
-    Number.isFinite(u?.cached) && Number.isFinite(u.input)
-      ? `缓存读取 ${u.cached.toLocaleString()} / 输入 ${u.input.toLocaleString()} tokens`
-      : "未收到缓存统计";
-  return `<small>${turn.reused ? "续课" : "新会话"} · 第 ${esc(turn.round)} 次请求 · ${esc(cache)} · ${(turn.elapsedMs / 1000).toFixed(1)} 秒</small>`;
-}
 const lessonModes = {
   text: "只发文字",
   metrics: "附 B 的测量",
@@ -48,6 +26,20 @@ function room(id = school.active) {
   });
 }
 let saveFailed = false;
+// Older installations have one draft per teacher. Keep it on its original course.
+function courseDraft(r, course = prefs.lesson) {
+  if (!r.draftCourse || r.draftCourse === course) return r.draft;
+  return r.drafts?.["course:" + course] ?? "";
+}
+function setDraft(r, course, text) {
+  r.draftCourse ??= course;
+  if (r.draftCourse === course) r.draft = text;
+  else {
+    r.drafts ??= {};
+    if (text) r.drafts["course:" + course] = text;
+    else delete r.drafts["course:" + course];
+  }
+}
 function saveStatus(failed) {
   saveFailed = failed;
   if ($("schoolWarning")) $("schoolWarning").hidden = !failed;
@@ -90,6 +82,13 @@ async function loadSchool() {
       !pack?.units?.[r.unit] ||
       !Object.hasOwn(teacherStyles, r.style) ||
       typeof r.draft !== "string" ||
+      (r.drafts !== undefined &&
+        (!r.drafts ||
+          typeof r.drafts !== "object" ||
+          Array.isArray(r.drafts) ||
+          !Object.values(r.drafts).every(
+            (value) => typeof value === "string",
+          ))) ||
       !Array.isArray(r.turns) ||
       !r.turns.every((t) => t?.advice && Object.hasOwn(teacherStyles, t.style))
     )
@@ -116,6 +115,8 @@ async function loadSchool() {
     )
       throw Error("带练进度格式错误");
     guidedSteps(r);
+    if (r.draft && !r.draftCourse)
+      r.draftCourse = id === data.active ? prefs.lesson : classKey(id, r.unit);
     r.mode = "text";
   }
   school = data;
@@ -184,25 +185,20 @@ function buildLesson(mode, selected = prefs.b) {
     }
   }
   const question =
-    r.draft.trim() ||
+    courseDraft(r).trim() ||
     "请结合这次提供的材料，带我做本节练习，下一遍只改一个地方。";
+  const profile = classroomProfile(id);
   const lesson = {
-    专业: p.name,
-    教学方法: p.method,
-    语气: teacherStyles[r.style][1],
-    本节: {
-      课题: unit.title,
-      示例台词: unit.line,
-      动作: unit.action,
-      判断: unit.check,
-      纠正: unit.repair,
-      ...(r.detail ? { 专题资料: unit.detail } : {}),
-    },
+    ...profile,
     学员笔记: r.note,
-    教学记忆: r.context ? r.memory || "" : "",
+    教学记忆:
+      r.context &&
+      (r.pinned || !r.memoryCourse || r.memoryCourse === prefs.lesson)
+        ? r.memory || ""
+        : "",
     近期对话: r.context
       ? r.turns
-          .filter((t) => !t.isolated)
+          .filter((t) => !t.isolated && t.course === prefs.lesson)
           .slice(-3)
           .map((t) => ({
             曾问: t.question,
@@ -215,26 +211,8 @@ function buildLesson(mode, selected = prefs.b) {
     测量: readings,
     问题: question,
   };
-  const live = liveRooms.get(id);
-  const signature = JSON.stringify([
-    prefs.lesson,
-    r.unit,
-    r.detail,
-    r.style,
-    r.note,
-  ]);
-  const age = Date.now() - live?.at;
-  const prior =
-    r.context && age >= 0 && age < 3600000 && live.signature === signature
-      ? live
-      : null;
   return {
-    session: {
-      teacher: id,
-      key: r.context ? prior?.key || crypto.randomUUID() : "",
-    },
-    prior,
-    signature,
+    ...planSession(id, prefs.lesson, profile),
     id,
     mode,
     style: r.style,
@@ -256,10 +234,10 @@ function previewLesson() {
   showModal(
     "确认本轮发送内容",
     `<p>${esc(task.lesson.专业)} · ${lessonModes[task.mode]}</p>
- <p>${task.prior ? "选择续课时，老师可使用本会话中先前确认的对话与录音。" + (task.prior.clips.length ? "历史录音包括 " + esc(task.prior.clips.join("、")) : "") : "本轮新开会话，不携带旧音频。"}</p>
+ ${contextPreview(task.prior) || "<p>本轮新开会话，不携带旧音频。</p>"}
  <div class="legend">${clips || "本轮不添加新录音"}${clips ? "<small>发送整段声音，含截选范围之外的部分。以 24 kHz 单声道 WAV 传送。</small>" : ""}</div>
- <small>${task.prior ? "续课只追加本轮输入、测量、问题和新附件。若会话失效，将用下方完整文字重建。" : ""}${task.session.key ? "允许续课后本轮内容可在本会话中继续使用。要停用，请在练习室老师头像下关闭连续教学。" : ""}交给 Codex 在线处理，文件名留在本机。请确认有权分享。</small>
- ${task.tracks.length && task.session.key ? "<small>选择「仅本轮使用」将结束旧会话并新开独立会话，按下方完整文字和新附件请教，结束后不再沿用本轮。反馈仍保存在本机。</small>" : ""}
+ <small>${task.prior ? "续课只追加本轮输入、测量、问题、新附件及变更的笔记。会话失效时先停下，重新预览后再发送。" : ""}${task.session.key ? "允许续课后本轮内容可在本会话中继续使用。要停用，请在练习室老师头像下关闭连续教学。" : ""}交给 Codex 在线处理，文件名留在本机。请确认有权分享。</small>
+ ${task.tracks.length && task.session.key ? "<small>「仅本轮使用」会临时单独请教，不附教学记忆或近期对话。本轮不加入原会话，原会话仍保留。</small>" : ""}
  <pre class="lessonPreview">${esc(JSON.stringify(task.lesson, null, 2))}</pre>`,
     button("close", "取消", "", "outline") +
       (task.tracks.length && task.session.key
@@ -306,6 +284,7 @@ async function askTeacher(task) {
       }
     }),
   );
+  if (task.prior) task.lesson.要求原会话 = true;
   const header = new TextEncoder().encode(
     JSON.stringify({
       session: task.session,
@@ -329,11 +308,19 @@ async function askTeacher(task) {
     packet.set(c, offset);
     offset += c.length;
   }
-  if (task.canSend) {
+  if (task.canSend)
     await invoke("guide_ready", { receipt: task.receipt || null });
-    if (!task.canSend()) throw Error("授权已结束");
+  if (task.prior && currentContext(task.slot) !== task.prior)
+    throw "原会话已失效，本轮未发送。请重新预览。";
+  if (task.canSend && !task.canSend()) throw Error("授权已结束");
+  try {
+    const result = await invoke("coach_ask", packet);
+    retainContext(task, result);
+    return result;
+  } catch (e) {
+    if (!String(e).startsWith("本机拦截：")) forgetStale(task);
+    throw e;
   }
-  return invoke("coach_ask", packet);
 }
 async function sendLesson() {
   const task = review;
@@ -348,40 +335,21 @@ async function sendLesson() {
   modal.close();
   const id = task.id,
     r = room(id),
-    draft = r.draft;
+    draft = courseDraft(r, task.course);
   pendingLessons.add(id);
   teacherErrors.delete(id);
   r.mode = "text";
   render();
   try {
-    const { advice, model, usage, elapsedMs, round, reused, active } =
+    const { advice, model, usage, elapsedMs, round, reused } =
       await askTeacher(task);
-    if (active && task.session.key) {
-      liveRooms.set(id, {
-        at: Date.now(),
-        key: task.session.key,
-        signature: task.signature,
-        clips: [
-          ...(reused ? task.prior?.clips || [] : []),
-          ...task.tracks.map(
-            (t, i) =>
-              "第 " +
-              round +
-              " 轮 " +
-              (i ? "A" : "B") +
-              " · " +
-              t.name +
-              " · " +
-              dur(t),
-          ),
-        ],
-      });
-    } else liveRooms.delete(id);
-    if (task.session.key && !r.pinned)
+    if (task.session.key && !r.pinned) {
+      r.memoryCourse = task.course;
       r.memory = [task.title, advice.exercise, advice.check, advice.repair]
         .join("\n")
         .slice(0, 1800)
         .replace(/[\uD800-\uDBFF]$/, "");
+    }
     r.turns.push({
       at: Date.now(),
       title: task.title,
@@ -400,10 +368,9 @@ async function sendLesson() {
       reused,
     });
     r.turns = r.turns.slice(-24);
-    if (r.draft === draft) r.draft = "";
+    if (courseDraft(r, task.course) === draft) setDraft(r, task.course, "");
     await saveSchool();
   } catch (e) {
-    liveRooms.delete(id);
     teacherErrors.set(id, String(e?.message || e));
   } finally {
     pendingLessons.delete(id);
@@ -525,8 +492,11 @@ function teacherAction(action, id) {
         r.memory = "";
         r.pinned = false;
       }
-      for (const turn of r.turns) turn.isolated = true;
-      endLive(school.active);
+      const course = action === "restartLesson" ? prefs.lesson : undefined;
+      for (const turn of r.turns)
+        if (course === undefined || turn.course === course)
+          turn.isolated = true;
+      endLive(school.active, course);
       modal.close();
       render();
       return saveSchool().then((saved) => {
@@ -535,8 +505,8 @@ function teacherAction(action, id) {
     case "teacherHistory":
       showModal(
         "这位老师的记录",
-        `<p>本机保留最近 24 轮。连续教学可沿用当前会话的对话和录音。空闲一小时、资料变更或接近容量时，新会话用教学记忆与最近三轮文字衔接。关闭后结束当前会话，不附教学记忆或近期对话。专属笔记仍按预览发送。</p>
-    <small>可在练习室老师头像下切换连续教学。带练进度单独保留，重新附上旧反馈和原音需要确认。</small>
+        `<p>本机保留最近 24 轮。连续教学可沿用当前会话的对话和录音。同一课程的辅助和带练共用会话。关闭连续教学后单独请教，重新打开可沿用仍有效的原会话。空闲一小时、退出程序或接近容量上限后需新开会话。专属笔记按预览发送。</p>
+    <small>可在练习室老师头像下切换连续教学。带练进度单独保留。只有新会话重发旧材料才需要核对范围。</small>
     ${progressCards()}
     ${r.turns.length ? [...r.turns].reverse().map(teacherAdvice).join("<hr>") : empty("还没有在线课堂记录", "NotebookText")}`,
       );
@@ -547,6 +517,9 @@ function teacherAction(action, id) {
     case "sendOnce":
       if (!review?.tracks.length) return;
       review.session.key = "";
+      review.prior = null;
+      review.lesson.教学记忆 = "";
+      review.lesson.近期对话 = [];
       return sendLesson();
     case "sendLesson":
       return sendLesson();
@@ -611,7 +584,8 @@ function teacherAction(action, id) {
   render();
 }
 document.addEventListener("input", (e) => {
-  if (e.target.id === "teacherQuestion") room().draft = e.target.value;
+  if (e.target.id === "teacherQuestion")
+    setDraft(room(), prefs.lesson, e.target.value);
   else if (e.target.id === "teacherNote") room().note = e.target.value;
   else return;
   saveSchool();
@@ -628,8 +602,11 @@ document.addEventListener("change", async (e) => {
     case "teacherContext":
       stopGuide();
       r.context = el.checked;
-      for (const turn of r.turns) turn.isolated = true;
-      endLive(school.active);
+      notify(
+        r.context
+          ? "已恢复连续教学，优先沿用本课原会话"
+          : "已暂停使用上下文，原会话仍按空闲时间保留",
+      );
       render();
       break;
     case "teacherDetail":

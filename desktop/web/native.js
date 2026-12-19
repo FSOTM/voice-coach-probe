@@ -415,12 +415,22 @@ async function verifyNative(verifyCoach) {
       throw Error("Missing initial teaching session");
     room().draft =
       "请在第一项复述本会话上轮听到的日语，其余四项给简短练习指导。";
+    // Resolve the classroom again through the real UI planner, never copy a key.
+    prefs.mode = "lead";
+    const plan = buildLesson("text");
+    if (plan.prior?.key !== first.session.key)
+      throw Error("Guided mode lost the classroom");
+    prefs.mode = "assist";
     const follow = buildLesson("text");
-    follow.session = first.session;
+    if (follow.prior?.key !== first.session.key)
+      throw Error("Follow-up lost the classroom");
     const next = await askTeacher(follow);
     if (!next.reused || next.round !== 2)
       throw Error("Classroom continuity failed");
-    await invoke("coach_forget", { teacher: school.active });
+    await invoke("coach_forget", {
+      teacher: school.active,
+      key: first.session.key,
+    });
     coachAnswer = {
       ...coachAnswer,
       followUp: next.advice.observation,
