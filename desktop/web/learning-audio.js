@@ -10,7 +10,8 @@
     id: t.id,
     slot: ref ? "A" : "B",
     from: t.from ?? 0,
-    to: t.to ?? null,
+    // The classic library persists {from:0,to:0} for "restore full audio".
+    to: !t.from && t.to === 0 ? null : (t.to ?? null),
   });
   L.range = (clip) =>
     clip.from === 0 && clip.to == null

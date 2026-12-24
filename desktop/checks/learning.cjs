@@ -1587,3 +1587,50 @@ test(
       await idle();
     }),
 );
+
+test(
+  "saved plans and long answer choices are displayed as complete plain text",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, check, idle, wait, decide }) => {
+      const plan = "第 1 天 <em>安静</em> & 有力";
+      const choice = "我想先多听几遍后再做判断。".repeat(7) + "<然后先休息>";
+      await decide({ action: "reply", task: "", plan, choices: [choice] });
+      await say("先练呼吸", "#learnGoal");
+      await idle();
+      const longText = await p
+        .locator("[data-action=learn-answer]")
+        .textContent();
+      await click("plan");
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      await click("history");
+      await click("nextPlan");
+      assert.equal(await p.locator(".vl-copy").textContent(), plan);
+      await check(() => !document.querySelector(".vl-copy em"));
+      assert.equal(longText, choice);
+    }),
+);
+test(
+  "full length legacy clips use the actual duration after clearTrim",
+  opts,
+  () =>
+    lesson(async ({ p, click, idle, check, wait }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general", goal: "旧录音" });
+        const t = items.find((t) => !t.ref);
+        Learn.pickClip(c, Learn.clip({ ...t, from: 0, to: 0 }));
+        render();
+      });
+      await check(
+        () =>
+          Learn.localClips(Learn.here)[0].to == null &&
+          $("main").innerText.includes("整段"),
+      );
+      await click("play", "B");
+      await wait(() => !!Learn.playing);
+      await click("send");
+      await idle();
+      await check(() => calls[0].lengths[0] === 3.5 * 48000);
+    }),
+);

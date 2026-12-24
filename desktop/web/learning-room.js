@@ -116,7 +116,7 @@
           ? b("back", "回到刚才的任务", "ArrowLeft", "pale")
           : "";
     const chips = a.choices
-      .map((v, i) => chip("answer", brief(v, 60), String(i)))
+      .map((v, i) => chip("answer", esc(v), String(i)))
       .join("");
     const fallback =
       chip("ask", "我没听懂", "请换一种更容易操作的方法解释。") +
@@ -237,7 +237,7 @@
       ${e?.student && e.student !== L.goal(c) && !e.generated && e.mode !== "auto" ? `<div class="vl-me">${brief(e.student, 180)}</div>` : ""}
       <div class="vl-teaching">
         ${portrait(g, true)}<div class="grow"><small>${esc(g?.name || "老师暂不可用")}${L.attempts(c).length ? " · 本目标已录 " + L.attempts(c).length + " 遍" : ""}</small>
-        ${e ? response(c, e) : `<p class="vl-copy">${busy ? "正在根据你的想法准备练习…" : intro}</p>`}
+        ${e ? response(c, e) : `<p class="vl-copy">${busy ? "正在根据你的想法准备练习…" : esc(intro)}</p>`}
         ${interactive ? "" : tracks(c, list, hasAudio)}
         ${!busy ? `<div class="vl-chips">${suggestions(c, e)}</div>` : ""}
         </div></div>
