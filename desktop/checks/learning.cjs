@@ -4337,3 +4337,79 @@ test(
       );
     }),
 );
+
+for (const kind of ["memory", "plan"]) {
+  test(
+    "reopening the same suggestion during its first write updates one " + kind,
+    opts,
+    () =>
+      lesson(async ({ p, click, check, say, wait, idle, decide }) => {
+        await decide({ [kind]: "原来的建议" });
+        await say("我想开始练习", "#learnGoal");
+        await idle();
+        await click(kind);
+        await holdDeskWrite(p, "原来的建议");
+        await click("saveIdea");
+        await wait(() => !!window.finishSave);
+        await p.keyboard.press("Escape");
+        await click(kind);
+        await p.fill("#ideaText", "我重新编辑的建议");
+        await p.evaluate(() => finishSave());
+        await wait(() => !Learn.savingIdea);
+        await check(
+          () => modal.open && $("ideaText").value === "我重新编辑的建议",
+        );
+        const field = kind === "memory" ? "memories" : "plans";
+        const first = await p.evaluate(
+          (field) => Learn.profile(Learn.here.teacher)[field][0].id,
+          field,
+        );
+        await click("saveIdea");
+        await wait(() => !modal.open);
+        const list = await p.evaluate(
+          (field) =>
+            JSON.parse(sessionStorage.desk).profiles[Learn.here.teacher][field],
+          field,
+        );
+        assert.equal(list.length, 1);
+        assert.equal(list[0].id, first);
+        assert.equal(list[0].text, "我重新编辑的建议");
+        await say("下一次怎么做");
+        await idle();
+        const turn = await p.evaluate(() => calls.at(-1).lesson.turn);
+        if (kind === "memory")
+          assert.deepEqual(turn.memory, ["我重新编辑的建议"]);
+        else assert.equal(turn.plan, "我重新编辑的建议");
+      }),
+  );
+}
+
+test(
+  "an unsuccessful pause reports in the main window and leaves the newer editor intact",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, check, wait, idle, decide }) => {
+      await decide({ plan: "暂时继续" });
+      await say("我想练习", "#learnGoal");
+      await idle();
+      await click("plan");
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      await click("history");
+      await holdDeskWrite(p, '"paused":true', true);
+      await click("togglePlan");
+      await wait(() => !!window.finishSave);
+      await click("managePlan");
+      await p.fill("#ideaText", "未完成的编辑");
+      await p.evaluate(() => finishSave());
+      await wait(() => !Learn.savingIdea);
+      await check(
+        () =>
+          modal.open &&
+          !$("error").textContent &&
+          $("ideaText").value === "未完成的编辑" &&
+          $("notice").textContent.includes("未能更新计划") &&
+          Learn.activePlan(Learn.here)?.text === "暂时继续",
+      );
+    }),
+);

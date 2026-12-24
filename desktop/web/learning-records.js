@@ -522,8 +522,8 @@
           plan.id === id ? { ...plan, paused: !plan.paused } : plan,
         );
         if (!(await L.saveIdeas(teacher, "plans", plans)))
-          throw Error("未能更新计划，请重试。");
-        render();
+          return notify("未能更新计划，请重试。");
+        if (page === "learn" && L.screen === "history") render();
         return;
       }
       case "saveIdea":

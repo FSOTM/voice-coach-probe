@@ -255,7 +255,16 @@
   L.storeIdea = async (c, field, content, id, source) => {
     const profile = L.profile(c.teacher);
     const list = structuredClone(profile[field]);
-    const entry = list.find((item) => item.id === id);
+    // Reopening a suggestion while its first save is in flight gives the
+    // new dialog no ID yet. Resolve its owner again against committed data.
+    const entry = list.find((item) => {
+      if (id) return item.id === id;
+      if (!source || item.classId !== c.id) return false;
+      return field === "plans"
+        ? item.group === c.group
+        : item.source === source;
+    });
+    if (id && !entry) throw Error("该记录已删除，请重新查看。");
     if (!content) {
       if (entry) list.splice(list.indexOf(entry), 1);
     } else if (entry) {
