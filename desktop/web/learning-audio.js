@@ -11,12 +11,17 @@
   }
   const startSample = (v) => edge(v, Math.ceil);
   const endSample = (v) => edge(v, Math.floor);
+  const decodedEnds = new Map();
   L.key = (t, decodedEnd = null) => {
-    const end = t.to ?? decodedEnd;
+    const end =
+      t.to == null ? decodedEnd : Math.min(t.to, decodedEnd ?? Infinity);
     return [t.id, startSample(t.from), end == null ? "" : endSample(end)].join(
       "/",
     );
   };
+  // The same immutable recording can change slots or come from the classic
+  // library. Use its measured PCM extent for reuse, never a rounded label.
+  L.audioKey = (t) => L.key(t, decodedEnds.get(t.id));
   L.validRange = (from, to) => {
     const length = endSample(to) - startSample(from);
     return length >= 2400 && length <= 120 * rate;
@@ -56,6 +61,7 @@
     const buffer = await ctx.decodeAudioData(
       await (await loadBlob(item)).arrayBuffer(),
     );
+    decodedEnds.set(item.id, buffer.length / rate);
     const first = startSample(clip.from),
       end =
         clip.to == null
@@ -214,7 +220,7 @@
     // teacher, even when another teacher uses the very same recording.
     // A prior selection may store an explicit end. Compare against the real
     // decoded duration here, keeping the original key stable in live sessions.
-    const duration = stats.get(clip.id)?.duration;
+    const duration = decodedEnds.get(clip.id) ?? stats.get(clip.id)?.duration;
     const existing = c.takes.find(
       (t) =>
         t.group === c.group &&

@@ -47,7 +47,7 @@
     if (list.length === 1 && list[0].slot === "B") {
       const ref =
         previous.find((t) => t.ref) || previous.find((t) => t.slot === "B");
-      if (ref && L.key(ref) !== L.key(list[0]))
+      if (ref && L.audioKey(ref) !== L.audioKey(list[0]))
         list.push({ ...ref, slot: "A" });
     }
     return list;
@@ -91,11 +91,11 @@
       ? selected.length
         ? selected
         : playback.filter(
-            (t) => ctx?.group === c.group && ctx.tracks.has(L.key(t)),
+            (t) => ctx?.group === c.group && ctx.tracks.has(L.audioKey(t)),
           )
       : scope(c, ctx, selected, mode);
     const attached = selected.filter(
-      (t) => mode !== "metrics" && (!ctx || !ctx.sent.has(L.key(t))),
+      (t) => mode !== "metrics" && (!ctx || !ctx.sent.has(L.audioKey(t))),
     );
     const turn = { student, attached: attached.map((t) => t.slot) };
     const plan = !solo && L.activePlan(c);
@@ -124,11 +124,11 @@
       part: L.range(t),
       source: attached.some((item) => item.slot === t.slot)
         ? "本轮新附音频"
-        : ctx?.sent.has(L.key(t))
+        : ctx?.sent.has(L.audioKey(t))
           ? "沿用本会话第 " +
-            ctx.sent.get(L.key(t)).round +
+            ctx.sent.get(L.audioKey(t)).round +
             " 轮的 " +
-            ctx.sent.get(L.key(t)).slot +
+            ctx.sent.get(L.audioKey(t)).slot +
             " 音频"
           : "仅可查测量，无原音",
     }));
@@ -175,7 +175,7 @@
     for (const item of job.available) {
       if (job.cancelled) throw Error("本次已取消");
       const send = attached.some((t) => t.slot === item.slot);
-      const cached = ctx?.tracks.get(L.key(item));
+      const cached = ctx?.tracks.get(L.audioKey(item));
       const needsMeasurement =
         job.mode === "metrics" &&
         job.selected.some((t) => t.slot === item.slot);
@@ -226,12 +226,12 @@
     next.plan = job.hasPlan;
     if (lesson.turn.memory) next.memories = JSON.stringify(lesson.turn.memory);
     for (const t of attached)
-      next.sent.set(L.key(t), { round: result.round, slot: t.slot });
+      next.sent.set(L.audioKey(t), { round: result.round, slot: t.slot });
     if (valid(job)) {
       next.group = job.entry.group;
       next.clips = available;
       next.tracks = new Map(
-        available.map((t, i) => [L.key(t), lesson.resources.tracks[i]]),
+        available.map((t, i) => [L.audioKey(t), lesson.resources.tracks[i]]),
       );
     }
     L.live.set(slot, next);

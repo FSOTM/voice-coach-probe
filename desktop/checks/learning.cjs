@@ -3952,3 +3952,60 @@ test(
       );
     }),
 );
+
+for (const explicitFirst of [true, false]) {
+  test(
+    "cross-slot reuse of the decoded end with " +
+      (explicitFirst ? "explicit" : "implicit") +
+      " first",
+    opts,
+    () =>
+      lesson(async ({ p, click, idle, check }) => {
+        await p.evaluate((explicit) => {
+          const c = Learn.create({ teacher: "general", goal: "练习" });
+          const t = items.find((t) => !t.ref);
+          window.classicTrack = t.id;
+          Learn.pickClip(
+            c,
+            Learn.clip({ ...t, from: 0, to: explicit ? 3.5 : 0 }),
+          );
+          render();
+        }, explicitFirst);
+        await click("send");
+        await idle();
+        await check(() => calls[0].lengths[0] === 168000);
+        await p.evaluate((explicit) => {
+          const t = byId(classicTrack);
+          t.duration = 3;
+          stats.delete(t.id);
+          Learn.pickClip(
+            Learn.here,
+            Learn.clip({ ...t, from: 0, to: explicit ? 0 : 3.5 }, true),
+          );
+          render();
+        }, explicitFirst);
+        await click("preview");
+        const preview = await p.locator("dialog").innerText();
+        await click("send");
+        await idle();
+        await check(
+          () =>
+            !calls[1].lengths.length &&
+            calls[1].lesson.turn.available[0].source.includes("第 1 轮的 B") &&
+            calls[1].lesson.resources.tracks[0].slot === "A",
+        );
+        assert(preview.includes("第 1 轮的 B"));
+        await p.evaluate(() => {
+          const t = byId(classicTrack);
+          Learn.pickClip(
+            Learn.here,
+            Learn.clip({ ...t, from: 0, to: 3 }, true),
+          );
+          render();
+        });
+        await click("send");
+        await idle();
+        await check(() => calls[2].lengths[0] === 144000);
+      }),
+  );
+}
