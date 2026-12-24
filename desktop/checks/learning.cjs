@@ -4215,17 +4215,34 @@ for (const kind of [
         await p.fill("#mentorFocus", "测试方向");
         await p.fill("#mentorMethod", "先提问再示范");
       } else await click(kind === "plan" ? "plan" : "memory");
-      await p.evaluate(async (fail) => {
-        await Learn.store();
-        const raw = window.__TAURI__.core.invoke;
-        window.__TAURI__.core.invoke = async (cmd, body) => {
-          if (cmd === "learning_save" && body.desk && !window.finishSave) {
-            await new Promise((done) => (window.finishSave = done));
-            if (fail) throw Error("test disk full");
-          }
-          return raw(cmd, body);
-        };
-      }, kind.startsWith("failed"));
+      await p.evaluate(
+        async ({ fail, target }) => {
+          await Learn.store();
+          const raw = window.__TAURI__.core.invoke;
+          window.__TAURI__.core.invoke = async (cmd, body) => {
+            if (
+              cmd === "learning_save" &&
+              body.desk &&
+              body.data.includes(target) &&
+              !window.finishSave
+            ) {
+              await new Promise((done) => (window.finishSave = done));
+              if (fail) throw Error("test disk full");
+            }
+            return raw(cmd, body);
+          };
+          // A home draft may autosave between opening the editor and confirming.
+          void Learn.store();
+        },
+        {
+          fail: kind.startsWith("failed"),
+          target: teacher
+            ? "第一位老师"
+            : kind === "plan"
+              ? "先回听"
+              : "记住这一句",
+        },
+      );
       await click(teacher ? "createNow" : "saveIdea");
       await wait(() => !!window.finishSave);
       if (teacher)
