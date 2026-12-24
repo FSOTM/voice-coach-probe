@@ -307,7 +307,14 @@
     return shot;
   };
   L.placeInTray = (strand, shot) => {
-    const keep = strand.tray.filter((t) => t.slot !== shot.slot);
+    // An old classroom can still have the same sample pending as B.
+    // Re-selecting it as A must not send the example twice. A learner's
+    // own file, including two different trims of one take, stays selectable.
+    const keep = strand.tray.filter(
+      (t) =>
+        t.slot !== shot.slot &&
+        !(shot.slot === "A" && t.id === shot.id && L.bundled(t)),
+    );
     strand.tray = [...keep, { ...shot }];
   };
   L.pickClip = (c, clip, origin = "已有录音") => {

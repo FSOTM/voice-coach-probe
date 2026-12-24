@@ -991,6 +991,57 @@ test(
     }),
 );
 
+for (const source of ["log", "library"])
+  test(
+    "reselecting a pending legacy sample leaves only reference A via " + source,
+    opts,
+    () =>
+      lesson(async ({ p, click, check, idle }) => {
+        const old = await p.evaluate(async () => {
+          const c = Learn.create({ teacher: "general", goal: "听一句" });
+          const t = Learn.takeFor(
+            c,
+            Learn.clip(byId("ref-morning")),
+            "旧版待发",
+          );
+          Learn.addTake(c, t);
+          Learn.strand(c).tray = [{ ...t }];
+          await Learn.store(c);
+          return t.key;
+        });
+        await p.reload();
+        await p.waitForSelector("#studentText");
+        if (source === "log") {
+          await click("log");
+          await click("reuse", old);
+        } else {
+          await click("materials");
+          await click("browse");
+          await click("pick", "ref-morning");
+          await click("takeAsRef");
+        }
+        await check(() => {
+          const c = Learn.here;
+          const { tray } = Learn.strand(c);
+          return (
+            c.takes[0].slot === "B" &&
+            tray.length === 1 &&
+            tray[0].slot === "A" &&
+            !Learn.attempts(c).length
+          );
+        });
+        await click("preview");
+        await click("send");
+        await idle();
+        await check(
+          () =>
+            calls.length === 1 &&
+            calls[0].lesson.turn.attached.join() === "A" &&
+            calls[0].lengths.length === 1,
+        );
+      }),
+  );
+
 test(
   "library from home keeps imports unassigned until selection and explicit classic choices stay separate",
   opts,
@@ -1031,6 +1082,38 @@ test(
       await check(() => page === "learn" && !!Learn.current() && !calls.length);
     }),
 );
+
+for (const screen of ["mentors", "history"])
+  test(
+    "selecting a phone arrival returns to the same classroom from " + screen,
+    opts,
+    () =>
+      lesson(async ({ p, click, wait, check }) => {
+        const course = await p.evaluate(
+          () => Learn.create({ teacher: "general", goal: "新录音" }).id,
+        );
+        await p.fill("#studentText", "先留着问题");
+        await click(screen);
+        const id = await p.evaluate(async () => {
+          const id = feed();
+          await sync();
+          return id;
+        });
+        await click("useLatest", id);
+        await check(() => !!Learn.current() && !Learn.newest && !calls.length);
+        await p.reload();
+        await wait(() => window.report?.ready);
+        assert.deepEqual(
+          await p.evaluate(() => [
+            Learn.current()?.id,
+            Learn.strand(Learn.here).tray.map((t) => [t.slot, t.id]),
+            $("studentText").value,
+          ]),
+          [course, [["B", id]], "先留着问题"],
+        );
+        await check(() => !Learn.enabled(Learn.here) && !calls.length);
+      }),
+  );
 
 test(
   "library through teacher browsing and shared tool links keep the active workspace",

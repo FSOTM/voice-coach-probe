@@ -66,7 +66,7 @@
     if (!t) throw Error("该录音暂不可用");
     if (t.file && !ref) throw Error("内置示范只能用作参考 A。");
     const c = L.materialTarget() || L.enterNew(roomForAudio(ref));
-    if (page !== "learn") L.route("room", c);
+    if (!L.showing(c)) L.route("room", c);
     L.disarm();
     L.resolveInbox(t.id);
     L.pickClip(c, L.clip(t, ref));
