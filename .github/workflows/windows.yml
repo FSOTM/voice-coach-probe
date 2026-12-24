@@ -15,6 +15,8 @@ permissions:
 jobs:
   desktop:
     if: inputs.installer_run == ''
+    outputs:
+      setup_id: ${{ steps.setup.outputs.artifact-id }}
     runs-on: windows-2025
     timeout-minutes: 45
     defaults:
@@ -110,7 +112,8 @@ jobs:
           New-Item -Type Directory installer-out | Out-Null
           Copy-Item -LiteralPath $packages[0].FullName -Destination installer-out
           Get-FileHash installer-out/*.exe | Format-List
-      - uses: actions/upload-artifact@v4
+      - id: setup
+        uses: actions/upload-artifact@v4
         if: ${{ !inputs.dependencies }}
         with:
           name: VoiceLink-Setup
@@ -137,6 +140,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PREVIOUS_RUN: ${{ inputs.installer_run }}
+          SETUP_ID: ${{ needs.desktop.outputs.setup_id }}
           DEPENDENCIES: ${{ inputs.dependencies }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -154,13 +158,20 @@ jobs:
               throw 'Only successful main Windows builds of this repository can be replayed.'
             }
             Write-Host "Replaying Windows run $id at $($run.head_sha)"
+            $pages = gh api "$repo/actions/runs/$id/artifacts?name=VoiceLink-Setup&per_page=100" --paginate --slurp | ConvertFrom-Json
+            if ($LASTEXITCODE) { throw 'Cannot list installer artifacts.' }
+            # If the run was retried, choose the newest available installer.
+            $artifact = $pages.artifacts | Where-Object { !$_.expired } |
+              Sort-Object id -Descending | Select-Object -First 1
+          } else {
+            if ($env:SETUP_ID -notmatch '^[1-9][0-9]+$') { throw 'Missing installer artifact ID.' }
+            $artifact = gh api "$repo/actions/artifacts/$env:SETUP_ID" | ConvertFrom-Json
+            if ($LASTEXITCODE -or $artifact.id -ne $env:SETUP_ID) { throw 'Cannot retrieve this build installer.' }
           }
-          $result = gh api "$repo/actions/runs/$id/artifacts" | ConvertFrom-Json
-          $found = @($result.artifacts | Where-Object { $_.name -ceq 'VoiceLink-Setup' -and !$_.expired })
-          if ($LASTEXITCODE -or $found.Count -ne 1 -or $found[0].digest -notmatch '^sha256:[0-9a-f]{64}$') {
-            throw 'Expected one available setup archive with a SHA-256 digest.'
+          if (!$artifact -or $artifact.expired -or $artifact.workflow_run.id -ne $id -or
+              $artifact.name -cne 'VoiceLink-Setup' -or $artifact.digest -notmatch '^sha256:[0-9a-f]{64}$') {
+            throw 'Expected a matching setup archive with a SHA-256 digest.'
           }
-          $artifact = $found[0]
           $file = Join-Path $env:RUNNER_TEMP 'setup.zip'
           # PowerShell 7.4+ preserves binary stdout when redirecting a native command.
           if ($PSVersionTable.PSVersion -lt [version]'7.4') { throw 'PowerShell 7.4 or newer is required' }

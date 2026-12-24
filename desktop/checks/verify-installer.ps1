@@ -75,7 +75,7 @@ Write-Host 'Installed application passed offline verification.'
 $worker = Join-Path $env:RUNNER_TEMP 'voicelink-uninstall.exe'
 Copy-Item -LiteralPath $uninstaller -Destination $worker
 Invoke-SilentSetup $worker "/S _?=$directory"
-foreach ($path in @($program, $uninstaller, $key, "$directory\analysis-bin", "$directory\receiver-bin") + $links) {
+foreach ($path in @($program, $uninstaller, $key, $directory) + $links) {
     if (Test-Path -LiteralPath $path) { throw "Uninstaller left a component: $path" }
 }
 foreach ($marker in $markers) {
