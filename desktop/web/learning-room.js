@@ -371,9 +371,7 @@
     // shrank, reveal the pending action without focusing or submitting it.
     const target = field?.value.trim()
       ? field.closest(".vl-chat")
-      : s.tray.length
-        ? main.querySelector(".vl-controls")
-        : main.querySelector(".vl-sound");
+      : main.querySelector(".vl-controls") || main.querySelector(".vl-sound");
     target?.scrollIntoView({ block: "nearest", behavior: "instant" });
     return true;
   }

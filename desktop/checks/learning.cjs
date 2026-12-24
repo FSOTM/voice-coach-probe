@@ -3987,6 +3987,40 @@ test(
 );
 
 test(
+  "return from analysis after a submitted take reveals the next recording button on a shorter screen",
+  opts,
+  () =>
+    lesson(async ({ p, click, decide, idle, check }) => {
+      await p.setViewportSize({ width: 1380, height: 1050 });
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general" });
+        Learn.pickClip(c, Learn.clip(recordings()[0]));
+        render();
+      });
+      await decide({
+        action: "record",
+        message: "只比较这两段问候之间的停顿。".repeat(38),
+        task: "再录一遍",
+      });
+      await click("send");
+      await idle();
+      await check(
+        () => !Learn.strand(Learn.here).tray.length && !$("studentText").value,
+      );
+      await click("inspect");
+      await p.setViewportSize({ width: 880, height: 600 });
+      await click("return");
+      const rect = await p
+        .locator(".vl-controls [data-action=learn-mic]")
+        .boundingBox();
+      assert(rect.y >= 0 && rect.y + rect.height <= 601, JSON.stringify(rect));
+      await check(
+        () => !recorder && !Learn.enabled(Learn.here) && calls.length === 1,
+      );
+    }),
+);
+
+test(
   "return from analysis after resizing reveals the pending controls with and without a draft",
   opts,
   () =>
