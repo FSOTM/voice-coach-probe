@@ -18,7 +18,10 @@ function install(inputs) {
   "use strict";
   // Only descriptors and a copy of this revision's local state enter the frame.
   // A proposed answer always goes to the student's editor, never to the network.
-  const emit = (data) => parent.postMessage(JSON.stringify(data), "*");
+  const emit = (data) => {
+    if (["play","answer"].includes(data.kind) && !navigator.userActivation.hasBeenActive) return;
+    parent.postMessage(JSON.stringify(data), "*");
+  };
   let timer;
   window.VL = Object.freeze({
     tracks: inputs.tracks,
@@ -38,7 +41,7 @@ function install(inputs) {
   addEventListener("unhandledrejection", () => emit({kind:"failed"}));
   addEventListener("DOMContentLoaded", () => emit({kind:"ready"}), {once:true});
 }
-let budget = 32;
+let budget = 32, ready = false;
 addEventListener("message", (e) => {
   if (e.origin !== "null" || e.source !== frame.contentWindow ||
       typeof e.data !== "string" || e.data.length > 8192 || budget-- <= 0) return;
@@ -46,7 +49,8 @@ addEventListener("message", (e) => {
     const msg = JSON.parse(e.data);
     if (!["play","stop","save","answer","failed","ready"].includes(msg.kind)) return;
     // Re-opening an old exercise must not submit an answer or start playback.
-    if (["play","answer"].includes(msg.kind) && !navigator.userActivation.isActive) return;
+    if (msg.kind === "ready") ready = true;
+    if (["play","answer"].includes(msg.kind) && (!ready || !navigator.userActivation.isActive)) return;
     send(msg);
   } catch {}
 });
