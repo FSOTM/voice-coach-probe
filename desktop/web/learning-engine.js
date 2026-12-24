@@ -157,6 +157,7 @@
       available,
       attached,
       mode,
+      ideas: solo ? null : L.ideaScope(c),
       hasPlan: !!plan,
       teacher: c.teacher,
       rev: c.rev,
@@ -365,6 +366,14 @@
         await invoke("guide_ready", {
           receipt: automatic.phone ? automatic.origin : null,
         });
+      // A queued profile write may have completed since preview or while
+      // encoding the audio. Never send that old snapshot, even on manual send.
+      if (
+        mode !== "once" &&
+        c.teacher === job.teacher &&
+        (L.savingIdea === job.teacher || job.ideas !== L.ideaScope(c))
+      )
+        throw Error("学习资料有变动，本轮未提交。请核对计划和记忆后重试。");
       if (
         !valid(job) ||
         job.forgotten ||

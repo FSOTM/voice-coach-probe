@@ -231,15 +231,20 @@
     const plan = L.planFor(c);
     return plan?.paused ? null : plan;
   };
+  L.ideaScope = (c) =>
+    JSON.stringify([
+      L.getMemory(c.teacher).map((m) => m.text),
+      L.activePlan(c)?.text,
+    ]);
   L.saveIdeas = async (teacher, field, list) => {
     if (L.savingIdea) throw Error("正在保存，请稍候");
-    L.savingIdea = true;
+    L.savingIdea = teacher;
     try {
       const saved = await L.store(null, { teacher, field, list });
       if (saved) L.checkAutoScope(teacher);
       return saved;
     } finally {
-      L.savingIdea = false;
+      L.savingIdea = null;
     }
   };
   L.storeIdea = async (c, field, content, id, source) => {

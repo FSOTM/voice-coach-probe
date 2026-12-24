@@ -70,8 +70,7 @@
       turn.material,
       turn.exercise,
       resources.pages,
-      L.getMemory(job.teacher).map((m) => m.text),
-      L.activePlan(job.c)?.text,
+      L.ideaScope(job.c),
     ]);
   }
   function matches(job, approval) {

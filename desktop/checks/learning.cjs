@@ -2563,3 +2563,81 @@ test(
       );
     }),
 );
+
+test(
+  "a pending plan pause prevents an earlier snapshot from reaching the teacher",
+  opts,
+  () =>
+    lesson(async ({ p, check, wait, say, idle, click, decide }) => {
+      await decide({ plan: "以前的私人计划" });
+      await say("试试新的方法", "#learnGoal");
+      await idle();
+      await click("plan");
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      await click("history");
+      await p.evaluate(() => {
+        const invoke = window.__TAURI__.core.invoke;
+        window.__TAURI__.core.invoke = async (cmd, data) => {
+          if (
+            cmd === "learning_save" &&
+            data.desk &&
+            !window.resumePause &&
+            data.data.includes('"paused":true')
+          )
+            await new Promise((done) => (window.resumePause = done));
+          return invoke(cmd, data);
+        };
+      });
+      await click("togglePlan");
+      await wait(() => !!window.resumePause);
+      await click("open");
+      await wait(() => !!Learn.current());
+      await say("按我的新想法来");
+      await p.evaluate(() => resumePause());
+      await wait(() => !Learn.savingIdea);
+      await idle();
+      await check(
+        () =>
+          calls.length === 1 &&
+          !Learn.activePlan(Learn.here) &&
+          $("studentText").value === "按我的新想法来" &&
+          document.body.innerText.includes("未提交"),
+      );
+      await click("send");
+      await idle();
+      await check(
+        () =>
+          calls.length === 2 &&
+          !JSON.stringify(calls[1]).includes("以前的私人计划") &&
+          calls[1].session.key === calls[0].session.key,
+      );
+    }),
+);
+test(
+  "a saved memory change invalidates a stale preview even without a live session",
+  opts,
+  () =>
+    lesson(async ({ p, check, click, idle }) => {
+      await p.evaluate(async () => {
+        const c = Learn.create({ goal: "即兴" });
+        await Learn.storeIdea(c, "memories", "暂存的课堂偏好");
+      });
+      await p.fill("#studentText", "请讲讲这个方法");
+      await click("preview");
+      await check(() =>
+        document.querySelector("dialog").textContent.includes("暂存的课堂偏好"),
+      );
+      await p.evaluate(async () => {
+        await Learn.saveIdeas(Learn.here.teacher, "memories", []);
+      });
+      await click("send");
+      await idle();
+      await check(
+        () =>
+          !calls.length &&
+          $("studentText").value === "请讲讲这个方法" &&
+          document.body.innerText.includes("未提交"),
+      );
+    }),
+);
