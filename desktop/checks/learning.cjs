@@ -3012,7 +3012,7 @@ for (const route of [
       }),
   );
 
-for (const question of ["reference", "B", "legacy B"])
+for (const question of ["reference", "B", "legacy B", "legacy reference"])
   test(
     "local attempts survive an intervening " +
       question +
@@ -3020,7 +3020,7 @@ for (const question of ["reference", "B", "legacy B"])
     opts,
     () =>
       lesson(async ({ p, click, decide, say, idle, wait, check }) => {
-        const reference = question === "reference";
+        const reference = question.endsWith("reference");
         const pair = () =>
           p.evaluate(() =>
             Learn.localClips(Learn.here).map((t) => [t.slot, t.from, t.to]),
@@ -3085,6 +3085,20 @@ for (const question of ["reference", "B", "legacy B"])
         }
         await click("back");
         assert.deepEqual(await pair(), original);
+        if (question === "legacy reference") {
+          // The side question and the return both happened in 2.0.1.
+          await p.evaluate(async () => {
+            const c = Learn.here,
+              s = Learn.strand(c);
+            delete Learn.task(c).localPair;
+            delete s.lastBoard;
+            delete s.lastPlayback;
+            await Learn.store(c);
+          });
+          await p.reload();
+          await wait(() => window.report?.ready);
+          assert.deepEqual(await pair(), original);
+        }
         await p.evaluate(() => {
           Learn.pickClip(Learn.here, Learn.clip(byId("ref-morning"), true));
           render();
@@ -3266,10 +3280,10 @@ for (const route of ["reply", "back", "silent board"])
       }),
   );
 
-for (const legacy of [false, true])
+for (const legacy of ["", "text", "audio", "linked"])
   test(
     "returning to an earlier courseware revision persists that revision and its audio through finish and a cold text question" +
-      (legacy ? " from an older save" : ""),
+      (legacy ? " from an older save with " + legacy : ""),
     opts,
     () =>
       lesson(async ({ p, click, decide, say, wait, idle, check }) => {
@@ -3293,15 +3307,43 @@ for (const legacy of [false, true])
         await click("log");
         await click("restoreBoard", first.id);
         await wait(() => Learn.boardTurn(Learn.here)?.board.revision === 1);
+        if (legacy === "linked") {
+          await decide({ action: "listen", html: "" });
+          await say("继续这份课件");
+          await idle();
+          await check(
+            () => Learn.visible(Learn.here).useBoard === Learn.here.log[0].id,
+          );
+        }
         if (legacy)
           await p.evaluate(async () => {
             const s = Learn.strand(Learn.here);
             delete s.lastBoard;
             delete s.lastPlayback;
+            for (const e of Learn.here.log) {
+              delete e.localPair;
+              delete e.playbackFrom;
+            }
             await Learn.store(Learn.here);
           });
         await p.reload();
         await wait(() => window.report?.ready);
+        if (legacy === "audio" || legacy === "linked") {
+          await p.evaluate(() => {
+            Learn.pickClip(Learn.here, {
+              ...Learn.clip(recordings()[0]),
+              from: 0.15,
+              to: 1.5,
+            });
+            render();
+          });
+          await decide({ action: "record", html: "" });
+          await click("send");
+          await idle();
+          await check(
+            () => calls[0].lengths.length === 1 && !Learn.boardTurn(Learn.here),
+          );
+        }
         await decide({ action: "finish", message: "今天练到这里", task: "" });
         await say("今天到这里");
         await idle();
@@ -3314,12 +3356,15 @@ for (const legacy of [false, true])
         const before = await p.evaluate(() =>
           Learn.localClips(Learn.here).map((t) => t.id),
         );
+        if (legacy === "audio" || legacy === "linked")
+          await check(() => Learn.localClips(Learn.here)[0].from === 0.15);
         await p.getByRole("button", { name: "继续上次课件" }).click();
         await wait(() => !!$("boardHost")?.dataset.ready);
         assert.equal(
           await p.evaluate(() => Learn.boardTurn(Learn.here).id),
           first.id,
         );
+        await check(() => Learn.localClips(Learn.here)[0].from === 0);
         assert.deepEqual(
           before,
           first.clips.map((t) => t.id),

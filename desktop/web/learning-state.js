@@ -266,19 +266,28 @@ const Learn = (() => {
       c.goalOwner = c.materialOwner = c.owner;
       delete c.owner;
     }
-    // Resolve the visible 2.0.1 pair before a new answer changes s.last.
-    // The last entry in the log may be a side question the user left.
+    // Resolve the two independent 2.0.1 views before any new answer.
+    // A reply can own audio while the board still belongs to its task.
     for (const [teacher, s] of Object.entries(c.threads)) {
-      if (s.lastPlayback !== undefined) continue;
-      const prior = [s.last, s.task]
-        .map((id) => c.log.find((e) => e.id === id && e.teacher === teacher))
-        .find(
+      if (s.lastPlayback !== undefined && s.lastBoard !== undefined) continue;
+      const turn = (id) =>
+        id &&
+        c.log.find(
           (e) =>
-            e?.group === c.group &&
-            (e.status === "done" || e.adopted) &&
-            e.clips.length,
+            e.id === id &&
+            e.teacher === teacher &&
+            e.group === c.group &&
+            (e.status === "done" || e.adopted),
         );
-      if (prior) s.lastPlayback = prior.id;
+      const last = turn(s.last),
+        task = turn(s.task);
+      const owner = last?.advice?.action === "reply" ? task : last;
+      const board = owner?.board ? owner : turn(owner?.useBoard);
+      if (board?.board) s.lastBoard ??= board.id;
+      // A task without attached audio can have two purely local takes.
+      // Do not substitute a later question just because it has audio.
+      const source = last?.clips.length ? last : task || last;
+      if (source) s.lastPlayback ??= source.playbackFrom || source.id;
     }
     for (const e of c.log)
       if (["pending", "sending"].includes(e.status)) {
