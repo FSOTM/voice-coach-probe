@@ -116,7 +116,7 @@ const Learn = (() => {
     L.desk.inbox = L.desk.inbox.filter((x) => x !== id);
     L.store();
   };
-  L.store = (c = null) => {
+  L.store = (c = null, change = null) => {
     if (L.error) return Promise.resolve(false);
     const key = c?.id || "desk";
     if (c) {
@@ -125,10 +125,21 @@ const Learn = (() => {
         (a, b) => b.updated - a.updated,
       );
     }
-    const data = JSON.stringify(c || L.desk);
+    const snapshot = c && JSON.stringify(c);
     writes = writes.then(async () => {
       try {
+        // Snapshot the shared desk only at the head of the queue. A pending
+        // memory or plan must never be visible to another save or model turn.
+        let desk = L.desk;
+        if (change) {
+          const { teacher, field, list } = change;
+          const profiles = { ...desk.profiles };
+          profiles[teacher] = { ...profiles[teacher], [field]: list };
+          desk = { ...desk, profiles };
+        }
+        const data = snapshot || JSON.stringify(desk);
         await invoke("learning_save", { desk: !c, data });
+        if (change) L.desk.profiles[change.teacher][change.field] = change.list;
         L.faults.delete(key);
         return true;
       } catch {

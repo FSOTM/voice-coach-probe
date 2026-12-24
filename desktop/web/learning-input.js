@@ -39,10 +39,10 @@
     );
   }
   L.pause = (reason) => {
-    if (!grant) return;
-    const { c } = grant;
+    const c = grant?.c;
+    // A pending device lookup is also an authorization attempt.
     L.disarm();
-    if (L.showing(c)) {
+    if (c && L.showing(c)) {
       if (reason) L.strand(c).notice = reason;
       render();
     }
@@ -68,6 +68,7 @@
       c.rev !== rev ||
       !L.showing(c) ||
       L.busy ||
+      document.hidden ||
       epoch !== sequence ||
       !modal.open ||
       !dialog?.isConnected
@@ -174,12 +175,10 @@
     if (approved && fromPhone) {
       const now = await receipt().catch(() => null);
       if (
-        !L.showing(c) ||
+        !L.canSubmit({ ticket: token, c }) ||
         c.rev !== rev ||
         L.busy ||
-        modal.open ||
-        starting ||
-        recorder ||
+        s.tray.length ||
         s.draft.trim()
       )
         return false;
@@ -196,8 +195,12 @@
       if (approved) origin = now.raw;
     }
     if (fromPhone && !approved) return false;
-    const shot = L.pickClip(c, L.clip(t), fromPhone ? "手机" : "电脑");
-    L.resolveInbox(t.id);
+    // A phone upload stays in the inbox until its authorized turn completes.
+    // Never let a provisional upload become an attachment to a later question.
+    const shot = fromPhone
+      ? L.takeFor(c, L.clip(t), "手机")
+      : L.pickClip(c, L.clip(t), "电脑");
+    if (!fromPhone) L.resolveInbox(t.id);
     if (approved && token === ticket && live(c) && inView()) {
       const task = L.outline(
         c,
@@ -214,6 +217,7 @@
         return true;
       }
     }
+    if (fromPhone) return false;
     L.disarm();
     render();
     return true;

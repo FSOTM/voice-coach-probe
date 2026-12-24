@@ -1900,3 +1900,214 @@ test(
       );
     }),
 );
+
+test(
+  "hiding a classroom revokes a pending phone lookup even after the window returns",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, idle, wait, check }) => {
+      await say("录音练习", "#learnGoal");
+      await idle();
+      await click("auto");
+      await p.evaluate(() => {
+        const receiptNow = receipt;
+        receipt = async () => {
+          receipt = receiptNow;
+          await new Promise((resolve) => (window.resumeLookup = resolve));
+          return receiptNow();
+        };
+      });
+      await click("enable", "phone");
+      await wait(() => !!window.resumeLookup);
+      await p.evaluate(() => {
+        Object.defineProperty(document, "hidden", {
+          value: true,
+          configurable: true,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+        delete document.hidden;
+        document.dispatchEvent(new Event("visibilitychange"));
+        resumeLookup();
+      });
+      await p.waitForTimeout(100);
+      await check(() => !Learn.armed(Learn.here) && !Learn.enabled(Learn.here));
+    }),
+);
+test(
+  "pausing while checking phone arrival leaves a local inbox item and no pending attachments",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, idle, wait, check }) => {
+      await say("问候", "#learnGoal");
+      await idle();
+      await click("auto");
+      await click("enable", "phone");
+      await wait(() => Learn.armed(Learn.here));
+      await p.waitForTimeout(45);
+      await p.evaluate(async () => {
+        const incoming = Learn.incoming;
+        Learn.incoming = async (...args) => {
+          try {
+            await incoming(...args);
+          } finally {
+            window.arrived = true;
+          }
+        };
+        const receiptNow = receipt;
+        receipt = async () => {
+          receipt = receiptNow;
+          await new Promise((resolve) => (window.deliverLater = resolve));
+          return receiptNow();
+        };
+        window.idleTake = feed();
+        await sync();
+      });
+      await wait(() => !!window.deliverLater);
+      await click("pause");
+      await p.evaluate(() => deliverLater());
+      await wait(() => window.arrived);
+      await check(
+        () =>
+          calls.length === 1 &&
+          Learn.newest === idleTake &&
+          !Learn.strand(Learn.here).tray.length &&
+          Learn.strand(Learn.here).notice.includes("已停止自动提交"),
+      );
+      await say("想先问一个问题");
+      await idle();
+      await check(
+        () =>
+          !calls[1].lengths.length && !calls[1].lesson.resources.tracks.length,
+      );
+    }),
+);
+test(
+  "a normal response that beats the interruption cannot promote its measurement to the next question",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, idle, wait, check }) => {
+      await say("听辨", "#learnGoal");
+      await idle();
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await p.evaluate(() => {
+        window.hold = true;
+        const invoke = window.__TAURI__.core.invoke;
+        window.__TAURI__.core.invoke = async (cmd, body) => {
+          if (cmd === "coach_cancel") {
+            window.hold = false;
+            finishMock();
+            return true;
+          }
+          return invoke(cmd, body);
+        };
+      });
+      await click("preview");
+      await click("mode", "metrics");
+      await click("send");
+      await wait(() => !!window.finishMock);
+      await click("cancel");
+      await idle();
+      await click("remove", "B");
+      await say("接着解释");
+      await idle();
+      await check(
+        () =>
+          Learn.here.log[1].status === "late" &&
+          !calls[2].lesson.resources.tracks.length &&
+          calls[0].session.key === calls[2].session.key,
+      );
+    }),
+);
+test("an inbox update cannot persist an uncommitted teacher memory", opts, () =>
+  lesson(async ({ p, click, say, idle, wait, check, decide }) => {
+    await decide({ memory: "temporary feedback" });
+    await say("保存偏好", "#learnGoal");
+    await idle();
+    await click("memory");
+    await p.evaluate(() => {
+      const invoke = window.__TAURI__.core.invoke;
+      window.__TAURI__.core.invoke = async (cmd, body) => {
+        if (
+          cmd === "learning_save" &&
+          body.desk &&
+          !window.failPending &&
+          body.data.includes("temporary feedback")
+        ) {
+          await new Promise((resolve) => (window.failPending = resolve));
+          throw Error("storage busy");
+        }
+        return invoke(cmd, body);
+      };
+    });
+    await click("saveIdea");
+    await wait(() => !!window.failPending);
+    await p.evaluate(async () => {
+      feed();
+      await sync();
+      failPending();
+    });
+    await wait(
+      () =>
+        $("error").textContent.includes("未能保存") &&
+        JSON.parse(sessionStorage.desk).inbox?.length,
+    );
+    await check(
+      () =>
+        !Learn.getMemory(Learn.here.teacher).length &&
+        !sessionStorage.desk.includes("temporary feedback"),
+    );
+    await p.reload();
+    await wait(() => window.report?.ready);
+    await check(
+      () => !Learn.getMemory(Learn.here.teacher).length && !!Learn.newest,
+    );
+  }),
+);
+
+test(
+  "a phone transfer paused at the final readiness check stays unselected across a restart",
+  opts,
+  () =>
+    lesson(async ({ p, say, click, idle, wait, check }) => {
+      await say("停顿练习", "#learnGoal");
+      await idle();
+      await click("auto");
+      await click("enable", "phone");
+      await wait(() => Learn.armed(Learn.here));
+      await p.waitForTimeout(40);
+      await p.evaluate(async () => {
+        const invoke = window.__TAURI__.core.invoke;
+        window.__TAURI__.core.invoke = async (cmd, args) => {
+          if (cmd === "guide_ready")
+            await new Promise((resolve) => (window.finalCheck = resolve));
+          return invoke(cmd, args);
+        };
+        window.arrival = feed();
+        await sync();
+      });
+      await wait(() => !!window.finalCheck);
+      await click("pause");
+      await p.evaluate(() => finalCheck());
+      await idle();
+      await check(
+        () =>
+          Learn.newest === arrival &&
+          !Learn.strand(Learn.here).tray.length &&
+          calls.length === 1,
+      );
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await check(
+        () => !!Learn.newest && !Learn.strand(Learn.here).tray.length,
+      );
+      await say("只说一下要领");
+      await idle();
+      await check(
+        () =>
+          !calls[0].lengths.length && !calls[0].lesson.resources.tracks.length,
+      );
+    }),
+);

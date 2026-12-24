@@ -234,8 +234,7 @@
   L.storeIdea = async (c, field, content, id, source) => {
     if (L.savingIdea) throw Error("正在保存，请稍候");
     const profile = L.profile(c.teacher);
-    const previous = structuredClone(profile[field]);
-    const list = profile[field];
+    const list = structuredClone(profile[field]);
     const entry = list.find((item) => item.id === id);
     if (!content) {
       if (entry) list.splice(list.indexOf(entry), 1);
@@ -255,11 +254,8 @@
       });
     L.savingIdea = true;
     try {
-      const ok = await L.store();
-      if (!ok) {
-        profile[field] = previous;
-        return false;
-      }
+      const ok = await L.store(null, { teacher: c.teacher, field, list });
+      if (!ok) return false;
       if (field === "memories" && entry) L.invalidateTeacher(c.teacher);
       return true;
     } finally {

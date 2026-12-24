@@ -219,17 +219,20 @@
       key: session.key,
       sent: new Map(),
       tracks: new Map(),
+      clips: [],
     };
     next.round = result.round;
-    next.group = job.entry.group;
     next.plan = job.hasPlan;
     if (lesson.turn.memory) next.memories = JSON.stringify(lesson.turn.memory);
     for (const t of attached)
       next.sent.set(L.key(t), { round: result.round, slot: t.slot });
-    next.clips = available;
-    next.tracks = new Map(
-      available.map((t, i) => [L.key(t), lesson.resources.tracks[i]]),
-    );
+    if (valid(job)) {
+      next.group = job.entry.group;
+      next.clips = available;
+      next.tracks = new Map(
+        available.map((t, i) => [L.key(t), lesson.resources.tracks[i]]),
+      );
+    }
     L.live.set(slot, next);
   }
   function valid(job) {
@@ -404,11 +407,17 @@
         : String(error?.message || error).slice(0, 400);
       if (mode !== "once" && c.rev === job.rev) {
         if (!s.draft) s.draft = draft;
-        if (!s.tray.length && selected.length) s.tray = selected;
+        if (!automatic?.phone && !s.tray.length && selected.length)
+          s.tray = selected;
         s.notice = entry.error;
       }
       L.disarm();
     } finally {
+      if (automatic?.phone && ["done", "late"].includes(entry.status)) {
+        const take = selected[0];
+        if (!c.takes.some((t) => t.key === take.key)) c.takes.push(take);
+        L.resolveInbox(take.id);
+      }
       if (
         mode === "once" &&
         entry.status !== "done" &&

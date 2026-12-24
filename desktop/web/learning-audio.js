@@ -194,8 +194,7 @@
     };
     next(0);
   };
-  L.pickClip = (c, clip, origin = "已有录音") => {
-    const s = L.strand(c);
+  L.takeFor = (c, clip, origin) => {
     const existing = c.takes.find(
       (t) =>
         t.group === c.group && t.slot === clip.slot && L.key(t) === L.key(clip),
@@ -208,7 +207,12 @@
       at: Date.now(),
       origin,
     };
-    if (!existing) c.takes.push(shot);
+    return shot;
+  };
+  L.pickClip = (c, clip, origin = "已有录音") => {
+    const s = L.strand(c);
+    const shot = L.takeFor(c, clip, origin);
+    if (!c.takes.includes(shot)) c.takes.push(shot);
     s.tray = [...s.tray.filter((t) => t.slot !== shot.slot), { ...shot }];
     s.notice = "";
     c.rev++;

@@ -46,7 +46,11 @@
   L.inbox = () => {
     if (L.reviewing()) return "";
     const latest = byId(L.newest);
-    if (!latest || L.current()?.takes.some((t) => t.id === latest.id))
+    if (
+      !latest ||
+      L.busy?.selected.some((t) => t.id === latest.id) ||
+      L.current()?.takes.some((t) => t.id === latest.id)
+    )
       return "";
     return `<div class="vl-inbox">${icon("Inbox")}<span>录音已入库 · ${fmt(latest.time)} · ${dur(latest)}</span>${L.desk.inbox.length > 1 ? link("showInbox", "共 " + L.desk.inbox.length + " 条") : ""}${b("useLatest", "用这遍继续", "ArrowRight", "pale", latest.id)}${ico("dismiss", "X", "收起提示")}</div>`;
   };
