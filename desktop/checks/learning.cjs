@@ -2747,3 +2747,45 @@ test(
       assert.deepEqual(bytes, [4800, 5278]);
     }),
 );
+
+for (const choice of ["compareLast", "setA", "setB"]) {
+  test(
+    "explicit trend selection " + choice + " survives the analysis detour",
+    opts,
+    () =>
+      lesson(async ({ p, click, wait, idle }) => {
+        const original = await p.evaluate(() => {
+          prefs.a = "ref-morning";
+          prefs.b = picked = recordings()[0].id;
+          return [prefs.a, prefs.b];
+        });
+        await click("mic");
+        await wait(() => !!recorder);
+        await p.click("[data-action=record]");
+        await idle();
+        await click("inspect");
+        await wait(() => page === "analysis");
+        await p.locator("[data-action=nav][data-id=growth]").last().click();
+        await wait(() => page === "growth");
+        const expected = await p.evaluate(() => [
+          recordings().at(-1).id,
+          recordings()[0].id,
+        ]);
+        if (choice !== "compareLast") {
+          const slot = choice === "setA" ? 0 : 1;
+          await p
+            .locator('[data-action=options][data-id="' + expected[slot] + '"]')
+            .click();
+          expected[1 - slot] = original[1 - slot];
+        }
+        await p.locator('[data-action="' + choice + '"]:visible').click();
+        await wait(() => page === "studio" && !Learn.inspected);
+        const actual = await p.evaluate(async () => {
+          await saving;
+          const saved = JSON.parse(sessionStorage.getItem("prefs"));
+          return [prefs.a, prefs.b, picked, saved.a, saved.b];
+        });
+        assert.deepEqual(actual, [...expected, expected[1], ...expected]);
+      }),
+  );
+}

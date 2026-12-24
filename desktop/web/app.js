@@ -508,13 +508,17 @@ function render(reset = false) {
   updatePlayers();
   redraw();
 }
+function endInspection() {
+  if (!Learn.inspected) return;
+  ({ a: prefs.a, b: prefs.b, picked } = Learn.inspected);
+  Learn.inspected = null;
+}
 function navigate(name, selection) {
   if (!pages[name] && name !== "learn") return;
   if (page === "learn" && name !== "learn") Learn.leave();
-  if (!["analysis", "growth"].includes(name) && Learn.inspected) {
-    ({ a: prefs.a, b: prefs.b, picked } = Learn.inspected);
-    Learn.inspected = null;
-    stop();
+  if (Learn.inspected && !["analysis", "growth"].includes(name)) {
+    endInspection();
+    if (name !== "learn") stop();
   }
   if (name === "learn") {
     stop();
@@ -1123,6 +1127,9 @@ async function act(action, id = "", btn) {
     case "setA":
     case "setB": {
       if (!t) return;
+      // A deliberate assignment in trends opens the classic workspace.
+      // Restore its other track before applying and saving this choice.
+      if (page === "growth") endInspection();
       stop();
       const a = action.endsWith("A");
       if (receivingFeedback() && page !== "analysis")
@@ -1271,6 +1278,7 @@ async function act(action, id = "", btn) {
     case "compareLast": {
       const list = recordings().filter((t) => !t.demo);
       if (list.length < 2) return notify("需要至少两条自己的录音");
+      endInspection();
       stop();
       if (guide) {
         delete guide.selection;
