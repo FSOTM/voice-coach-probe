@@ -64,7 +64,7 @@
   }
   function use(t, ref) {
     if (!t) throw Error("该录音暂不可用");
-    const c = L.current() || L.enterNew(roomForAudio(ref));
+    const c = L.materialTarget() || L.enterNew(roomForAudio(ref));
     if (page !== "learn") L.route("room", c);
     L.disarm();
     L.stopClip();
@@ -431,9 +431,6 @@
       case "history":
         return L.route("history");
       case "classic":
-        L.leave();
-        prefs.classic = true;
-        save();
         navigate("studio");
         return;
       case "start":
@@ -520,13 +517,17 @@
         L.pickClip(c, clipList(id, c), "再次选用");
         render();
         return;
-      case "pick":
+      case "pick": {
+        if (L.error) throw Error("练习室资料暂时无法读取，请重启后再试。");
+        const target = L.materialTarget();
         return show(
           "如何使用这段声音？",
-          `<p>${esc(byId(id)?.name)}</p>`,
+          `<p>${esc(byId(id)?.name)}</p>
+          <small>${target ? "带回当前练习 · " + brief(L.title(target), 64) : "开始一节新练习"}。选用后先留在本机。</small>`,
           b("takeAsRef", "设为参考 A", "Headphones", "outline", id) +
             b("take", "我的录音 B", "Mic", "primary", id),
         );
+      }
       case "takeAsRef":
       case "take":
         return use(byId(id), op === "takeAsRef");

@@ -369,7 +369,7 @@ function results(reference) {
           return `<section class="card stack ref"><div class="spread"><div class="row grow"><span class="tag">${esc(t.lang || t.source)}</span><h3 class="clip">${esc(t.name)}</h3></div>${ib("options", "Ellipsis", "编辑或截选片段", t.id)}</div>
   <div class="quote">${esc(text)}</div>
   <div class="row">${playButton(t.id, "playmain", 16)}<div class="grow">${waveform(t.id)}</div><small>${dur(t)}</small></div>
-  <div class="row actionrow"><small class="grow">${t.from || t.to ? "已选片段" : esc(t.source)}</small>${button("trim", "截选片段", "", "textbtn", t.id)}${button("setA", "设为 A", "", "pale", t.id)}</div></section>`;
+  <div class="row actionrow"><small class="grow">${t.from || t.to ? "已选片段" : esc(t.source)}</small>${button("trim", "截选片段", "", "textbtn", t.id)}${inClassicWorkspace() ? button("setA", "设为 A", "", "pale", t.id) : Learn.button("pick", "带入练习室", "", "pale", t.id)}</div></section>`;
         })
         .join("") +
       "</div>"
@@ -394,7 +394,7 @@ function results(reference) {
 function playerBar() {
   const t = byId(picked);
   if (!t) return "";
-  return `<div class="card stickyplay">${playButton(t.id, "miniplay", 15)}<b class="clip">${esc(t.name)}</b>${waveform(t.id)}<small class="num" id="when">${clock(seekId === t.id ? pos : 0)}</small>${button("setB", "带入练习室", "ArrowRight", "pale", t.id)}</div>`;
+  return `<div class="card stickyplay">${playButton(t.id, "miniplay", 15)}<b class="clip">${esc(t.name)}</b>${waveform(t.id)}<small class="num" id="when">${clock(seekId === t.id ? pos : 0)}</small>${Learn.button("pick", "带入练习室", "ArrowRight", "pale", t.id)}</div>`;
 }
 function plans() {
   return `<div class="page plans"><div class="pagetop"><div><h2>练习清单</h2><p>选择一个场景开始练习。每个场景单独保存录音和笔记。</p></div>${button("custom", "新建练习", "Plus", "primary")}</div>
@@ -411,6 +411,11 @@ function plans() {
    )
    .join("")}</div>`;
 }
+function practiceLink(glyph, style) {
+  return inClassicWorkspace()
+    ? button("nav", "返回经典练习", glyph, style, "studio")
+    : Learn.button("return", "返回练习室", glyph, style);
+}
 function growth() {
   const rows = recordings().filter((t) => !t.demo),
     days = Array.from({ length: 7 }, (_, i) =>
@@ -420,7 +425,7 @@ function growth() {
     (d) => rows.filter((t) => localDay(t.time) === d).length,
   );
   const week = rows.filter((t) => days.includes(localDay(t.time)));
-  return `<div class="page"><div class="pagetop"><div><h2>最近 7 天</h2><p class="muted">统计本机录音和导入内容，合成示例不计入。</p></div>${button("nav", "去练习室", "ArrowRight", "primary", "studio")}</div>
+  return `<div class="page"><div class="pagetop"><div><h2>最近 7 天</h2><p class="muted">统计本机录音和导入内容，合成示例不计入。</p></div>${practiceLink("ArrowRight", "primary")}</div>
  <section class="card pad" id="trend">${trendPanel()}</section>
  <div class="stats">${[
    ["活跃天数", counts.filter(Boolean).length + " 天"],
@@ -433,7 +438,7 @@ function growth() {
    )
    .join("")}</div>
  <div class="card pad"><h2>每日新增录音</h2><div class="chart">${counts.map((n, i) => `<div>${n}<div class="bar ${n ? "filled" : ""}" style="height:${(n / Math.max(1, ...counts)) * 73}%"></div><span>${i === 6 ? "今天" : days[i].slice(5)}</span></div>`).join("")}</div></div>
- <section class="card pad" style="margin-top:var(--gap)"><div class="spread"><h2>听听自己的变化</h2>${button("compareLast", "对比最早与最近", "ArrowLeftRight", "pale")}</div>
+ <section class="card pad" style="margin-top:var(--gap)"><div class="spread"><h2>听听自己的变化</h2>${button("compareLast", "在经典练习对比首尾", "ArrowLeftRight", "pale")}</div>
  ${rows.length ? [...new Set([rows[rows.length - 1], rows[0]])].map((t) => takeRow(t, true)).join("") : empty("录下两次尝试后，就可以在这里对比。")}</section></div>`;
 }
 const phoneInfo = () =>
@@ -449,7 +454,7 @@ function devices() {
  <div class="devicegrid">
  <section class="card stack"><div class="row"><span class="feature">${icon("Mic", 25)}</span><div class="grow"><h2>电脑麦克风</h2><small>${esc(prefs.micName || "使用系统默认输入设备")}</small></div></div>
  <p>使用 Windows 音频设备录制单声道 WAV，每次最长两分钟。远程操作时可使用重定向的麦克风或手机。</p>
- <div class="row">${button("input", "选择麦克风", "Settings2", "outline")}${button("nav", "去录音", "AudioLines", "primary", "studio")}</div></section>
+ <div class="row">${button("input", "选择麦克风", "Settings2", "outline")}${practiceLink("AudioLines", "primary")}</div></section>
  <section class="card stack"><div class="row"><span class="feature">${icon("Smartphone", 25)}</span><div><h2>VoiceLink 录音</h2><small id="connectionText">${phoneInfo()} ${esc((phone.routes || []).join(" / "))}</small></div></div>
  ${devicePanel()}</section></div>
  <div class="card pad" style="margin-top:var(--gap)"><h2>文件导入</h2><div class="empty">${icon("FolderInput", 34)}<p>拖入 WAV、MP3、M4A、FLAC 或 WebM 文件</p></div>
@@ -528,7 +533,19 @@ function navigate(name, selection) {
     guide.selection = selection ?? { a: prefs.a, b: prefs.b };
     suspendForPage();
   }
-  if (name === "studio") restoreStudioSelection();
+  if (name === "studio") {
+    restoreStudioSelection();
+    picked = prefs.b;
+  }
+  // Shared tools inherit the last workspace. Browsing the library must not
+  // silently turn a new lesson into a classic course on the next launch.
+  if (name === "learn" || name === "studio") {
+    const classic = name === "studio";
+    if (!!prefs.classic !== classic) {
+      prefs.classic = classic;
+      save();
+    }
+  }
   page = name;
   search = "";
   filter = "全部";
@@ -559,8 +576,10 @@ function selectTake(t) {
   if (page === "studio" && receivingFeedback()) guide.keepSelection = true;
   if (t.id !== picked) stop();
   picked = t.id;
-  prefs.b = t.id;
-  save();
+  if (page !== "library" || inClassicWorkspace()) {
+    prefs.b = t.id;
+    save();
+  }
   if (page === "library" || page === "growth") {
     document
       .querySelectorAll(".take")
@@ -636,7 +655,7 @@ function actionsDialog(t) {
     `<div class="legend">${esc(t.source)}　·　${dur(t)}　·　${t.time ? fmt(t.time, true) : "本地合成示范"}</div><div class="picklist">
  ${pick("learn-pick", t.id, "带入练习室", "选作自己的录音或参考素材", "AudioLines")}
  ${pick("inspectTake", t.id, "查看声学分析", "用这条录音作为 B", "Activity")}
- ${pick("setA", t.id, "设为参考 A", "", "Headphones")}${pick("setB", t.id, "设为对比 B", "", "AudioLines")}
+ ${pick("setA", t.id, "经典练习 · 设为参考 A", "", "Headphones")}${pick("setB", t.id, "经典练习 · 设为对比 B", "", "AudioLines")}
  ${!t.ref ? pick("markRef", t.id, t.asRef ? "从参考库移除" : "同时显示在参考库", "保留原录音", "BookMarked") : ""}
  ${pick("rename", t.id, "重命名和标签", "", "Pencil")}${pick("trim", t.id, "截选播放片段", "仅改变播放范围", "SlidersHorizontal")}
  ${pick("download", t.id, "导出原始音频", "", "Download")}${t.file ? "" : pick("reveal", t.id, "打开文件位置", "", "FolderOpen")}</div>`,
@@ -689,20 +708,22 @@ async function addAudio(
   const t = rememberImport(item, ref, key, info);
   if (
     !ref &&
-    key === prefs.lesson &&
+    key === activeRecordingLesson() &&
     !recorder &&
     !playing &&
     !guide &&
     !modal.open
-  )
-    prefs.b = picked = t.id;
+  ) {
+    if (inClassicWorkspace()) prefs.b = picked = t.id;
+    else if (page === "library") picked = t.id;
+  }
   save();
   render();
   return added;
 }
 async function processFiles(files, asRef) {
   if (recorder) return notify("请先停止录音");
-  const course = prefs.lesson,
+  const course = activeRecordingLesson(),
     fromPage = page;
   let success = 0,
     duplicate = 0,
@@ -723,7 +744,7 @@ async function processFiles(files, asRef) {
     }
   }
   if (
-    course === prefs.lesson &&
+    course === activeRecordingLesson() &&
     fromPage === page &&
     !guide &&
     !modal.open &&
@@ -800,8 +821,8 @@ async function act(action, id = "", btn) {
   )
     return notify("录音中，请先停止录音");
   if (action === "learn-return") {
-    prefs.classic = false;
-    save();
+    if (["mentors", "history"].includes(Learn.screen))
+      return Learn.run("resume");
     return navigate("learn");
   }
   if (action.startsWith("learn-"))
@@ -924,6 +945,10 @@ async function act(action, id = "", btn) {
     case "inspectTake": {
       if (!t) return;
       const selection = { a: prefs.a, b: prefs.b };
+      if (page === "library" && !inClassicWorkspace()) {
+        Learn.inspected = { ...selection, picked };
+        prefs.a = "";
+      }
       stop();
       picked = prefs.b = t.id;
       navigate("analysis", selection);

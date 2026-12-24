@@ -219,7 +219,7 @@ function moveHead() {
 function analysisPage() {
   return `<div class="page">
   <div class="pagetop"><div><h2>原音对照</h2><p id="queueState" class="muted">${queueText()}</p></div>
-  <div class="row">${Learn.inspected ? button("learn-return", "返回练习室", "ArrowLeft", "pale") : guide ? button("nav", "返回练习室", "ArrowLeft", "pale", "studio") : ""}${button("swap", "交换", "ArrowLeftRight", "outline")}${button("alternate", "交替播放 A / B", "ArrowLeftRight", "primary")}</div></div>
+  <div class="row">${Learn.inspected || guide ? practiceLink("ArrowLeft", "pale") : ""}${button("swap", "交换", "ArrowLeftRight", "outline")}${button("alternate", "交替播放 A / B", "ArrowLeftRight", "primary")}</div></div>
   <div class="duo">${track("A", byId(prefs.a))}${track("B", byId(prefs.b))}</div>
   <div id="acoustics">${analysisBody()}</div></div>`;
 }

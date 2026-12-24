@@ -566,6 +566,171 @@ test("provisional audio remains local when asking a clarification", opts, () =>
 );
 
 test(
+  "library player and row menu return to the same lesson without changing the classic B",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, check, idle }) => {
+      await say("练习关心朋友的语气", "#learnGoal");
+      await idle();
+      await p.fill("#studentText", "请只听我选的这一遍");
+      const original = await p.evaluate(() => [
+        Learn.here.id,
+        prefs.a,
+        prefs.b,
+      ]);
+      await p.getByRole("button", { name: "录音库", exact: true }).click();
+      const row = p.locator(".take").filter({ hasText: "手机录音" }).first();
+      await row.locator(".takename").click();
+      const id = await row.getAttribute("data-id");
+      await p.locator("#sticky").getByText("带入练习室").click();
+      await check(() => page === "library" && modal.open);
+      const picker = await p.getByRole("dialog").innerText();
+      assert.match(picker, /关心朋友/);
+      await p.getByRole("dialog").locator('[data-action="close"]').click();
+      await row.locator('[data-action="options"]').click();
+      await p
+        .getByRole("dialog")
+        .getByText("带入练习室", { exact: true })
+        .click();
+      assert.equal(await p.getByRole("dialog").innerText(), picker);
+      await click("take");
+      await check(() => page === "learn" && calls.length === 1 && !Learn.busy);
+      assert.deepEqual(
+        await p.evaluate(() => [Learn.here.id, prefs.a, prefs.b]),
+        original,
+      );
+      assert.equal(
+        await p.locator("#studentText").inputValue(),
+        "请只听我选的这一遍",
+      );
+      assert.deepEqual(
+        await p.evaluate(() =>
+          Learn.strand(Learn.here).tray.map((t) => [t.id, t.slot]),
+        ),
+        [[id, "B"]],
+      );
+      await click("preview");
+      assert.match(await p.getByRole("dialog").innerText(), /手机录音/);
+    }),
+);
+
+test(
+  "library imports and phone arrivals follow the open lesson, not a default classic course",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, check, idle, wait }) => {
+      await say("方言问候", "#learnGoal");
+      await idle();
+      await p.getByRole("button", { name: "录音库", exact: true }).click();
+      await p.evaluate(async () => {
+        window.classicB = prefs.b;
+        const blob = await (await fetch("/clip.wav")).blob();
+        await processFiles([new File([blob], "问候.wav")], false);
+        window.added = recordings().find((t) => t.source === "导入");
+      });
+      await check(
+        () =>
+          added.lesson === recordingLessonFor(Learn.here) &&
+          picked === added.id &&
+          prefs.b === classicB &&
+          !Learn.strand(Learn.here).tray.length,
+      );
+      await p.evaluate(async () => {
+        window.arrival = feed();
+        await sync();
+      });
+      await wait(() => !!byId(arrival));
+      await check(
+        () =>
+          byId(arrival).lesson === added.lesson &&
+          prefs.b === classicB &&
+          picked === added.id &&
+          calls.length === 1,
+      );
+      await p.locator("#sticky").getByText("带入练习室").click();
+      await click("takeAsRef");
+      await check(
+        () =>
+          Learn.strand(Learn.here).tray[0].slot === "A" &&
+          Learn.strand(Learn.here).tray[0].id === added.id &&
+          calls.length === 1,
+      );
+    }),
+);
+
+test(
+  "library from home keeps imports unassigned until selection and explicit classic choices stay separate",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, check }) => {
+      await p.getByRole("button", { name: "录音库", exact: true }).click();
+      await p.evaluate(async () => {
+        const blob = await (await fetch("/clip.wav")).blob();
+        await processFiles([new File([blob], "试录.wav")], false);
+      });
+      await check(() => byId(picked)?.lesson === "free" && !Learn.here);
+      await p.locator("#sticky").getByText("带入练习室").click();
+      await click("take");
+      await check(() => Learn.here.teacher === "free" && !calls.length);
+      await click("menu");
+      await click("classic");
+      await wait(() => page === "studio");
+      await p.click('aside [data-id="library"]');
+      await p
+        .locator(".take")
+        .first()
+        .locator('[data-action="options"]')
+        .click();
+      const classic = p.getByRole("dialog").locator('[data-action="setB"]');
+      assert.match(await classic.innerText(), /经典练习/);
+      await classic.click();
+      await check(() => page === "studio" && prefs.classic);
+      await p.click('aside [data-id="library"]');
+      await p.locator(".take .takename").first().click();
+      await p.locator("#sticky").getByText("带入练习室").click();
+      await click("take");
+      await check(
+        () => page === "learn" && !prefs.classic && Learn.catalog.length === 1,
+      );
+      await p.evaluate(() => saving);
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await check(() => page === "learn" && !!Learn.current() && !calls.length);
+    }),
+);
+
+test(
+  "library through teacher browsing and shared tool links keep the active workspace",
+  opts,
+  () =>
+    lesson(async ({ p, click, idle, say, check }) => {
+      await say("保持同一课", "#learnGoal");
+      await idle();
+      await click("mentors");
+      await p.getByRole("button", { name: "录音库", exact: true }).click();
+      await p.locator(".takename").first().click();
+      await p.locator("#sticky").getByText("带入练习室").click();
+      assert.match(await p.getByRole("dialog").innerText(), /保持同一课/);
+      await click("take");
+      await check(() => page === "learn" && Learn.catalog.length === 1);
+      await click("inspect");
+      await p.click('aside [data-id="growth"]');
+      await p.locator("main").getByText("返回练习室").click();
+      await check(
+        () => page === "learn" && Learn.current().goal === "保持同一课",
+      );
+      await p.click('[data-action="devices"]');
+      await p.locator("main").getByText("返回练习室").click();
+      await check(() => page === "learn" && calls.length === 1);
+      await click("menu");
+      await click("classic");
+      await p.click('aside [data-id="devices"]');
+      await p.locator("main").getByText("返回经典练习").click();
+      await check(() => page === "studio" && prefs.classic);
+    }),
+);
+
+test(
   "analysis detour and selecting an existing take from the library stay in class",
   opts,
   () =>

@@ -639,9 +639,15 @@ function recordingLessonFor(c) {
   // classroom must not share that group's trend or label.
   return c ? "learn-" + c.id + (c.group > 1 ? "-g" + c.group : "") : "free";
 }
+function inClassicWorkspace() {
+  return (
+    page === "studio" || (page !== "learn" && (prefs.classic || verifying))
+  );
+}
 function activeRecordingLesson() {
-  if (page === "learn") return recordingLessonFor(Learn.current());
-  return prefs.lesson;
+  return inClassicWorkspace()
+    ? prefs.lesson
+    : recordingLessonFor(Learn.materialTarget());
 }
 function teacherLessonName(key) {
   if (key?.startsWith("learn-")) {
