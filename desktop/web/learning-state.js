@@ -21,6 +21,7 @@ const Learn = (() => {
     uid,
     current: () => (L.screen === "room" && !L.here?.closed ? L.here : null),
     showing: (c) => page === "learn" && L.current() === c,
+    reviewing: () => !!(L.solo || L.pastBoard),
     pendingEntry: (c) =>
       L.busy?.c === c &&
       L.busy.teacher === c.teacher &&

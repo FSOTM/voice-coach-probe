@@ -238,7 +238,7 @@
       L.pause("手机录音已入库，未自动发送。可选择这遍继续。");
     if (page === "learn") {
       const strip = $("incomingLesson");
-      if (strip && !L.pastBoard) strip.innerHTML = L.inbox();
+      if (strip) strip.innerHTML = L.inbox();
     }
   };
   document.addEventListener("visibilitychange", () => {

@@ -44,6 +44,7 @@
     return `<div class="vl-live"><i></i>录音中 <b id="clock">0:00</b><canvas id="meter" width="210" height="40"></canvas>${button("record", "停止录音", "Square", "primary")}${link("discard", "取消")}</div>`;
   }
   L.inbox = () => {
+    if (L.reviewing()) return "";
     const latest = byId(L.newest);
     if (!latest || L.current()?.takes.some((t) => t.id === latest.id))
       return "";
@@ -87,7 +88,7 @@
       )
       .join("")}</div>
     <div class="vl-meta">${editable ? `<small>${c.teacher === "free" ? "仅保存在本机" : "待交给老师 · " + list.map((t) => t.slot + " " + L.range(t)).join("、")}</small>` : "<small>回听本次素材</small>"}
-    ${list.length === 2 ? link("compare", "交替回听", "Headphones") + (readOnly ? "" : link("blind", "盲听", "ArrowLeftRight")) : ""}${link("inspect", "详细分析", "Activity")}</div></div>`;
+    ${list.length === 2 ? link("compare", "交替回听", "Headphones") + (readOnly ? "" : link("blind", "盲听", "ArrowLeftRight")) : ""}${L.solo ? "" : link("inspect", "详细分析", "Activity")}</div></div>`;
   }
   L.tracks = tracks;
   function response(c, e) {
@@ -107,7 +108,6 @@
       return !L.strand(c).tray.length && (L.goal(c) || L.material(c))
         ? b("kick", "请老师带我练", "Sparkles", "pale")
         : "";
-    if (L.solo) return b("back", "回到原课堂", "ArrowLeft", "pale");
     const a = e.advice;
     const main =
       a.action === "finish"
@@ -197,6 +197,12 @@
       s = L.strand(c),
       g = L.teacher(c),
       free = c.teacher === "free";
+    if (L.solo)
+      return `<div class="vl-room">
+        <div class="vl-subject"><h2>独立提问</h2>${b("back", "回到原课堂", "ArrowLeft", "primary")}</div>
+        <section class="vl-panel vl-body"><small>这次问答仅在此显示，离开后不保留。${s.tray.length ? "原课堂的待发录音已保留，返回后可检查。" : ""}</small>
+        <p class="vl-me">${esc(L.solo.student)}</p>${response(c, L.solo)}
+        ${tracks(c, L.solo.clips, false)}</section></div>`;
     if (L.pastBoard) {
       const past = L.pastBoard;
       return `<div class="vl-room"><div class="vl-subject"><h2>回看旧目标课件</h2>${b("leaveBoard", "回到当前练习", "ArrowLeft", "primary")}</div>
@@ -205,7 +211,7 @@
         </section></div>`;
     }
     const busy = L.pendingEntry(c);
-    const e = busy || L.solo || L.visible(c),
+    const e = busy || L.visible(c),
       list = L.localClips(c);
     const interactive = !!L.boardTurn(c);
     const intro = free
@@ -215,7 +221,7 @@
       : !g
         ? "原老师已不在老师库里。你可以另选一位，之前的录音和记录都保留。"
         : L.activePlan(c)?.text || "先告诉我想练什么，或让我听一段你选的声音。";
-    const hasAudio = s.tray.length > 0 && !busy && !L.solo;
+    const hasAudio = s.tray.length > 0 && !busy;
     return `<div class="vl-room">
      <div class="vl-subject"><div class="grow">
       ${b("mentors", portrait(g) + brief(L.mentorName(c.teacher), 22) + icon("ChevronDown", 15), "", "vl-person", "", "切换老师")}
@@ -230,7 +236,7 @@
       <section class="vl-body">
       ${e?.student && e.student !== L.goal(c) && !e.generated && e.mode !== "auto" ? `<div class="vl-me">${brief(e.student, 180)}</div>` : ""}
       <div class="vl-teaching">
-        ${portrait(g, true)}<div class="grow"><small>${esc(g?.name || "老师暂不可用")}${L.solo ? " · 独立提问" : ""}${L.attempts(c).length ? " · 本目标已录 " + L.attempts(c).length + " 遍" : ""}</small>
+        ${portrait(g, true)}<div class="grow"><small>${esc(g?.name || "老师暂不可用")}${L.attempts(c).length ? " · 本目标已录 " + L.attempts(c).length + " 遍" : ""}</small>
         ${e ? response(c, e) : `<p class="vl-copy">${busy ? "正在根据你的想法准备练习…" : intro}</p>`}
         ${interactive ? "" : tracks(c, list, hasAudio)}
         ${!busy ? `<div class="vl-chips">${suggestions(c, e)}</div>` : ""}
@@ -288,7 +294,7 @@
       `<main id="main"><div id="learningWarning" class="vl-notice" role="alert" ${L.faults.size ? "" : "hidden"}>课堂资料未保存，自动提交已暂停。${link("retrySave", "重试保存")}</div>
     ${L.resumeError ? `<div class="vl-notice">${esc(L.resumeError)}</div>` : ""}
     ${L.busy && !L.showing(L.busy.c) ? `<div class="vl-inbox"><span>老师还在处理上一条消息</span>${link("cancel", "停止等待", "Square")}</div>` : ""}
-    <div id="incomingLesson">${L.pastBoard ? "" : L.inbox()}</div>${view()}</main>`;
+    <div id="incomingLesson">${L.inbox()}</div>${view()}</main>`;
     $("main").scrollTop = y;
     if (range && $(range[0]) && !modal.open) {
       const [id, i, j] = range;

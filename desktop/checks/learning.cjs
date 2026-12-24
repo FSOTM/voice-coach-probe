@@ -1471,3 +1471,119 @@ test(
       );
     }),
 );
+
+test(
+  "a private retry cannot hide a newer attachment under an ordinary send button",
+  opts,
+  () =>
+    lesson(async ({ p, say, click, idle, wait, check }) => {
+      await say("听辨", "#learnGoal");
+      await idle();
+      await p.evaluate(() => (window.offline = true));
+      await p.fill("#studentText", "独立问题");
+      await click("preview");
+      await click("mode", "once");
+      await idle();
+      await check(
+        () =>
+          !!Learn.retrySingle && $("main").innerText.includes("课堂连接中断"),
+      );
+      await p.evaluate(() => (window.offline = false));
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await click("retrySingle");
+      await idle();
+      await check(
+        () =>
+          !!Learn.solo &&
+          Learn.strand(Learn.here).tray.length === 1 &&
+          !calls.at(-1).lengths.length &&
+          !$("studentText") &&
+          !modal.open &&
+          !$("main").querySelector("[data-action=learn-send]"),
+      );
+      await p.keyboard.press("r");
+      await check(() => !starting && !recorder);
+      await click("back");
+      await check(
+        () =>
+          $("main").innerText.includes("将附上所选音频") &&
+          !!document.querySelector("[data-action=learn-remove]"),
+      );
+      await click("remove", "B");
+      await say("继续");
+      await idle();
+      await check(
+        () =>
+          !calls.at(-1).lengths.length &&
+          !JSON.stringify(Learn.here).includes("独立问题"),
+      );
+    }),
+);
+test(
+  "two one-off clips allow playback but no votes or classroom writes",
+  opts,
+  () =>
+    lesson(async ({ p, click, idle, decide, say, check, wait }) => {
+      await decide({ action: "reply", task: "" });
+      await say("听辨", "#learnGoal");
+      await idle();
+      await p.evaluate(() => {
+        const [a, b] = items.filter((t) => !t.ref);
+        Learn.pickClip(Learn.here, Learn.clip(a, true));
+        Learn.pickClip(Learn.here, Learn.clip(b));
+        render();
+      });
+      await decide({ action: "compare", task: "听两个结尾" });
+      await click("preview");
+      await click("mode", "once");
+      await idle();
+      await check(
+        () =>
+          !!Learn.solo &&
+          !document.querySelector("[data-action=learn-blind]") &&
+          !document.querySelector("[data-action=learn-materials]"),
+      );
+      await click("play", "A");
+      await wait(() => !!Learn.playing);
+      await click("back");
+      await check(
+        () =>
+          !Learn.playing &&
+          !Learn.strand(Learn.here).comparison &&
+          Learn.here.log.length === 1,
+      );
+    }),
+);
+test(
+  "recording shortcut cannot eclipse cancellation after switching teachers or rooms",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, wait, idle, check }) => {
+      await p.evaluate(() => (window.hold = true));
+      await say("配音", "#learnGoal");
+      await wait(() => !!window.finishMock);
+      await click("mentors");
+      await click("select", "song");
+      await p.keyboard.press("r");
+      await check(
+        () =>
+          !starting &&
+          !recorder &&
+          !!document.querySelector("[data-action=learn-cancel]"),
+      );
+      await click("home");
+      await click("mic");
+      await check(
+        () =>
+          !starting &&
+          !recorder &&
+          !Learn.here &&
+          !!document.querySelector("[data-action=learn-cancel]"),
+      );
+      await click("cancel");
+      await idle();
+    }),
+);

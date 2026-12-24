@@ -297,7 +297,7 @@
         return;
       }
       case "mic":
-        if (L.pastBoard || (c && L.pendingEntry(c)))
+        if (L.reviewing() || L.busy)
           return notify("请返回练习或先停止当前回复，再开始录音。");
         if (!c)
           L.create({
@@ -508,9 +508,13 @@
         return L.switchTo(c, next);
       }
       case "back":
-        L.solo = null;
-        s.last = s.task;
-        L.store(c);
+        if (L.solo) {
+          L.solo = null;
+          L.stopClip();
+        } else {
+          s.last = s.task;
+          L.store(c);
+        }
         render();
         L.arm();
         return;
@@ -590,6 +594,7 @@
       L.current() === c &&
       rev === c?.rev &&
       !L.busy &&
+      !L.reviewing() &&
       !recorder &&
       !modal.open
     )

@@ -268,6 +268,7 @@
     const { c, s, selected, mode, ctx } = job;
     if (
       !L.showing(c) ||
+      L.reviewing() ||
       !valid(job) ||
       L.busy ||
       recorder ||
