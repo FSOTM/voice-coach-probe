@@ -2465,3 +2465,101 @@ test(
       await check(() => calls.length === 1);
     }),
 );
+
+test(
+  "a failed first import retains the home draft, selection and empty catalog",
+  opts,
+  () =>
+    lesson(async ({ p, check, click }) => {
+      await click("mentors");
+      await click("select", "acting");
+      await p.fill("#learnGoal", "不要清空这个想法");
+      await p.evaluate(async () => {
+        const original = window.__TAURI__.core.invoke;
+        window.__TAURI__.core.invoke = async (cmd, args) => {
+          if (cmd === "import_audio") throw Error("test disk full");
+          return original(cmd, args);
+        };
+        const file = new File(
+          [await (await fetch("/clip.wav")).blob()],
+          "sim.wav",
+        );
+        await Learn.importFiles([file]).catch(Learn.failed);
+      });
+      await check(
+        () =>
+          Learn.screen === "home" &&
+          !Learn.here &&
+          !Learn.catalog.length &&
+          Learn.desk.choice === "acting" &&
+          $("learnGoal").value === "不要清空这个想法",
+      );
+    }),
+);
+test(
+  "a batch with unreadable files still links the good audio to a single lesson",
+  opts,
+  () =>
+    lesson(async ({ p, check }) => {
+      await p.fill("#learnGoal", "第一次导入");
+      await p.evaluate(async () => {
+        const good = new File(
+          [await (await fetch("/clip.wav")).blob()],
+          "first.wav",
+        );
+        const bad = new File([], "empty.wav");
+        const shorter = await good.slice(0, -16000).arrayBuffer();
+        const header = new DataView(shorter);
+        header.setUint32(4, shorter.byteLength - 8, true);
+        header.setUint32(40, shorter.byteLength - 44, true);
+        const last = new File([shorter], "last.wav");
+        await Learn.importFiles([good, bad, last]).catch(Learn.failed);
+      });
+      await check(
+        () =>
+          Learn.current() &&
+          Learn.catalog.length === 1 &&
+          Learn.strand(Learn.here).tray.length === 1 &&
+          byId(Learn.strand(Learn.here).tray[0].id).lesson ===
+            activeRecordingLesson() &&
+          items.filter((t) => t.lesson === activeRecordingLesson()).length ===
+            2 &&
+          $("notice").textContent.includes("empty.wav") &&
+          !calls.length,
+      );
+    }),
+);
+test(
+  "late import completion cannot replace the active goal or its attachments",
+  opts,
+  () =>
+    lesson(async ({ p, check, wait }) => {
+      await p.fill("#learnGoal", "最初的任务");
+      await p.evaluate(async () => {
+        const original = window.__TAURI__.core.invoke;
+        window.__TAURI__.core.invoke = async (cmd, args) => {
+          if (cmd === "import_audio")
+            await new Promise((resolve) => (window.allowFile = resolve));
+          return original(cmd, args);
+        };
+        const file = new File(
+          [await (await fetch("/clip.wav")).blob()],
+          "first.wav",
+        );
+        window.imported = Learn.importFiles([file]);
+      });
+      await wait(() => !!window.allowFile);
+      await p.evaluate(async () => {
+        Learn.create({ goal: "改练另一句" });
+        allowFile();
+        await imported;
+      });
+      await check(
+        () =>
+          Learn.goal(Learn.here) === "改练另一句" &&
+          !Learn.here.takes.length &&
+          !!Learn.newest &&
+          teacherLessonName(byId(Learn.newest).lesson).includes("最初的任务"),
+      );
+    }),
+);

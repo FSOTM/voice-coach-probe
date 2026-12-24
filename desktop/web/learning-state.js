@@ -247,7 +247,7 @@ const Learn = (() => {
     }
     L.route(c.closed ? "summary" : "room", c);
   };
-  L.create = ({
+  L.prepareRoom = ({
     goal = L.desk.draft.trim(),
     teacher = L.desk.choice,
     material = "",
@@ -275,6 +275,9 @@ const Learn = (() => {
     c.intake = automatic && teacher === "general";
     if (dedicated) c.owner = teacher;
     L.strand(c).planId = planId;
+    return c;
+  };
+  L.enterNew = (c) => {
     L.desk.draft = "";
     L.desk.choice = "auto";
     L.rooms.set(c.id, c);
@@ -282,6 +285,7 @@ const Learn = (() => {
     L.route("room", c);
     return c;
   };
+  L.create = (options) => L.enterNew(L.prepareRoom(options));
   L.switchTo = (c, id) => {
     if (!L.getTeacher(id)) throw Error("请重新选择老师。");
     // Hand off pending takes exactly once. A second copy in free practice

@@ -43,8 +43,8 @@
         .join("") || empty("没有找到录音，试试导入素材")
     );
   }
-  function startWithAudio(ref) {
-    return L.create({
+  function roomForAudio(ref) {
+    return L.prepareRoom({
       teacher:
         L.desk.choice === "auto" && !L.desk.draft.trim() && !ref
           ? "free"
@@ -53,7 +53,7 @@
   }
   function use(t, ref) {
     if (!t) throw Error("该录音暂不可用");
-    const c = L.current() || startWithAudio(ref);
+    const c = L.current() || L.enterNew(roomForAudio(ref));
     if (page !== "learn") L.route("room", c);
     L.disarm();
     L.stopClip();
@@ -626,8 +626,7 @@
     files,
     choice = { c: L.current(), rev: L.current()?.rev, ref: false },
   ) => {
-    let { c, rev, lesson = recordingLessonFor(c) } = choice;
-    const { ref } = choice;
+    const { c, rev, ref } = choice;
     const originalScreen = L.screen,
       draft = L.desk.draft,
       teacher = L.desk.choice;
@@ -644,41 +643,71 @@
         (L.screen === originalScreen &&
           draft === L.desk.draft &&
           teacher === L.desk.choice));
-    let first = null;
+    // Reserve a lesson key in memory. A failed import must leave the home
+    // draft and selection untouched, even if the file passed decoding.
+    const proposed = !c && canUse() ? roomForAudio(ref) : null;
+    const lesson = proposed
+      ? recordingLessonFor(proposed)
+      : (choice.lesson ?? recordingLessonFor(c));
+    const saved = new Map(),
+      errors = [];
     for (const f of files) {
       const tmp = { id: L.uid(), blob: f };
-      if (!f.size || f.size > 64 * 1024 * 1024)
-        throw Error("请选择 64 MiB 以内的声音文件");
-      const info = await decode(tmp);
-      stats.delete(tmp.id);
-      // Validate the first file before creating a room, but bind its recording
-      // to that room before persisting the immutable library metadata.
-      if (!c && !first && canUse()) {
-        c = startWithAudio(ref);
-        rev = c.rev;
-        lesson = recordingLessonFor(c);
+      try {
+        if (!f.size || f.size > 64 * 1024 * 1024)
+          throw Error("请选择非空且不超过 64 MiB 的声音文件");
+        const info = await decode(tmp);
+        const { item } = await persist(f, {
+          id: "",
+          lesson,
+          source: "导入",
+          time: Date.now(),
+          name: f.name.replace(/\.[^.]+$/, "") || "导入音频",
+          suffix: "",
+          duration: info.duration,
+          ref,
+        });
+        const t = remember(item);
+        saved.set(t.id, t);
+        stats.set(t.id, info);
+        if (ref && !t.ref) commit(t, { asRef: true });
+      } catch (error) {
+        errors.push(
+          f.name + " · " + String(error?.message || error).slice(0, 150),
+        );
+      } finally {
+        stats.delete(tmp.id);
       }
-      const { item } = await persist(f, {
-        id: "",
-        lesson,
-        source: "导入",
-        time: Date.now(),
-        name: f.name.replace(/\.[^.]+$/, "") || "导入音频",
-        suffix: "",
-        duration: info.duration,
-        ref,
-      });
-      const t = remember(item);
-      stats.set(t.id, info);
-      if (ref && !t.ref) commit(t, { asRef: true });
-      first ??= t;
     }
-    if (!first) return;
-    if (c && canUse()) use(first, ref);
-    else {
-      L.queueInbox([first.id]);
+    const clips = [...saved.values()];
+    if (clips.length && (c || proposed) && canUse()) {
+      if (proposed) L.enterNew(proposed);
+      use(clips[0], ref);
+      if (clips.length > 1) notify("已选中第一条，其余素材已存入录音库。");
+    } else if (clips.length) {
+      // Late completions keep their original labels but do not touch
+      // the new classroom's draft or attach anything to its next turn.
+      if (proposed) {
+        proposed.takes = clips
+          .filter((t) => t.lesson === lesson)
+          .map((t) => L.takeFor(proposed, L.clip(t, ref), "导入"));
+        if (proposed.takes.length) {
+          L.rooms.set(proposed.id, proposed);
+          L.store(proposed);
+        }
+      }
+      L.queueInbox([...saved.keys()]);
       notify("已导入，可从录音库加入当前练习。");
     }
+    if (errors.length)
+      L.failed(
+        "已入库 " +
+          clips.length +
+          " 条，未导入 " +
+          errors.length +
+          " 条。" +
+          errors[0],
+      );
   };
   L.failed = (e) => {
     const text = String(e?.message || e).slice(0, 260);
