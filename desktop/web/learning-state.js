@@ -270,24 +270,35 @@ const Learn = (() => {
     // A reply can own audio while the board still belongs to its task.
     for (const [teacher, s] of Object.entries(c.threads)) {
       if (s.lastPlayback !== undefined && s.lastBoard !== undefined) continue;
-      const turn = (id) =>
-        id &&
-        c.log.find(
-          (e) =>
-            e.id === id &&
-            e.teacher === teacher &&
-            e.group === c.group &&
-            (e.status === "done" || e.adopted),
-        );
+      const history = c.log.filter(
+        (e) =>
+          e.teacher === teacher &&
+          e.group === c.group &&
+          (e.status === "done" || e.adopted),
+      );
+      const turn = (id) => id && history.find((e) => e.id === id);
       const last = turn(s.last),
         task = turn(s.task);
       const owner = last?.advice?.action === "reply" ? task : last;
       const board = owner?.board ? owner : turn(owner?.useBoard);
-      if (board?.board) s.lastBoard ??= board.id;
+      s.lastBoard ??= board?.board ? board.id : "";
+      if (s.lastPlayback !== undefined) continue;
+      // A cold follow-up may have no attached clips. Prefer the board it
+      // references, then an earlier A/B mapping. A lone learner take
+      // can still be paired locally with the preceding take.
+      if (task && !task.clips.length && !task.localPair && !task.playbackFrom) {
+        const linked = turn(task.useBoard);
+        const previous = history
+          .slice(0, history.indexOf(task))
+          .findLast((e) => e.clips.length);
+        if (linked?.board && linked.clips.length) task.playbackFrom = linked.id;
+        else if (previous?.clips.some((t) => t.slot === "A"))
+          task.playbackFrom = previous.id;
+      }
       // A task without attached audio can have two purely local takes.
       // Do not substitute a later question just because it has audio.
       const source = last?.clips.length ? last : task || last;
-      if (source) s.lastPlayback ??= source.playbackFrom || source.id;
+      s.lastPlayback = source?.playbackFrom || source?.id || "";
     }
     for (const e of c.log)
       if (["pending", "sending"].includes(e.status)) {

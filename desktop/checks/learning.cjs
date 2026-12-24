@@ -3280,6 +3280,76 @@ for (const route of ["reply", "back", "silent board"])
       }),
   );
 
+for (const withTake of [true, false])
+  test(
+    "upgrading a 2.0.1 cold text task keeps its earlier reference " +
+      (withTake ? "and B" : "alone"),
+    opts,
+    () =>
+      lesson(async ({ p, click, decide, wait, idle, say, check }) => {
+        await p.evaluate((withTake) => {
+          const c = Learn.create({ teacher: "general" });
+          Learn.pickClip(c, {
+            ...Learn.clip(byId("ref-morning"), true),
+            from: 0.5,
+            to: 2.5,
+          });
+          if (withTake)
+            Learn.pickClip(c, {
+              ...Learn.clip(recordings()[0]),
+              from: 1,
+              to: 2.25,
+            });
+          render();
+        }, withTake);
+        await decide({ action: withTake ? "compare" : "listen" });
+        await click("send");
+        await idle();
+        const selection = () =>
+          p.evaluate(() =>
+            Learn.localClips(Learn.here).map((t) => [
+              t.slot,
+              t.id,
+              t.from,
+              t.to,
+            ]),
+          );
+        const original = await selection();
+        assert.equal(original.length, withTake ? 2 : 1);
+        await p.reload();
+        await wait(() => window.report?.ready);
+        await decide({ action: "record" });
+        await say("只问下个步骤");
+        await idle();
+        await check(
+          () =>
+            !Learn.task(Learn.here).clips.length && !calls[0].lengths.length,
+        );
+        await p.evaluate(async () => {
+          const c = Learn.here,
+            s = Learn.strand(c);
+          delete s.lastPlayback;
+          delete s.lastBoard;
+          for (const e of c.log) {
+            delete e.playbackFrom;
+            delete e.localPair;
+          }
+          await Learn.store(c);
+        });
+        await p.reload();
+        await wait(() => window.report?.ready);
+        assert.deepEqual(await selection(), original);
+        await decide({ action: "reply", task: "" });
+        await say("我没听懂");
+        await idle();
+        await click("back");
+        assert.deepEqual(await selection(), original);
+        await check(
+          () =>
+            !calls[0].lengths.length && !calls[0].lesson.turn.available.length,
+        );
+      }),
+  );
 test(
   "upgrading a 2.0.1 cold text task retains its two earlier learner attempts",
   opts,
@@ -3362,7 +3432,7 @@ for (const legacy of ["", "text", "audio", "linked"])
           );
         }
         if (legacy)
-          await p.evaluate(async () => {
+          await p.evaluate(async (linkOnly) => {
             const s = Learn.strand(Learn.here);
             delete s.lastBoard;
             delete s.lastPlayback;
@@ -3370,10 +3440,17 @@ for (const legacy of ["", "text", "audio", "linked"])
               delete e.localPair;
               delete e.playbackFrom;
             }
+            // Also exercise a link-only record. Normal 2.0.1 replies
+            // that reuse a board already include its copied clips.
+            if (linkOnly) Learn.task(Learn.here).clips = [];
             await Learn.store(Learn.here);
-          });
+          }, legacy === "linked");
         await p.reload();
         await wait(() => window.report?.ready);
+        assert.deepEqual(
+          await p.evaluate(() => Learn.localClips(Learn.here).map((t) => t.id)),
+          first.clips.map((t) => t.id),
+        );
         if (legacy === "audio" || legacy === "linked") {
           await p.evaluate(() => {
             Learn.pickClip(Learn.here, {
