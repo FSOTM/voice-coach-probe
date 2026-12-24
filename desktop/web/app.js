@@ -516,6 +516,12 @@ function render(reset = false, lessonView = null) {
 // All adaptive entrances to analysis and trends borrow the same temporary
 // pair. Switching files inside them must not replace the return snapshot.
 function inspectPractice(target, view) {
+  if (target && Learn.inspected) {
+    // A trend point replaces only the current comparison. The reference
+    // may already have been adjusted in this temporary analysis session.
+    picked = prefs.b = target.id;
+    return;
+  }
   Learn.inspected ??= { a: prefs.a, b: prefs.b, picked, view };
   const c = Learn.materialTarget();
   const clips = !target && c ? Learn.localClips(c) : [];
@@ -546,17 +552,13 @@ function navigate(name, selection) {
   if (inspecting && !Learn.inspected && !inClassicWorkspace())
     inspectPractice();
   if (page === "learn" && name !== "learn") Learn.leave();
-  if (Learn.inspected && !inspecting) {
-    endInspection();
-    if (name !== "learn") stop();
-  }
-  if (name === "learn") {
-    stop();
-    if (guide) stopGuide();
-  }
+  if (Learn.inspected && !inspecting) endInspection();
+  // A paused player still owns a seek position, and a pending decoder
+  // has no visible track yet. Invalidate both when leaving a shared tool.
+  if (name === "learn" || (page !== name && !inClassicWorkspace())) stop();
+  if (name === "learn" && guide) stopGuide();
   const slot = librarySlot(name);
   if (slot && page !== name) {
-    if (playing || seekId) stop();
     picked = selection?.picked ?? practiceTrackId(slot);
   }
   if (name !== "studio" && page === "studio" && guide) {

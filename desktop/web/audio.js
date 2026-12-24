@@ -292,6 +292,7 @@ async function playList(ids, compare = false, start = 0) {
     next();
     if (playing) updateProgress();
   } catch (e) {
+    if (token !== playbackToken) return;
     stop();
     notify("无法读取音频，请尝试 WAV 或 MP3");
   }

@@ -897,6 +897,92 @@ for (const origin of ["refs", "growth"])
       }),
   );
 
+test(
+  "a trend point only replaces B and retains a manually changed analysis reference",
+  opts,
+  () =>
+    lesson(async ({ p, click, check, wait }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general", goal: "复听" });
+        Learn.pickClip(c, Learn.clip(recordings()[0]));
+        Learn.pickClip(c, Learn.clip(byId("ref-morning"), true));
+        prefs.a = "ref-morning";
+        prefs.b = "";
+        render();
+      });
+      await click("inspect");
+      await p.locator("[data-action=chooseA]").first().click();
+      await p.click("dialog [data-action=assignA][data-id=ref-night]");
+      await check(() => page === "analysis" && prefs.a === "ref-night");
+      await p.click("aside [data-id=growth]");
+      await p.click('[data-action="sourceRange"]');
+      await wait(() => document.querySelectorAll(".trendDot").length >= 2);
+      const older = p.locator(".trendDot:not(.current)").first();
+      const id = await older.getAttribute("data-id");
+      await older.click();
+      assert.deepEqual(await p.evaluate(() => [page, prefs.a, prefs.b]), [
+        "analysis",
+        "ref-night",
+        id,
+      ]);
+      await click("return");
+      await check(
+        () => prefs.a === "ref-morning" && !prefs.b && !Learn.inspected,
+      );
+    }),
+);
+
+for (const state of ["paused", "looping", "loading"])
+  test(
+    "switching to classic cancels a shared-library player while " + state,
+    opts,
+    () =>
+      lesson(async ({ p, wait, check }) => {
+        await p.evaluate((mode) => {
+          const c = Learn.create({ teacher: "general" });
+          prefs.b = recordings()[0].id;
+          prefs.loop = mode === "looping";
+          Learn.pickClip(c, Learn.clip(recordings()[1]));
+          navigate("library");
+          if (mode === "loading") {
+            const original = source;
+            source = async (t) => {
+              source = original;
+              await new Promise((done) => (window.releaseSource = done));
+              return original(t);
+            };
+            const play = playList;
+            playList = (...args) => (window.startedPlay = play(...args));
+          }
+        }, state);
+        await p.keyboard.press("b");
+        if (state === "loading") await wait(() => !!window.releaseSource);
+        else {
+          await wait(() => !!playing && playing !== prefs.b);
+          if (state === "paused") await p.keyboard.press("Space");
+        }
+        await p.click('aside [data-id="studio"]');
+        if (state === "loading")
+          await p.evaluate(async () => {
+            releaseSource();
+            await startedPlay;
+          });
+        await check(
+          () =>
+            page === "studio" &&
+            !playing &&
+            !seekId &&
+            audio.paused &&
+            picked === prefs.b,
+        );
+        await p.keyboard.press("Space");
+        await wait(() => !!playing);
+        await check(
+          () => playing === prefs.b && byId(playing).source === "手机",
+        );
+      }),
+  );
+
 for (const shelf of ["library", "refs"])
   test(
     "shared keyboard playback and selection stay local to " + shelf,
