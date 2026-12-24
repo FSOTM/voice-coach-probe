@@ -92,14 +92,21 @@ const Learn = (() => {
     // the board it was displaying immediately before a closing reply.
     const board = entry.board ? entry.id : entry.useBoard || job?.board;
     if (board) s.lastBoard = board;
+    if (!job) {
+      // Reopening a task must undo any later side question's selection.
+      // Older tasks predate playbackFrom and own their clips directly.
+      if (entry.playbackFrom) s.lastPlayback = entry.playbackFrom;
+      else if (entry.clips.length) s.lastPlayback = entry.id;
+      return;
+    }
     // A follow-up may have access to measurements for only one side of
     // the board. Keep the local playback origin separate from that scope.
-    // Returning to a text task or asking about a silent board gives us
-    // no new audio. Only a selection or a playable board replaces the pair.
-    if (entry.clips.length && (entry.board || job?.selected.length))
+    if (entry.clips.length && (entry.board || job.selected.length))
       s.lastPlayback = entry.id;
-    else if (job?.board && job.playback?.length) s.lastPlayback = job.board;
+    else if (job.board && job.playback?.length) s.lastPlayback = job.board;
     else if (!s.lastPlayback && entry.clips.length) s.lastPlayback = entry.id;
+    if (s.lastPlayback && s.lastPlayback !== entry.id)
+      entry.playbackFrom = s.lastPlayback;
   };
   L.recentTurn = (c, id, hasMaterial) => {
     const valid = (turn) =>

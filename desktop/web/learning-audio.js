@@ -58,11 +58,19 @@
     if (L.solo) return L.solo.clips;
     const s = L.strand(c);
     if (s.tray.length) return s.tray;
+    const prior = L.playbackTurn(c);
+    if (prior) return prior.clips;
+    return L.attempts(c)
+      .slice(-2)
+      .map((t, i, list) => ({ ...t, slot: i === list.length - 1 ? "B" : "A" }));
+  }
+  L.playbackTurn = (c) => {
+    const s = L.strand(c);
     const last = L.visible(c);
     // A text turn can have zero or only some model-visible tracks.
     // Prefer the actual local comparison, including both ranges.
     const board = L.boardTurn(c);
-    const prior = L.recentTurn(
+    return L.recentTurn(
       c,
       s.lastPlayback ||
         (last?.clips.length && last.id) ||
@@ -70,11 +78,7 @@
         s.lastBoard,
       (e) => e.clips.length,
     );
-    if (prior) return prior.clips;
-    return L.attempts(c)
-      .slice(-2)
-      .map((t, i, list) => ({ ...t, slot: i === list.length - 1 ? "B" : "A" }));
-  }
+  };
   async function decodeClip(clip) {
     const item = byId(clip.id);
     if (!item) throw Error("找不到原音。可以改用其他录音或只发文字。");

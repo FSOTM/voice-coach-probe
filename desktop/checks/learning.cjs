@@ -2634,6 +2634,64 @@ test(
     }),
 );
 
+for (const restart of [false, true])
+  test(
+    "return from an audio side question restores the comparison task" +
+      (restart ? " after restart" : " before asking for courseware"),
+    opts,
+    () =>
+      lesson(async ({ p, click, decide, say, idle, wait, check }) => {
+        const pair = () =>
+          p.evaluate(() =>
+            Learn.localClips(Learn.here).map((t) => [t.slot, t.from, t.to]),
+          );
+        await p.evaluate(() => {
+          const c = Learn.create({ teacher: "general", goal: "比较第一遍" });
+          const item = recordings()[0];
+          Learn.pickClip(c, { ...Learn.clip(item, true), from: 0.5, to: 2.5 });
+          Learn.pickClip(c, { ...Learn.clip(item), from: 1, to: 2.25 });
+          render();
+        });
+        await decide({ action: "compare", task: "听第一遍和参考的区别" });
+        await click("send");
+        await idle();
+        const original = await pair();
+        assert.deepEqual(original, [
+          ["A", 0.5, 2.5],
+          ["B", 1, 2.25],
+        ]);
+        await click("range", "B");
+        await p.fill("#vlFrom", "0.1");
+        await p.fill("#vlTo", "2.6");
+        await click("setRange");
+        await decide({ action: "reply", task: "" });
+        await say("顺便听一下这个版本");
+        await idle();
+        assert.deepEqual(await pair(), [original[0], ["B", 0.1, 2.6]]);
+        await check(() => calls[1].lengths.join() === "120000");
+        if (restart) {
+          await p.reload();
+          await wait(() => window.report?.ready);
+        }
+        await click("back");
+        assert.deepEqual(await pair(), original);
+        if (!restart) {
+          await decide({ action: "interact", html: "<p>只回听原任务</p>" });
+          await say("给原来的对比做个课件");
+          await idle();
+          await check(
+            () =>
+              !calls[2].lengths.length &&
+              calls[2].lesson.turn.available.map((t) => t.slot).join() === "A",
+          );
+          assert.deepEqual(await pair(), original);
+        }
+        await p.reload();
+        await wait(() => window.report?.ready);
+        assert.deepEqual(await pair(), original);
+      }),
+  );
+
 for (const route of ["reply", "back", "silent board"])
   test(
     "a restored pair stays local when a warm text turn can measure only one track: " +
