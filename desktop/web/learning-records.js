@@ -230,6 +230,11 @@
       classId: item?.classId || classId,
       group,
       goal: item?.goal ?? (originClass ? L.goalAt(originClass, group) : ""),
+      goalOwner: item
+        ? item.goalOwner
+        : group === originClass?.group
+          ? originClass?.goalOwner
+          : originClass?.pastGoals?.[group]?.owner,
     };
     const origin = L.catalog.find((s) => s.id === edited.classId);
     dialog(
@@ -469,7 +474,9 @@
           L.create({
             teacher,
             goal: item.goal || "按学习计划继续",
-            dedicated: true,
+            // Only an explicitly student-owned goal can follow the student.
+            // Older plans have no provenance and stay with their teacher.
+            dedicated: !item.goal || item.goalOwner !== null,
             planId: item.id,
           });
           return;
@@ -492,11 +499,19 @@
       case "deleteIdea": {
         const text = read("ideaText");
         if (op === "saveIdea" && !text) throw Error("请先写点内容");
-        const { teacher, fieldName, item, source, classId, group, goal } =
-          edited;
+        const {
+          teacher,
+          fieldName,
+          item,
+          source,
+          classId,
+          group,
+          goal,
+          goalOwner,
+        } = edited;
         if (
           !(await L.storeIdea(
-            { id: classId, teacher, group, goal },
+            { id: classId, teacher, group, goal, goalOwner },
             fieldName,
             op === "saveIdea" ? text : "",
             item?.id,

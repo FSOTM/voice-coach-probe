@@ -268,6 +268,7 @@
         classId: c.id,
         group: c.group,
         goal: c.goal,
+        ...(field === "plans" ? { goalOwner: c.goalOwner ?? null } : {}),
         at: Date.now(),
         source,
         paused: false,

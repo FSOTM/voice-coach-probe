@@ -4009,3 +4009,47 @@ for (const explicitFirst of [true, false]) {
       }),
   );
 }
+
+for (const dedicated of [false, true]) {
+  test(
+    "a plan retains the " +
+      (dedicated ? "teacher" : "student") +
+      " origin of its goal in a new class",
+    opts,
+    () =>
+      lesson(async ({ p, click, say, check, wait, decide, idle }) => {
+        await p.evaluate(
+          (dedicated) =>
+            Learn.create({ teacher: "acting", goal: "原目标文字", dedicated }),
+          dedicated,
+        );
+        await decide({ plan: "只有原老师能读这条计划" });
+        await say("请给一条计划");
+        await idle();
+        await click("plan");
+        await click("saveIdea");
+        await wait(() => !modal.open);
+        await click("history");
+        await click("nextPlan");
+        await check(
+          () =>
+            Learn.goal(Learn.here) === "原目标文字" &&
+            !!Learn.activePlan(Learn.here),
+        );
+        await click("mentors");
+        await click("select", "song");
+        await p.evaluate(() => Learn.store());
+        await p.reload();
+        await wait(() => window.report?.ready);
+        await say("今天怎么练");
+        await idle();
+        const turn = await p.evaluate(() => calls[0].lesson.turn);
+        assert.equal(turn.goal, dedicated ? "" : "原目标文字");
+        await check(
+          () =>
+            !Learn.activePlan(Learn.here) &&
+            !JSON.stringify(calls[0]).includes("只有原老师能读这条计划"),
+        );
+      }),
+  );
+}
