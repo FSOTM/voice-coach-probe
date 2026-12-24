@@ -205,19 +205,19 @@
     };
     next(0);
   };
-  L.takeFor = (c, clip, origin) => {
+  L.takeFor = (c, clip, origin, teacher = c.teacher) => {
     // The library owns the audio. Selection and replay belong to one
     // teacher, even when another teacher uses the very same recording.
     const existing = c.takes.find(
       (t) =>
         t.group === c.group &&
-        t.teacher === c.teacher &&
+        t.teacher === teacher &&
         t.slot === clip.slot &&
         L.key(t) === L.key(clip),
     );
     const shot = existing || {
       ...clip,
-      teacher: c.teacher,
+      teacher,
       ref: clip.slot === "A",
       key: L.uid(),
       group: c.group,
@@ -236,6 +236,31 @@
     L.store(c);
     return shot;
   };
+  // Moving a pending clip to another teacher and changing its range are
+  // both edits of a local selection. Never mutate a prior turn or a favorite.
+  L.revisePending = (c, shot, teacher, from = shot.from, to = shot.to) => {
+    const prior = c.takes.find((t) => t.key === shot.key);
+    const next = L.takeFor(c, { ...shot, from, to }, shot.origin, teacher);
+    if (prior === next) return { ...prior };
+    const shared =
+      c.log.some((e) => e.clips.some((v) => v.key === shot.key)) ||
+      Object.entries(c.threads).some(
+        ([id, s]) =>
+          s.favorite === shot.key ||
+          (id !== c.teacher && s.tray.some((v) => v.key === shot.key)),
+      );
+    const reuse = c.takes.includes(next);
+    if (prior?.teacher === c.teacher && !shared) {
+      if (!reuse) {
+        Object.assign(prior, { teacher, from, to });
+        return { ...prior };
+      }
+      // Only the redundant pending selection goes away, never library audio.
+      c.takes.splice(c.takes.indexOf(prior), 1);
+    }
+    if (!reuse) c.takes.push(next);
+    return { ...next };
+  };
   L.adjust = (c, shot, from, to) => {
     if (
       !Number.isFinite(from) ||
@@ -249,20 +274,9 @@
     if (to === stats.get(shot.id)?.duration && (!from || shot.to == null))
       to = null;
     const t = L.strand(c).tray.find((t) => t.key === shot.key);
-    const recorded = c.log.some((e) =>
-      e.clips.some((item) => item.key === shot.key),
-    );
-    if (t && t.teacher === c.teacher && !recorded) {
-      t.from = from;
-      t.to = to;
-      const take = c.takes.find((item) => item.key === shot.key);
-      if (take) Object.assign(take, { from, to });
-    } else {
-      L.disarm();
-      L.pickClip(c, { ...shot, from, to }, shot.origin);
-      return;
-    }
     L.disarm();
+    if (!t) return L.pickClip(c, { ...shot, from, to }, shot.origin);
+    Object.assign(t, L.revisePending(c, t, c.teacher, from, to));
     c.rev++;
     L.store(c);
   };

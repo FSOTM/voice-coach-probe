@@ -2903,3 +2903,95 @@ test(
       assert.match(text, /开始练习.*还没想好.*Codex/);
     }),
 );
+
+test(
+  "passing the same recording back through free practice keeps one attempt per teacher",
+  opts,
+  () =>
+    lesson(async ({ p, click, check, idle, say }) => {
+      await say("聊一聊", "#learnGoal");
+      await idle();
+      await p.evaluate(() => {
+        const c = Learn.here;
+        window.originalTake = Learn.pickClip(
+          c,
+          Learn.clip(items.find((t) => !t.ref)),
+        ).key;
+        render();
+      });
+      await click("send");
+      await idle();
+      await click("mentors");
+      await click("select", "free");
+      await click("log");
+      await click("reuse", await p.evaluate(() => originalTake));
+      await click("mentors");
+      await click("select", "general");
+      await check(
+        () =>
+          Learn.strand(Learn.here).tray[0].key === originalTake &&
+          Learn.attempts(Learn.here).length === 1 &&
+          Learn.here.takes.length === 1,
+      );
+      await click("send");
+      await idle();
+      await check(() => calls.at(-1).lengths.length === 0);
+    }),
+);
+test("reverting an unsent trim reuses the recorded attempt", opts, () =>
+  lesson(async ({ p, click, check, wait, idle }) => {
+    await click("mic");
+    await wait(() => !!recorder);
+    await p.click("[data-action=record]");
+    await idle();
+    await click("join");
+    await click("send");
+    await idle();
+    for (const [from, to] of [
+      ["0.2", "0.8"],
+      ["0", "3.5"],
+    ]) {
+      await click("range", "B");
+      await p.fill("#vlFrom", from);
+      await p.fill("#vlTo", to);
+      await click("setRange");
+    }
+    await check(
+      () =>
+        Learn.here.takes.length === 1 &&
+        Learn.strand(Learn.here).tray[0].key === Learn.here.log[0].clips[0].key,
+    );
+    await click("send");
+    await idle();
+    await check(
+      () =>
+        !calls.at(-1).lengths.length && Learn.attempts(Learn.here).length === 1,
+    );
+  }),
+);
+test(
+  "transferring an older pending clip cannot take ownership of another teacher's record",
+  opts,
+  () =>
+    lesson(async ({ p, check }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general", goal: "朗读" });
+        const previous = Learn.pickClip(
+          c,
+          Learn.clip(items.find((t) => !t.ref)),
+        );
+        delete previous.teacher;
+        c.threads.free = { draft: "", tray: [{ ...previous }] };
+        c.teacher = "free";
+        Learn.switchTo(c, "acting");
+        Learn.adjust(c, Learn.strand(c).tray[0], 0.3, 1.1);
+        Learn.switchTo(c, "general");
+      });
+      await check(
+        () =>
+          Learn.attempts(Learn.here).length === 1 &&
+          Learn.attempts(Learn.here)[0].from === 0 &&
+          Learn.strand(Learn.here, "acting").tray[0].from === 0.3,
+      );
+    }),
+);

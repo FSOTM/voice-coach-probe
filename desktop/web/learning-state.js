@@ -297,12 +297,7 @@ const Learn = (() => {
     // would undo a later trim or reattach a take that was already sent.
     if (c.teacher === "free" && id !== "free" && L.strand(c).tray.length) {
       const pending = L.strand(c).tray.splice(0);
-      for (const t of pending) {
-        const take = c.takes.find((item) => item.key === t.key);
-        if (take) take.teacher = id;
-        t.teacher = id;
-      }
-      L.strand(c, id).tray = pending;
+      L.strand(c, id).tray = pending.map((t) => L.revisePending(c, t, id));
     }
     c.rev++;
     c.intake = false;
