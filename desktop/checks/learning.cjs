@@ -3532,6 +3532,7 @@ for (const newer of [
   "cancelled then same",
   "two questions AB",
   "two questions BA",
+  "two new questions",
 ])
   test(
     "upgrading a 2.0.1 cold text task retains " +
@@ -3611,7 +3612,22 @@ for (const newer of [
             });
           }
           await click("remove", "B");
-          if (coldAfterCancellation || reselectLater) {
+          if (newer === "two new questions") {
+            for (const n of [0, 1]) {
+              await p.evaluate((n) => {
+                Learn.pickClip(Learn.here, {
+                  ...Learn.clip(recordings()[n]),
+                  from: 0.3,
+                  to: 1.3,
+                });
+                render();
+              }, n);
+              await decide({ action: "reply", task: "" });
+              await say("只问刚录的这遍");
+              await idle();
+              await click("back");
+            }
+          } else if (coldAfterCancellation || reselectLater) {
             if (coldAfterCancellation) await coldTask();
             const first =
               newer === "cancelled then earlier" || newer === "two questions AB"

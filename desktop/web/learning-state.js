@@ -298,7 +298,12 @@ const Learn = (() => {
         const practiced = previous && local.some((t) => t.at > previous.at);
         if (!practiced && linked?.board && linked.clips.length)
           task.playbackFrom = linked.id;
-        else if (!practiced && previous?.clips.some((t) => t.slot === "A"))
+        // The previous learner take is also labelled A in an automatic
+        // comparison. Only an actual reference can override the local pair.
+        else if (
+          !practiced &&
+          previous?.clips.some((t) => t.slot === "A" && (t.ref || L.bundled(t)))
+        )
           task.playbackFrom = previous.id;
         // Freeze the teacher's local takes before a later side question
         // can reuse one of their keys and change the inferred pair.
