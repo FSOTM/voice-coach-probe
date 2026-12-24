@@ -237,13 +237,7 @@
       !L.busy &&
       resumed &&
       !current &&
-      c.log.findLast(
-        (turn) =>
-          turn.teacher === c.teacher &&
-          turn.group === c.group &&
-          turn.board &&
-          (turn.status === "done" || turn.adopted),
-      );
+      L.recentTurn(c, s.lastBoard, (turn) => turn.board);
     if (!s.note && !previous) return "";
     return `<section class="vl-reminder">
       ${s.note ? `<div class="grow"><small>给下次的自己 · 仅本机</small><p dir="auto">${esc(s.note)}</p></div>${ico("note", "Pencil", "查看或编辑课堂笔记")}` : '<strong>下次接着练</strong><span class="grow"></span>'}

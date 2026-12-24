@@ -2450,6 +2450,82 @@ test(
     }),
 );
 
+for (const legacy of [false, true])
+  test(
+    "returning to an earlier courseware revision persists that revision and its audio through finish and a cold text question" +
+      (legacy ? " from an older save" : ""),
+    opts,
+    () =>
+      lesson(async ({ p, click, decide, say, wait, idle, check }) => {
+        await p.evaluate(() =>
+          Learn.create({ teacher: "general", goal: "对照语气" }),
+        );
+        for (let i = 0; i < 2; i++) {
+          await p.evaluate((n) => {
+            Learn.pickClip(Learn.here, Learn.clip(recordings()[n]));
+            render();
+          }, i);
+          await decide({
+            action: "interact",
+            html: "<button>第" + (i + 1) + "版</button>",
+          });
+          await click("send");
+          await idle();
+          await wait(() => !!$("boardHost")?.dataset.ready);
+        }
+        const first = await p.evaluate(() => Learn.here.log[0]);
+        await click("log");
+        await click("restoreBoard", first.id);
+        await wait(() => Learn.boardTurn(Learn.here)?.board.revision === 1);
+        if (legacy)
+          await p.evaluate(async () => {
+            const s = Learn.strand(Learn.here);
+            delete s.lastBoard;
+            delete s.lastPlayback;
+            await Learn.store(Learn.here);
+          });
+        await p.reload();
+        await wait(() => window.report?.ready);
+        await decide({ action: "finish", message: "今天练到这里", task: "" });
+        await say("今天到这里");
+        await idle();
+        await click("finish");
+        await click("home");
+        await p.reload();
+        await wait(() => window.report?.ready);
+        await click("open");
+        await wait(() => !!Learn.current());
+        const before = await p.evaluate(() =>
+          Learn.localClips(Learn.here).map((t) => t.id),
+        );
+        await p.getByRole("button", { name: "继续上次课件" }).click();
+        await wait(() => !!$("boardHost")?.dataset.ready);
+        assert.equal(
+          await p.evaluate(() => Learn.boardTurn(Learn.here).id),
+          first.id,
+        );
+        assert.deepEqual(
+          before,
+          first.clips.map((t) => t.id),
+        );
+        await decide({
+          action: "reply",
+          message: "看看刚才选择的版本。",
+          task: "",
+        });
+        await p.fill("#studentText", "上次我选了什么？");
+        await click("preview");
+        await click("mode", "text");
+        await click("send");
+        await idle();
+        await check(
+          () =>
+            !calls[0].lengths.length &&
+            Learn.boardTurn(Learn.here).board.revision === 1,
+        );
+      }),
+  );
+
 test(
   "restored courseware edits refer to that revision and never send saved widget data",
   opts,

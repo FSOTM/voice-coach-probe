@@ -737,7 +737,9 @@
           L.solo = null;
           L.stopClip();
         } else {
-          s.last = s.task;
+          const task = L.task(c);
+          if (task) L.activateTurn(s, task);
+          else s.last = "";
           L.store(c);
         }
         render();

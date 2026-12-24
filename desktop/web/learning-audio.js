@@ -58,12 +58,10 @@
     // comparison (including a reference or trim) without attaching it.
     const board = L.boardTurn(c);
     if (board?.group === c.group && board.clips.length) return board.clips;
-    const prior = c.log.findLast(
-      (e) =>
-        e.teacher === c.teacher &&
-        e.group === c.group &&
-        (e.status === "done" || e.adopted) &&
-        e.clips.length,
+    const prior = L.recentTurn(
+      c,
+      s.lastPlayback || s.lastBoard,
+      (e) => e.clips.length,
     );
     if (prior) return prior.clips;
     return L.attempts(c)

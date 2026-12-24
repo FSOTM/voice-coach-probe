@@ -80,8 +80,30 @@ const Learn = (() => {
     favorite: "",
     note: "",
     resumedFrom: "",
+    lastBoard: "",
+    lastPlayback: "",
   });
   L.strand = (c, id = c.teacher) => (c.threads[id] ??= fresh());
+  // Creation order is not usage order. A student can restore an earlier
+  // version, then receive a text-only reply that owns no audio or board.
+  L.activateTurn = (s, entry, previousBoard) => {
+    s.last = entry.id;
+    // A classroom saved before these pointers existed can still identify
+    // the board it was displaying immediately before a closing reply.
+    const board = entry.board ? entry.id : entry.useBoard || previousBoard;
+    if (board) s.lastBoard = board;
+    if (entry.clips.length) s.lastPlayback = entry.id;
+  };
+  L.recentTurn = (c, id, hasMaterial) => {
+    const valid = (turn) =>
+      turn.teacher === c.teacher &&
+      turn.group === c.group &&
+      (turn.status === "done" || turn.adopted) &&
+      hasMaterial(turn);
+    const selected = id && L.turn(c, id);
+    // Older saves have no pointer. Restrict the fallback to this exercise.
+    return selected && valid(selected) ? selected : c.log.findLast(valid);
+  };
   L.profile = (id) =>
     (L.desk.profiles[id] ??= {
       style: L.getTeacher(id)?.style || "gentle",
