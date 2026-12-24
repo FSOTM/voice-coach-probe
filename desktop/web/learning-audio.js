@@ -215,20 +215,30 @@
     };
     next(0);
   };
+  // An authorized phone take reserves its identity and place in the lesson.
+  // It counts only on a valid reply or when the student selects it manually.
+  const reservation = (c) => (L.busy?.c === c ? L.busy.phoneTake : null);
+  L.addTake = (c, take) => {
+    if (c.takes.some((t) => t.key === take.key)) return;
+    const pending = reservation(c);
+    if (pending?.take.key === take.key) c.takes.splice(pending.index, 0, take);
+    else c.takes.push(take);
+  };
   L.takeFor = (c, clip, origin, teacher = c.teacher) => {
     // The library owns the audio. Selection and replay belong to one
     // teacher, even when another teacher uses the very same recording.
     // A prior selection may store an explicit end. Compare against the real
     // decoded duration here, keeping the original key stable in live sessions.
     const duration = decodedEnds.get(clip.id) ?? stats.get(clip.id)?.duration;
-    const existing = c.takes.find(
-      (t) =>
-        t.group === c.group &&
-        t.teacher === teacher &&
-        t.slot === clip.slot &&
-        t.id === clip.id &&
-        L.key(t, duration) === L.key(clip, duration),
-    );
+    const matches = (t) =>
+      t.group === c.group &&
+      t.teacher === teacher &&
+      t.slot === clip.slot &&
+      t.id === clip.id &&
+      L.key(t, duration) === L.key(clip, duration);
+    const pending = reservation(c)?.take;
+    const existing =
+      c.takes.find(matches) || (pending && matches(pending) ? pending : null);
     const shot = existing || {
       ...clip,
       teacher,
@@ -247,7 +257,7 @@
   L.pickClip = (c, clip, origin = "已有录音") => {
     const s = L.strand(c);
     const shot = L.takeFor(c, clip, origin);
-    if (!c.takes.includes(shot)) c.takes.push(shot);
+    L.addTake(c, shot);
     L.placeInTray(s, shot);
     s.notice = "";
     c.rev++;
@@ -269,14 +279,17 @@
       );
     const reuse = c.takes.includes(next);
     if (prior?.teacher === c.teacher && !shared) {
-      if (!reuse) {
+      const pending = reservation(c);
+      if (!reuse && next !== pending?.take) {
         Object.assign(prior, { teacher, from, to });
         return { ...prior };
       }
       // Only the redundant pending selection goes away, never library audio.
-      c.takes.splice(c.takes.indexOf(prior), 1);
+      const index = c.takes.indexOf(prior);
+      c.takes.splice(index, 1);
+      if (pending && index < pending.index) pending.index--;
     }
-    if (!reuse) c.takes.push(next);
+    if (!reuse) L.addTake(c, next);
     return { ...next };
   };
   L.adjust = (c, shot, from, to) => {

@@ -4792,3 +4792,110 @@ test(
       );
     }),
 );
+
+for (const selection of [
+  "next",
+  "same",
+  "next then same",
+  "next while another teacher merges selections",
+  "cancel before reply",
+]) {
+  test(
+    "during a pending phone answer, keep chronological unique attempts for " +
+      selection,
+    opts,
+    () =>
+      lesson(async ({ p, click, wait, say, idle, check }) => {
+        await say("两遍问候", "#learnGoal");
+        await idle();
+        if (selection.includes("merges"))
+          await p.evaluate(() => {
+            const c = Learn.here,
+              original = c.teacher;
+            Learn.switchTo(c, "song");
+            const clip = Learn.clip(items.find((t) => t.source === "电脑"));
+            Learn.pickClip(c, { ...clip, to: 1 });
+            Learn.pickClip(c, { ...clip, to: 2 });
+            Learn.switchTo(c, original);
+          });
+        await click("auto");
+        await click("enable", "phone");
+        await wait(() => Learn.armed(Learn.here));
+        await p.waitForTimeout(35);
+        const first = await p.evaluate(async () => {
+          window.hold = true;
+          const id = feed();
+          await sync();
+          return id;
+        });
+        await wait(() => !!window.finishMock && calls.length === 2);
+        const key = await p.evaluate(() => Learn.busy.selected[0].key);
+        let next;
+        if (selection !== "same") {
+          next = await p.evaluate(async () => {
+            const id = feed();
+            await sync();
+            return id;
+          });
+          await wait(() => !!$("incomingLesson").querySelector("button"));
+          await click("useLatest", next);
+        }
+        if (selection.endsWith("same")) {
+          await click("materials");
+          await click("browse");
+          await click("pick", first);
+          await click("take");
+        }
+        const cancelled = selection === "cancel before reply";
+        if (selection.includes("merges"))
+          await p.evaluate(() => {
+            const c = Learn.here,
+              original = c.teacher;
+            Learn.switchTo(c, "song");
+            Learn.adjust(c, Learn.strand(c).tray[0], 0, 1);
+            Learn.switchTo(c, original);
+          });
+        if (cancelled) await click("cancel");
+        else
+          await p.evaluate(() => {
+            window.hold = false;
+            finishMock();
+          });
+        await idle();
+        await check(() => calls.length === 2 && !Learn.enabled(Learn.here));
+        await click("finish");
+        await p.evaluate(() => Learn.store());
+        await p.reload();
+        await wait(() => window.report?.ready);
+        await p
+          .locator("[data-action=learn-listenTake]")
+          .filter({ hasText: "最后" })
+          .click();
+        await wait(() => !!Learn.playing);
+        const result = await p.evaluate(() => {
+          const c = Learn.here;
+          return {
+            ids: Learn.attempts(c).map((t) => t.id),
+            keys: Learn.attempts(c).map((t) => t.key),
+            last: c.takes.find((t) => t.key === Learn.playing)?.id,
+            selected: Learn.strand(c).tray[0].id,
+            inbox: Learn.desk.inbox,
+          };
+        });
+        assert.deepEqual(
+          result.ids,
+          cancelled ? [next] : next ? [first, next] : [first],
+        );
+        assert.equal(result.last, next || first);
+        assert.equal(
+          result.selected,
+          selection.endsWith("same") ? first : next,
+        );
+        if (cancelled) assert(result.inbox.includes(first));
+        else {
+          assert.equal(result.keys[0], key);
+          assert(!result.inbox.includes(first));
+        }
+      }),
+  );
+}

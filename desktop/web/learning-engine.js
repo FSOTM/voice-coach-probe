@@ -365,6 +365,8 @@
       generated: !!job.generated,
     });
     job.origin = automatic?.origin;
+    if (automatic?.phone)
+      job.phoneTake = { take: selected[0], index: c.takes.length };
     // A listening follow-up can still refer to the sliders or randomized
     // order in the previous exercise. Keep the link local, never its state.
     if (mode !== "once" && !selected.length) {
@@ -463,7 +465,7 @@
     } finally {
       if (automatic?.phone && ["done", "late"].includes(entry.status)) {
         const take = selected[0];
-        if (!c.takes.some((t) => t.key === take.key)) c.takes.push(take);
+        L.addTake(c, take);
         L.resolveInbox(take.id);
       }
       if (mode === "once" && entry.status !== "done" && privateView(job))
