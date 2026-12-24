@@ -94,12 +94,12 @@ const Learn = (() => {
     if (board) s.lastBoard = board;
     // A follow-up may have access to measurements for only one side of
     // the board. Keep the local playback origin separate from that scope.
-    if (job?.board && !entry.board) s.lastPlayback = job.board;
-    else if (
-      entry.clips.length &&
-      (!job || job.selected.length || entry.board || !s.lastPlayback)
-    )
+    // Returning to a text task or asking about a silent board gives us
+    // no new audio. Only a selection or a playable board replaces the pair.
+    if (entry.clips.length && (entry.board || job?.selected.length))
       s.lastPlayback = entry.id;
+    else if (job?.board && job.playback?.length) s.lastPlayback = job.board;
+    else if (!s.lastPlayback && entry.clips.length) s.lastPlayback = entry.id;
   };
   L.recentTurn = (c, id, hasMaterial) => {
     const valid = (turn) =>

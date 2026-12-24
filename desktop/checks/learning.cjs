@@ -2577,56 +2577,76 @@ test(
     }),
 );
 
-test(
-  "a restored pair stays local when a warm text turn can measure only one track",
-  opts,
-  () =>
-    lesson(async ({ p, click, decide, idle, wait, check }) => {
-      const pair = await p.evaluate(() => {
-        const c = Learn.create({ teacher: "general", goal: "听第一遍" });
-        Learn.pickClip(c, Learn.clip(byId("ref-morning"), true));
-        Learn.pickClip(c, Learn.clip(recordings()[0]));
-        render();
-        return Learn.localClips(c).map((t) => t.id);
-      });
-      await decide({ action: "interact", html: "<p>first</p>" });
-      await click("send");
-      await idle();
-      const original = await p.evaluate(() => Learn.visible(Learn.here).id);
-      await p.evaluate(() => {
-        Learn.pickClip(Learn.here, Learn.clip(recordings()[1]));
-        render();
-      });
-      await decide({ action: "interact", html: "<p>second</p>" });
-      await click("send");
-      await idle();
-      await click("log");
-      await click("restoreBoard", original);
-      await wait(() => !!$("boardHost")?.dataset.ready);
-      await decide({ action: "reply", html: "", task: "" });
-      await p.fill("#studentText", "第一版怎么听");
-      await click("preview");
-      await click("mode", "text");
-      await click("send");
-      await idle();
-      await check(
-        () =>
-          calls[2].lengths.length === 0 &&
-          calls[2].lesson.turn.available.length === 1 &&
-          calls[2].lesson.turn.available[0].slot === "A",
-      );
-      assert.deepEqual(
-        await p.evaluate(() => Learn.localClips(Learn.here).map((t) => t.id)),
-        pair,
-      );
-      await p.reload();
-      await wait(() => window.report?.ready);
-      assert.deepEqual(
-        await p.evaluate(() => Learn.localClips(Learn.here).map((t) => t.id)),
-        pair,
-      );
-    }),
-);
+for (const route of ["reply", "back", "silent board"])
+  test(
+    "a restored pair stays local when a warm text turn can measure only one track: " +
+      route,
+    opts,
+    () =>
+      lesson(async ({ p, click, decide, say, idle, wait, check }) => {
+        const pair = await p.evaluate(() => {
+          const c = Learn.create({ teacher: "general", goal: "听第一遍" });
+          Learn.pickClip(c, Learn.clip(byId("ref-morning"), true));
+          Learn.pickClip(c, Learn.clip(recordings()[0]));
+          render();
+          return Learn.localClips(c).map((t) => t.id);
+        });
+        await decide({ action: "interact", html: "<p>first</p>" });
+        await click("send");
+        await idle();
+        const original = await p.evaluate(() => Learn.visible(Learn.here).id);
+        await p.evaluate(() => {
+          Learn.pickClip(Learn.here, Learn.clip(recordings()[1]));
+          render();
+        });
+        await decide({ action: "interact", html: "<p>second</p>" });
+        await click("send");
+        await idle();
+        await click("log");
+        await click("restoreBoard", original);
+        await wait(() => !!$("boardHost")?.dataset.ready);
+        await decide({
+          action: route === "reply" ? "reply" : "record",
+          html: "",
+          task: "",
+        });
+        await p.fill("#studentText", "第一版怎么听");
+        await click("preview");
+        await click("mode", "text");
+        await click("send");
+        await idle();
+        await check(
+          () =>
+            calls[2].lengths.length === 0 &&
+            calls[2].lesson.turn.available.length === 1 &&
+            calls[2].lesson.turn.available[0].slot === "A",
+        );
+        if (route === "silent board") {
+          await p.reload();
+          await wait(() => window.report?.ready);
+          await decide({ action: "interact", html: "<p>文字</p>" });
+          await say("纯文字课件");
+          await idle();
+          await check(() => Learn.boardTurn(Learn.here).clips.length === 0);
+        }
+        if (route !== "reply") {
+          await decide({ action: "reply", html: "", task: "" });
+          await say("那是什么意思");
+          await idle();
+          if (route === "back") await click("back");
+        }
+        assert.deepEqual(
+          await p.evaluate(() => Learn.localClips(Learn.here).map((t) => t.id)),
+          pair,
+        );
+        await p.reload();
+        await wait(() => window.report?.ready);
+        assert.deepEqual(
+          await p.evaluate(() => Learn.localClips(Learn.here).map((t) => t.id)),
+          pair,
+        );
+      }),
+  );
 
 for (const legacy of [false, true])
   test(
