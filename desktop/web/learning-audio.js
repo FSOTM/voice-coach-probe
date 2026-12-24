@@ -11,8 +11,12 @@
   }
   const startSample = (v) => edge(v, Math.ceil);
   const endSample = (v) => edge(v, Math.floor);
-  L.key = (t) =>
-    [t.id, startSample(t.from), t.to == null ? "" : endSample(t.to)].join("/");
+  L.key = (t, decodedEnd = null) => {
+    const end = t.to ?? decodedEnd;
+    return [t.id, startSample(t.from), end == null ? "" : endSample(end)].join(
+      "/",
+    );
+  };
   L.validRange = (from, to) => {
     const length = endSample(to) - startSample(from);
     return length >= 2400 && length <= 120 * rate;
@@ -208,12 +212,16 @@
   L.takeFor = (c, clip, origin, teacher = c.teacher) => {
     // The library owns the audio. Selection and replay belong to one
     // teacher, even when another teacher uses the very same recording.
+    // A prior selection may store an explicit end. Compare against the real
+    // decoded duration here, keeping the original key stable in live sessions.
+    const duration = stats.get(clip.id)?.duration;
     const existing = c.takes.find(
       (t) =>
         t.group === c.group &&
         t.teacher === teacher &&
         t.slot === clip.slot &&
-        L.key(t) === L.key(clip),
+        t.id === clip.id &&
+        L.key(t, duration) === L.key(clip, duration),
     );
     const shot = existing || {
       ...clip,
@@ -269,10 +277,8 @@
       !L.validRange(from, to)
     )
       throw Error("请选取 0.1 至 120 秒");
-    // The range dialog displays the decoded end time for a full recording.
-    // Confirming it unchanged must keep the original whole-track identity.
-    if (to === stats.get(shot.id)?.duration && (!from || shot.to == null))
-      to = null;
+    // All selections reaching the actual end use the same representation.
+    if (to === stats.get(shot.id)?.duration) to = null;
     const t = L.strand(c).tray.find((t) => t.key === shot.key);
     L.disarm();
     if (!t) return L.pickClip(c, { ...shot, from, to }, shot.origin);

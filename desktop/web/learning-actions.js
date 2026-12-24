@@ -547,14 +547,15 @@
         return L.cancel();
       case "retrySingle":
         if (L.retrySingle)
-          return L.submit(
-            L.outline(
+          return L.submit({
+            ...L.outline(
               c,
               L.retrySingle.question,
               "once",
               L.retrySingle.selected,
             ),
-          );
+            retry: true,
+          });
         return;
       case "dismissSingle":
         L.retrySingle = null;
@@ -682,10 +683,8 @@
           duration: info.duration,
           ref,
         });
-        const t = remember(item);
+        const t = rememberImport(item, ref, lesson, info);
         saved.set(t.id, t);
-        stats.set(t.id, info);
-        if (ref && !t.ref) commit(t, { asRef: true });
       } catch (error) {
         errors.push(
           f.name + " · " + String(error?.message || error).slice(0, 150),

@@ -653,6 +653,13 @@ function importFiles(ref = false) {
   $("files").value = "";
   $("files").click();
 }
+function rememberImport(item, ref, lesson, info) {
+  const t = remember(item);
+  stats.set(t.id, info);
+  if (ref && !t.ref) commit(t, { asRef: true });
+  if (!ref && t.ref) commit(t, { ref: false, asRef: true, lesson });
+  return t;
+}
 async function addAudio(
   blob,
   sourceName,
@@ -676,10 +683,7 @@ async function addAudio(
     time: stamp,
     duration: info.duration,
   });
-  const t = remember(item);
-  stats.set(t.id, info);
-  if (ref && !t.ref) commit(t, { asRef: true });
-  if (!ref && t.ref) commit(t, { ref: false, asRef: true, lesson: key });
+  const t = rememberImport(item, ref, key, info);
   if (
     !ref &&
     key === prefs.lesson &&

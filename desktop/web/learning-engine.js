@@ -350,8 +350,9 @@
     L.retrySingle = null;
     if (mode !== "once") c.log.push(entry);
     const draft = s.draft;
-    if (draft.trim() === entry.student) s.draft = "";
-    if (mode === "once")
+    // A private retry owns its earlier snapshot, never the current composer.
+    if (!job.retry && draft.trim() === entry.student) s.draft = "";
+    if (mode === "once" && !job.retry)
       s.tray = s.tray.filter((t) => !selected.some((v) => v.key === t.key));
     s.notice = "";
     modal.close();
@@ -384,7 +385,7 @@
         throw Error(abortMessage(job));
       entry.status = "sending";
       job.sent = true;
-      if (selected.length && mode !== "metrics")
+      if (selected.length && mode !== "metrics" && mode !== "once")
         s.tray = s.tray.filter((t) => !selected.some((v) => v.key === t.key));
       const pending = invoke("coach_ask", packet);
       render();

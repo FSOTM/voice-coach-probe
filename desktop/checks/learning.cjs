@@ -2995,3 +2995,129 @@ test(
       );
     }),
 );
+
+test(
+  "an unchanged nonzero start still identifies the same recording when its end is restored",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, idle, check }) => {
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await click("join");
+      const trim = async (end) => {
+        await click("range", "B");
+        await p.fill("#vlFrom", "0.2");
+        await p.fill("#vlTo", end);
+        await click("setRange");
+      };
+      await trim("3.5");
+      await click("send");
+      await idle();
+      await check(() => calls[0].lengths[0] === 158400);
+      await trim("1");
+      await trim("3.5");
+      await click("send");
+      await idle();
+      await check(
+        () =>
+          !calls[1].lengths.length &&
+          Learn.attempts(Learn.here).length === 1 &&
+          calls[1].lesson.turn.available.length === 1,
+      );
+    }),
+);
+test(
+  "retrying a private snapshot leaves an ordinary draft and the new crop of that recording alone",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, idle, check }) => {
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await click("join");
+      await p.fill("#studentText", "一样的问题");
+      await p.evaluate(() => (window.hold = true));
+      await click("preview");
+      await click("mode", "once");
+      await click("send");
+      await wait(() => !!window.finishMock);
+      await click("cancel");
+      await idle();
+      await p.evaluate(() => {
+        window.hold = window.cancelled = false;
+      });
+      await check(() => !!Learn.retrySingle);
+      await click("attach", "B");
+      await click("range", "B");
+      await p.fill("#vlFrom", "0.2");
+      await p.fill("#vlTo", "0.8");
+      await click("setRange");
+      await p.fill("#studentText", "一样的问题");
+      await click("retrySingle");
+      await idle();
+      await check(
+        () =>
+          Learn.solo && calls[1].lengths[0] === 168000 && !calls[1].session.key,
+      );
+      await click("back");
+      await check(
+        () =>
+          Learn.strand(Learn.here).tray[0]?.from === 0.2 &&
+          Learn.strand(Learn.here).tray[0].to === 0.8 &&
+          $("studentText").value === "一样的问题",
+      );
+      await click("send");
+      await idle();
+      await check(
+        () => !!calls[2].session.key && calls[2].lengths[0] === 28800,
+      );
+    }),
+);
+test(
+  "reimporting a reference as practice preserves both library roles and uses the new lesson",
+  opts,
+  () =>
+    lesson(async ({ p, check }) => {
+      await p.evaluate(async () => {
+        const original = window.__TAURI__.core.invoke;
+        const audio = new File(
+          [await (await fetch("/clip.wav")).blob()],
+          "same.wav",
+        );
+        const id = "a".repeat(64);
+        window.__TAURI__.core.invoke = async (cmd, data) => {
+          if (cmd === "import_audio")
+            return {
+              item: {
+                id,
+                name: "same",
+                source: "导入",
+                lesson: "older",
+                duration: 3.5,
+                ref: true,
+                time: Date.now(),
+                suffix: "wav",
+              },
+              added: false,
+            };
+          return original(cmd, data);
+        };
+        await Learn.importFiles([audio], { c: null, ref: true });
+        Learn.route("home", null);
+        await Learn.importFiles([audio]);
+        await saving;
+        window.testId = id;
+      });
+      await check(
+        () =>
+          byId(testId).lesson === activeRecordingLesson() &&
+          recordings().some((t) => t.id === testId) &&
+          refs().some((t) => t.id === testId) &&
+          JSON.parse(sessionStorage.prefs).meta[testId].ref === false &&
+          !calls.length,
+      );
+    }),
+);
