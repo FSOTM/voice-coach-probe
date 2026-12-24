@@ -62,6 +62,16 @@
           : L.desk.choice,
     });
   }
+  function importTarget(ref = false) {
+    const c = L.materialTarget();
+    return {
+      c,
+      rev: c?.rev,
+      ref,
+      lesson: recordingLessonFor(c),
+      screen: L.screen,
+    };
+  }
   function use(t, ref) {
     if (!t) throw Error("该录音暂不可用");
     if (t.file && !ref) throw Error("内置示范只能用作参考 A。");
@@ -470,12 +480,7 @@
         }
         return;
       case "import":
-        L.fileChoice = {
-          ref: id === "ref",
-          c,
-          rev: c?.rev,
-          lesson: recordingLessonFor(c),
-        };
+        L.fileChoice = importTarget(id === "ref");
         modal.close();
         $("lessonFile").value = "";
         $("lessonFile").click();
@@ -740,27 +745,22 @@
         return L.manage(op, id);
     }
   };
-  L.importFiles = async (
-    files,
-    choice = { c: L.current(), rev: L.current()?.rev, ref: false },
-  ) => {
+  L.importFiles = async (files, choice = importTarget()) => {
     const { c, rev, ref } = choice;
-    const originalScreen = L.screen,
+    const originalScreen = choice.screen ?? L.screen,
       draft = L.desk.draft,
       teacher = L.desk.choice;
     const canUse = () =>
       page === "learn" &&
-      L.current() === c &&
+      L.screen === originalScreen &&
+      L.materialTarget() === c &&
       rev === c?.rev &&
       !L.busy &&
       !L.reviewing() &&
       !recorder &&
       !starting &&
       !modal.open &&
-      (c ||
-        (L.screen === originalScreen &&
-          draft === L.desk.draft &&
-          teacher === L.desk.choice));
+      (c || (draft === L.desk.draft && teacher === L.desk.choice));
     // Reserve a lesson key in memory. A failed import must leave the home
     // draft and selection untouched, even if the file passed decoding.
     const proposed = !c && canUse() ? roomForAudio(ref) : null;

@@ -1375,6 +1375,72 @@ test(
     }),
 );
 
+for (const [screen, method] of [
+  ["mentors", "keyboard"],
+  ["history", "drop"],
+])
+  test(
+    "a " +
+      method +
+      " import while browsing " +
+      screen +
+      " returns to the existing lesson group",
+    opts,
+    () =>
+      lesson(async ({ p, click, wait, check }) => {
+        await p.evaluate(() => {
+          const c = Learn.create({ teacher: "general", goal: "先练起句" });
+          Learn.retarget(c, "练收尾", "");
+          window.inProgress = recordingLessonFor(c);
+        });
+        await p.fill("#studentText", "下半句先留着");
+        await click(screen);
+        if (method === "keyboard") {
+          const picked = p.waitForEvent("filechooser");
+          await p.keyboard.press("Control+i");
+          const bytes = await p.evaluate(async () =>
+            Array.from(
+              new Uint8Array(await (await fetch("/clip.wav")).arrayBuffer()),
+            ),
+          );
+          await (
+            await picked
+          ).setFiles({
+            name: "ending.wav",
+            mimeType: "audio/wav",
+            buffer: Buffer.from(bytes),
+          });
+        } else {
+          await p.evaluate(async () => {
+            const dataTransfer = new DataTransfer();
+            dataTransfer.items.add(
+              new File(
+                [await (await fetch("/clip.wav")).blob()],
+                "ending.wav",
+                { type: "audio/wav" },
+              ),
+            );
+            document.dispatchEvent(new DragEvent("drop", { dataTransfer }));
+          });
+        }
+        await wait(
+          () => !!Learn.current() && Learn.strand(Learn.here).tray.length === 1,
+        );
+        await check(() => {
+          const c = Learn.current(),
+            [t] = Learn.strand(c).tray;
+          return (
+            Learn.catalog.length === 1 &&
+            recordingLessonFor(c) === inProgress &&
+            byId(t.id).lesson === inProgress &&
+            t.slot === "B" &&
+            $("studentText").value === "下半句先留着" &&
+            !calls.length
+          );
+        });
+      }),
+  );
+
 for (const screen of ["mentors", "history"])
   test(
     "selecting a phone arrival returns to the same classroom from " + screen,
