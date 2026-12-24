@@ -72,6 +72,8 @@
     }
     if (!position() || !view.ready || recorder || starting || L.busy) return;
     if (event.kind === "play") {
+      if (!view.playable.has(event.slot))
+        return notify("课件中的这段录音暂时无法播放。");
       const clip = e.clips.find((x) => x.slot === event.slot);
       if (clip)
         L.play([clip], event).catch(() => notify("课件选区暂时无法播放。"));
@@ -107,8 +109,16 @@
       const bounds = position();
       if (!view.opened) {
         if (!bounds) return;
-        const tracks = await Promise.all(view.e.clips.map(L.describe));
+        // A file can disappear or fail to decode after the lesson was
+        // saved. Keep the document usable and retain the other slot's name.
+        const prepared = await Promise.allSettled(view.e.clips.map(L.describe));
         if (view !== active || !position()) return;
+        const tracks = prepared
+          .filter((r) => r.status === "fulfilled")
+          .map((r) => r.value);
+        view.playable = new Set(tracks.map((t) => t.slot));
+        if (tracks.length !== prepared.length)
+          notify("有录音暂时无法播放，课件的其他内容仍可使用。");
         const doc = {
           source: view.e.advice.html,
           state: view.e.board.state,

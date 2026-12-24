@@ -78,21 +78,32 @@
       mode !== "auto" &&
       s.editBoard &&
       L.turn(c, s.editBoard);
-    // A restored version has a local A/B mapping of its own. Never replace
-    // it with the last two recordings from the live conversation. Only
-    // explicitly selected clips or still-scoped measurements reach the tools.
-    const board = edit || (!solo && !selected.length && L.boardTurn(c));
-    const playback = board && [
+    // After returning to a task the live conversation may still refer to
+    // an intervening question. Keep that audio out of the task's tools
+    // and courseware, without sending any old recording again.
+    let source = edit;
+    if (!source && !solo && !selected.length) {
+      source = L.boardTurn(c);
+      if (!source && mode !== "metrics") {
+        const prior = L.playbackTurn(c);
+        if (prior?.local || ctx?.group === c.group) source = prior;
+      }
+    }
+    const playback = source && [
       ...selected,
-      ...board.clips
+      ...source.clips
         .filter((t) => !selected.some((x) => x.slot === t.slot))
+        .filter((t) => !source.local || L.boardPlayable(t))
         .map((t) => ({ ...t })),
     ];
-    const available = board
+    const available = source
       ? selected.length
         ? selected
         : playback.filter(
-            (t) => ctx?.group === c.group && ctx.tracks.has(L.audioKey(t)),
+            (t) =>
+              !source.local &&
+              ctx?.group === c.group &&
+              ctx.tracks.has(L.audioKey(t)),
           )
       : scope(c, ctx, selected, mode);
     const attached = selected.filter(
@@ -310,7 +321,7 @@
       entry.mentor = L.teachers().find(
         (g) => g.name === proposed.name && g.focus === proposed.specialty,
       )?.id;
-    s.last = entry.id;
+    L.activateTurn(s, entry, job);
     if (
       lesson.turn.revise ||
       (a.action !== "reply" && s.editBoard !== entry.useBoard)

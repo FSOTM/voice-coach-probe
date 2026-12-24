@@ -26,6 +26,21 @@
     const length = endSample(to) - startSample(from);
     return length >= 2400 && length <= 120 * rate;
   };
+  L.boardPlayable = (clip) => {
+    const item = byId(clip.id);
+    if (!item || unreadableTakes.has(clip.id)) return false;
+    const duration =
+      decodedEnds.get(clip.id) ??
+      stats.get(clip.id)?.duration ??
+      (item.duration || null);
+    // Compressed imports can report zero until decoded. The board checks
+    // the actual samples when opening, independently for each track.
+    if (duration == null && clip.to == null) return true;
+    return L.validRange(
+      clip.from,
+      Math.min(clip.to ?? Infinity, duration ?? Infinity),
+    );
+  };
   L.clip = (t, ref = false) => ({
     id: t.id,
     slot: ref ? "A" : "B",
@@ -40,19 +55,129 @@
         " – " +
         (clip.to == null ? "结尾" : Number(clip.to.toFixed(6)) + " 秒");
   L.fileName = (clip) => byId(clip.id)?.name || "原音不在录音库";
-  L.localClips = (c) => {
+  // Slots describe the listener's A/B controls, not the order in which
+  // attachments were selected or sent. Never sort the packet or log in place.
+  L.ordered = (list) =>
+    list.slice().sort((a, b) => a.slot.localeCompare(b.slot));
+  L.trackKey = (t) => t.slot + "/" + L.key(t);
+  L.localClips = (c) => L.ordered(localSelection(c));
+  // A picker edits the next turn, not the immutable request currently in
+  // flight. Even for the same source file the two ranges may differ.
+  L.materialTrack = (c, slot) => {
+    const inSlot = (t) => t.slot === slot;
+    const staged = L.strand(c).tray;
+    const track = staged.find(inSlot) || localSelection(c).find(inSlot);
+    // Staging B hides A in the composer (and vice versa). Keep its saved
+    // bounds available in the picker without attaching it automatically.
+    if (track || !staged.length || L.reviewing()) return track;
+    return savedComparison(c).find(inSlot);
+  };
+  function localSelection(c) {
     const pending = L.pendingEntry(c);
-    if (pending) return pending.clips;
+    if (pending && L.busy.selected.length && !L.busy.detached)
+      return pending.clips;
     if (L.solo) return L.solo.clips;
-    const s = L.strand(c),
-      last = L.visible(c),
-      task = L.task(c);
-    if (s.tray.length) return s.tray;
-    const source = last?.clips.length ? last : task;
-    if (source?.group === c.group && source.clips.length) return source.clips;
-    return L.attempts(c)
+    const tray = L.strand(c).tray;
+    return tray.length ? tray : savedComparison(c);
+  }
+  // Before a teacher has heard anything the last two local takes are
+  // the comparison. Playback and re-selection must use the same bounds.
+  function savedComparison(c) {
+    const prior = L.playbackTurn(c);
+    if (!prior) return asPair(L.attempts(c));
+    if (!prior.local) return prior.clips;
+    return withPendingTake(prior.clips, L.strand(c));
+  }
+  function asPair(attempts) {
+    return attempts
       .slice(-2)
       .map((t, i, list) => ({ ...t, slot: i === list.length - 1 ? "B" : "A" }));
+  }
+  function withPendingTake(pair, s) {
+    const take = s.tray.find((t) => t.slot === "B" && !t.ref && !L.bundled(t));
+    if (!take || pair.some((t) => t.key === take.key)) return pair;
+    return asPair([...pair, take]);
+  }
+  // A take belongs to the local task when the student sets it aside or
+  // replaces it. Sending it in a side question must not change that task.
+  L.keepLocalTake = (c) => {
+    const s = L.strand(c);
+    const task = L.task(c);
+    if (!task || task.group !== c.group || task.clips.length) return;
+    const prior = task.playbackFrom ? L.turn(c, task.playbackFrom) : task;
+    if (prior?.group !== c.group) return;
+    // A fresh text task may initially replay a past submission. Local
+    // attempts then belong to this task, leaving that submission intact.
+    const saved = prior.clips.length
+      ? L.ordered(prior.clips)
+      : (prior.localPair ?? L.initialPair(c, prior));
+    const next = withPendingTake(saved, s);
+    if (saved === next) return;
+    task.localPair = next;
+    delete task.playbackFrom;
+    if (!L.visible(c)?.clips.length) s.lastPlayback = task.id;
+  };
+  L.historicalPair = (c) => {
+    const attempts = L.attempts(c);
+    const last = attempts.at(-1);
+    const staged = L.strand(c).tray.find((t) => t.slot === "B");
+    // A draft is added to takes immediately. Do not bind its unedited
+    // range to older boards. A previously used take can be selected again.
+    if (last && staged?.key === last.key) {
+      const matches = (t) => t.key === last.key;
+      const shared = L.logFor(c).some(
+        (e) =>
+          e.group === c.group &&
+          (e.clips.some(matches) || e.localPair?.some(matches)),
+      );
+      if (!shared) return asPair(attempts.slice(0, -1));
+    }
+    return asPair(attempts);
+  };
+  // A new lesson can start with local takes before the first reply.
+  // For a 2.0.1 task without a snapshot, use its actual last-two view.
+  // The order of submissions cannot tell us which takes were rehearsed.
+  L.initialPair = (c, task) => {
+    const tray = L.strand(c).tray;
+    const pending = new Set(tray.map((t) => t.key));
+    for (const t of L.pendingEntry(c)?.clips ?? []) pending.add(t.key);
+    const attempts = L.attempts(c);
+    if (task) {
+      // A reselected B retains the take immediately preceding it. Keep
+      // the pending item separate until the learner sets it aside.
+      const b = tray.find((t) => t.slot === "B");
+      const index = b ? attempts.findIndex((t) => t.key === b.key) : -1;
+      const history = index > 0 ? attempts.slice(0, index) : attempts;
+      return asPair(history.filter((t) => !pending.has(t.key)));
+    }
+    const submitted = new Set(
+      L.logFor(c)
+        .filter(
+          (e) => e.group === c.group && (e.status === "done" || e.adopted),
+        )
+        .flatMap((e) => e.clips.map((t) => t.key)),
+    );
+    return asPair(
+      attempts.filter((t) => !pending.has(t.key) && !submitted.has(t.key)),
+    );
+  };
+  L.playbackTurn = (c) => {
+    const s = L.strand(c);
+    const last = L.visible(c);
+    // An explicitly restored task is authoritative even if the teacher
+    // never received any audio. Never fall through to a later question.
+    const board = L.boardTurn(c);
+    const origin = L.recentTurn(
+      c,
+      s.lastPlayback ||
+        (last?.clips.length && last.id) ||
+        board?.id ||
+        s.lastBoard,
+      (e) => e.id === s.lastPlayback || e.clips.length,
+    );
+    return origin && !origin.clips.length
+      ? { local: true, clips: origin.localPair ?? L.initialPair(c, origin) }
+      : origin;
   };
   async function decodeClip(clip) {
     const item = byId(clip.id);
@@ -147,17 +272,57 @@
   let audioContext,
     player,
     volume,
+    owner,
+    sounding = "",
     serial = 0;
-  function updateButtons() {
-    for (const el of document.querySelectorAll("[data-clip-key]")) {
-      const on = el.dataset.clipKey === L.playing;
+  // Closing with Escape, replacing a picker and clicking × all remove the
+  // controls that started a preview. Invalidate its pending decode/next clip,
+  // but never stop a newer player that already belongs to the next view.
+  const dialog = document.getElementById("modal");
+  const playbackOwner = () =>
+    dialog.open ? dialog.firstElementChild : document.body;
+  new MutationObserver(() => {
+    if (owner && owner !== playbackOwner()) L.stopClip();
+  }).observe(dialog, { attributeFilter: ["open"], childList: true });
+  L.refreshPlayback = () => {
+    for (const el of document.querySelectorAll(
+      "[data-clip-key], [data-action=learn-listenTake], [data-action=learn-audition], [data-action=learn-pastAudio], [data-action=learn-blindPlay]",
+    )) {
+      const key =
+        el.dataset.action === "learn-blindPlay"
+          ? "blind" + el.dataset.id
+          : (el.dataset.clipKey ?? el.dataset.id);
+      const on = key === sounding || (key === "blindpair" && L.playing === key);
       el.setAttribute("aria-pressed", String(on));
       const glyph = el.querySelector(".play-icon");
-      if (glyph) glyph.innerHTML = icon(on ? "Pause" : "Play", 14, true);
+      if (glyph) glyph.innerHTML = icon(on ? "Square" : "Play", 14, true);
+      if (el.classList.contains("icon")) {
+        el.dataset.label ??= el.title;
+        el.title = on ? "停止播放" : el.dataset.label;
+        el.innerHTML = icon(on ? "Square" : "Play", 18);
+      }
     }
-  }
+    for (const compare of document.querySelectorAll(
+      "[data-action=learn-compare], [data-action=learn-replay]",
+    )) {
+      const primary = compare.dataset.action === "learn-compare";
+      const active = L.playing === (primary ? "compare" : "pair");
+      const label = active ? "停止对比" : primary ? "交替回听" : "交替听";
+      compare.innerHTML = icon(active ? "Square" : "Headphones", 16) + label;
+      compare.title = primary && !active ? "先听 A，再听 B" : label;
+    }
+  };
+  L.playTracks = (list, library = false) => {
+    const cues = list.map(L.trackKey);
+    return L.play(list, {
+      key: list.length > 1 ? "compare" : cues[0],
+      cues,
+      library,
+    });
+  };
   L.stopClip = () => {
     serial++;
+    owner = null;
     if (player) {
       player.onended = null;
       player.stop();
@@ -168,19 +333,39 @@
       volume.disconnect();
       volume = null;
     }
-    L.playing = "";
-    updateButtons();
+    L.playing = sounding = "";
+    if (L.libraryClip) {
+      L.libraryClip = null;
+      refreshLibraryPlayer();
+    }
+    L.refreshPlayback();
   };
   L.play = async (list, opts = {}) => {
     if (!list.length || recorder || starting) return;
-    const same = L.playing === opts.key && opts.key;
+    const same =
+      opts.key &&
+      (L.playing === opts.key ||
+        sounding === opts.key ||
+        (L.libraryClip && opts.key === L.trackKey(L.libraryClip)));
     L.stopClip();
     stop();
     if (same) return;
     const stamp = serial;
-    audioContext ??= new AudioContext();
-    await audioContext.resume();
-    const buffers = await Promise.all(list.map(decodeClip));
+    owner = playbackOwner();
+    if (opts.library) {
+      L.libraryClip = list[0];
+      refreshLibraryPlayer();
+    }
+    let buffers;
+    try {
+      audioContext ??= new AudioContext();
+      await audioContext.resume();
+      buffers = await Promise.all(list.map(decodeClip));
+    } catch (error) {
+      if (serial !== stamp) return;
+      L.stopClip();
+      throw error;
+    }
     if (serial !== stamp) return;
     const gain = (volume = audioContext.createGain());
     gain.gain.value = prefs.volume;
@@ -207,10 +392,14 @@
         if (serial !== stamp) return;
         player.disconnect();
         player = null;
+        sounding = "";
+        L.refreshPlayback();
         setTimeout(() => next(i + 1), i + 1 < list.length ? 300 : 0);
       };
-      L.playing = opts.key || L.key(list[i]);
-      updateButtons();
+      // Courseware supplies a slot and a range, never a UI control key.
+      L.playing = opts.key || L.trackKey(list[i]);
+      sounding = opts.cues?.[i] ?? L.playing;
+      L.refreshPlayback();
       player.start(0, start, end - start);
     };
     next(0);
@@ -250,16 +439,29 @@
     };
     return shot;
   };
-  L.placeInTray = (strand, shot) => {
-    const keep = strand.tray.filter((t) => t.slot !== shot.slot);
+  L.placeInTray = (c, shot) => {
+    const strand = L.strand(c);
+    const previous = strand.tray.find((t) => t.slot === shot.slot);
+    if (shot.slot === "B" && previous && previous.key !== shot.key)
+      L.keepLocalTake(c);
+    // An old classroom can still have the same sample pending as B.
+    // Re-selecting it as A must not send the example twice. A learner's
+    // own file, including two different trims of one take, stays selectable.
+    const keep = strand.tray.filter(
+      (t) =>
+        t.slot !== shot.slot &&
+        !(shot.slot === "A" && t.id === shot.id && L.bundled(t)),
+    );
     strand.tray = [...keep, { ...shot }];
   };
   L.pickClip = (c, clip, origin = "已有录音") => {
-    const s = L.strand(c);
+    L.stopClip();
+    // Correct a legacy assignment only when the learner selects it again.
+    if (clip.key && L.bundled(clip)) clip = { ...clip, slot: "A" };
     const shot = L.takeFor(c, clip, origin);
+    L.placeInTray(c, shot);
     L.addTake(c, shot);
-    L.placeInTray(s, shot);
-    s.notice = "";
+    L.strand(c).notice = "";
     c.rev++;
     L.store(c);
     return shot;
@@ -271,7 +473,11 @@
     const next = L.takeFor(c, { ...shot, from, to }, shot.origin, teacher);
     if (prior === next) return { ...prior };
     const shared =
-      c.log.some((e) => e.clips.some((v) => v.key === shot.key)) ||
+      c.log.some(
+        (e) =>
+          e.clips.some((v) => v.key === shot.key) ||
+          e.localPair?.some((v) => v.key === shot.key),
+      ) ||
       Object.entries(c.threads).some(
         ([id, s]) =>
           s.favorite === shot.key ||

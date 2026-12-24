@@ -83,13 +83,31 @@
      <div class="vl-caption">${g?.id === "free" ? "自由练习仅在本机保存" : "点「开始练习」或「还没想好」会把上方文字交给 Codex，可能消耗额度。"} ${link("homeScope", "预览发送范围")}</div>
    </section>`;
   }
+  function trackLabel(c, t) {
+    const take = L.attempts(c).findIndex((item) => item.key === t.key);
+    const role =
+      take >= 0
+        ? "第 " + (take + 1) + " 遍"
+        : t.slot === "A" || L.bundled(t)
+          ? "参考音"
+          : "本次录音";
+    const file = byId(t.id);
+    const source =
+      file && ["手机", "电脑"].includes(file.source)
+        ? file.source + " · " + fmt(file.time, true)
+        : L.fileName(t);
+    return `<span class="vl-track-name"><b>${esc(t.slot)}</b><span>${role}</span><span class="clip">${esc(source)}</span><span class="vl-now">播放中</span></span>`;
+  }
   function tracks(c, list, editable) {
     if (!list.length) return "";
     const readOnly = L.pendingEntry(c) || L.solo;
     return `<div class="vl-sound"><div class="vl-tracks">${list
       .map(
         (t) => `<div class="vl-audio">
-    ${b("play", `<span class="play-icon">${icon("Play", 14, true)}</span><b>${esc(t.slot)}</b><canvas data-wave="${esc(t.id)}" data-local="1" data-from="${esc(t.from)}" data-to="${esc(t.to)}" width="200" height="26"></canvas><span>${t.to == null && !t.from ? esc(byId(t.id) ? dur(byId(t.id)) : "缺失") : esc(L.range(t))}</span>`, "", "vl-track", t.slot, L.fileName(t)).replace("<button ", `<button data-clip-key="${esc(L.key(t))}" `)}
+    <button ${attrs("learn-play", t.slot)} class="vl-track" title="${esc(L.fileName(t))}" data-clip-key="${esc(L.trackKey(t))}" aria-pressed="false">
+      ${trackLabel(c, t)}
+      <span class="vl-track-wave"><span class="play-icon">${icon("Play", 14, true)}</span><canvas data-wave="${esc(t.id)}" data-local="1" data-from="${esc(t.from)}" data-to="${esc(t.to)}" width="200" height="26"></canvas><span>${t.to == null && !t.from ? esc(byId(t.id) ? dur(byId(t.id)) : "缺失") : esc(L.range(t))}</span></span>
+    </button>
     ${readOnly ? "" : ico("range", "SlidersHorizontal", "选取播放与发送片段", t.slot)}${readOnly ? "" : editable ? ico("remove", "X", "取消附带", t.slot) : L.busy || c.teacher === "free" ? "" : ico("attach", "Plus", "附上这一遍", t.slot)}</div>`,
       )
       .join("")}</div>
@@ -116,7 +134,7 @@
         : "";
     const a = e.advice;
     const main =
-      a.action === "finish"
+      a.action === "finish" && L.strand(c).resumedFrom !== e.id
         ? b("finish", "收课并记下来", "Check", "primary")
         : L.strand(c).last !== L.strand(c).task
           ? b("back", "回到刚才的任务", "ArrowLeft", "pale")
@@ -184,7 +202,7 @@
     return `${boundary(c) || (canAuto && !attach ? link("auto", "录完自动交给老师", "Repeat") : "")}
     <span class="grow"></span>
     ${link("materials", "素材", "FolderPlus")}
-    ${attach || (!free && !canAuto) ? link("mic", c.takes.length ? "再录一遍" : "开始录音", "Mic") : ""}
+    ${attach || (!free && !canAuto) ? link("mic", L.attempts(c).length ? "再录一遍" : "开始录音", "Mic") : ""}
     ${
       attach
         ? b("send", "请老师听", "Headphones", "primary")
@@ -210,6 +228,22 @@
             : ""
     }`;
   }
+  function reminder(c) {
+    const s = L.strand(c);
+    const resumed = s.resumedFrom && s.resumedFrom === s.last;
+    if (!s.note && !resumed) return "";
+    const current = L.boardTurn(c);
+    const previous =
+      !L.busy &&
+      resumed &&
+      !current &&
+      L.recentTurn(c, s.lastBoard, (turn) => turn.board);
+    if (!s.note && !previous) return "";
+    return `<section class="vl-reminder">
+      ${s.note ? `<div class="grow"><small>给下次的自己 · 仅本机</small><p dir="auto">${esc(s.note)}</p></div>${ico("note", "Pencil", "查看或编辑课堂笔记")}` : '<strong>下次接着练</strong><span class="grow"></span>'}
+      ${previous ? b("restoreBoard", "继续上次课件", "Play", "pale", previous.id) : current && resumed ? b("center", "继续上次课件", "Play", "pale") : ""}
+    </section>`;
+  }
   function room() {
     const c = L.current(),
       s = L.strand(c),
@@ -220,12 +254,21 @@
         <div class="vl-subject"><h2>独立提问</h2>${b("back", "回到原课堂", "ArrowLeft", "primary")}</div>
         <section class="vl-panel vl-body"><small>这次问答仅在此显示，离开后不保留。${s.tray.length ? "原课堂的待发录音已保留，返回后可检查。" : ""}</small>
         <p class="vl-me">${esc(L.solo.student)}</p>${response(c, L.solo)}
-        ${board(c)}${tracks(c, L.solo.clips, false)}</section></div>`;
+        ${board(c)}${tracks(c, L.localClips(c), false)}</section></div>`;
     if (L.pastBoard) {
       const past = L.pastBoard;
       return `<div class="vl-room"><div class="vl-subject"><h2>回看旧目标课件</h2>${b("leaveBoard", "回到当前练习", "ArrowLeft", "primary")}</div>
         <section class="vl-panel vl-body">${response(c, past)}${board(c)}
-        <div class="vl-chips">${past.clips.map((t) => link("pastAudio", t.slot + " · " + L.range(t), "Play", past.id + "/" + t.slot)).join("")}</div>
+        <div class="vl-chips">${L.ordered(past.clips)
+          .map((t) =>
+            link(
+              "pastAudio",
+              t.slot + " · " + L.range(t),
+              "Play",
+              past.id + "/" + t.slot,
+            ),
+          )
+          .join("")}</div>
         </section></div>`;
     }
     const busy = L.pendingEntry(c);
@@ -248,7 +291,7 @@
      </div>
      ${s.notice ? `<div class="vl-notice" role="status">${esc(s.notice)} ${link("clearNotice", "知道了")}</div>` : ""}
      ${L.retrySingle ? `<div class="vl-notice"><div class="grow">独立提问未完成。${esc(L.retrySingle.error)}<details><summary>查看临时保留的问题</summary><p>${esc(L.retrySingle.question)}</p>${L.retrySingle.selected.map((t) => `<small>${esc(L.fileName(t))} · ${esc(L.range(t))}</small>`).join("")}</details></div>${link("retrySingle", "独立重试")}${link("dismissSingle", "放弃")}</div>` : ""}
-     ${!e && s.note ? `<div class="vl-notice">上次记下 · ${brief(s.note, 150)}</div>` : ""}
+     ${reminder(c)}
      <div class="vl-panel">
       ${L.material(c) ? `<section class="vl-material"><small>${c.materialOwner ? "本课资料" : "我的素材"} ${ico("edit", "Pencil", "编辑素材")}</small><p dir="auto">${esc(L.material(c))}</p></section>` : ""}
       <section class="vl-body">
@@ -288,7 +331,51 @@
      }
     </div>`;
   }
-  L.render = (reset) => {
+  // Only transient layout state crosses an analysis detour. The lesson
+  // remains the source of truth for the draft, recordings and teacher.
+  L.captureRoomView = (c) => {
+    const field = $("studentText");
+    return {
+      slot: L.slot(c),
+      group: c.group,
+      last: L.strand(c).last,
+      scroll: $("main").scrollTop,
+      expanded: !!document.querySelector(".vl-teaching details[open]"),
+      range: field && [
+        field.selectionStart,
+        field.selectionEnd,
+        field.selectionDirection,
+      ],
+      textScroll: field?.scrollTop,
+    };
+  };
+  function restoreRoomView(view) {
+    const c = L.current();
+    if (!view || !c || view.slot !== L.slot(c) || view.group !== c.group)
+      return false;
+    const main = $("main"),
+      field = $("studentText"),
+      s = L.strand(c);
+    if (s.last === view.last) {
+      if (view.expanded)
+        document
+          .querySelector(".vl-teaching details")
+          ?.setAttribute("open", "");
+      if (field && view.range) {
+        field.setSelectionRange(...view.range);
+        field.scrollTop = view.textScroll;
+      }
+    }
+    main.scrollTop = view.scroll;
+    // Keep the previous reading position when it still fits. If the window
+    // shrank, reveal the pending action without focusing or submitting it.
+    const target = field?.value.trim()
+      ? field.closest(".vl-chat")
+      : main.querySelector(".vl-controls") || main.querySelector(".vl-sound");
+    target?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    return true;
+  }
+  L.render = (reset, lessonView) => {
     const root = $("app"),
       y = reset ? 0 : $("main")?.scrollTop || 0;
     const editing = document.activeElement;
@@ -320,7 +407,15 @@
       $(id).setSelectionRange(i, j);
     }
     redraw();
+    const restored = restoreRoomView(lessonView);
     L.syncBoard();
-    if ($("boardHost") && reset) L.showBoard();
+    L.refreshPlayback();
+    if (
+      !restored &&
+      $("boardHost") &&
+      reset &&
+      !document.querySelector(".vl-reminder")
+    )
+      L.showBoard();
   };
 })(Learn);

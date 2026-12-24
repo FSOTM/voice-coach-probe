@@ -256,7 +256,7 @@ function shell() {
  <div class="section-label">训练</div>${["classroom", "plans", "growth"].map(nav).join("")}
  <div class="section-label">管理</div>${["devices", "settings"].map(nav).join("")}</nav>
  <div class="sidebottom"><button class="sidebtn" data-action="companion" aria-pressed="${prefs.friend}" title="切换日系陪伴模式">${icon("Flower2", 19)}<span>陪伴模式</span><em class="switch-art ${prefs.friend ? "yes" : ""}"></em></button>
- <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 2.0.1</small></div></div></div></aside>
+ <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 2.0.2</small></div></div></div></aside>
  <header class="spread ${guiding ? "guiding" : ""}"><div class="row">${ib("collapse", "PanelLeft", "折叠或展开导航")}<span class="divider"></span><h1>${pages[page][0]}</h1>
  ${
    page === "studio"
@@ -369,7 +369,7 @@ function results(reference) {
           return `<section class="card stack ref"><div class="spread"><div class="row grow"><span class="tag">${esc(t.lang || t.source)}</span><h3 class="clip">${esc(t.name)}</h3></div>${ib("options", "Ellipsis", "编辑或截选片段", t.id)}</div>
   <div class="quote">${esc(text)}</div>
   <div class="row">${playButton(t.id, "playmain", 16)}<div class="grow">${waveform(t.id)}</div><small>${dur(t)}</small></div>
-  <div class="row actionrow"><small class="grow">${t.from || t.to ? "已选片段" : esc(t.source)}</small>${button("trim", "截选片段", "", "textbtn", t.id)}${button("setA", "设为 A", "", "pale", t.id)}</div></section>`;
+  <div class="row actionrow"><small class="grow">${t.from || t.to ? "已选片段" : esc(t.source)}</small>${button("trim", "截选片段", "", "textbtn", t.id)}${inClassicWorkspace() ? button("setA", "设为 A", "", "pale", t.id) : Learn.button("pick", "带入练习室", "", "pale", t.id)}</div></section>`;
         })
         .join("") +
       "</div>"
@@ -391,13 +391,33 @@ function results(reference) {
     "</section>"
   );
 }
+function refreshLibraryPlayer() {
+  if (!$("sticky")) return;
+  $("sticky").innerHTML = playerBar();
+  redraw();
+}
+function libraryCue() {
+  if (Learn.libraryClip) return Learn.libraryClip;
+  // A shortcut can play the other classroom track without changing the
+  // library selection. Show the sounding recording until playback stops.
+  const slot = librarySlot();
+  const active = playing || loadingLibraryTrack;
+  if (!slot || !active || active === picked) return null;
+  const other = practiceTrack(slot === "A" ? "B" : "A");
+  return other?.id === active ? other : null;
+}
 function playerBar() {
+  const clip = libraryCue();
+  if (clip)
+    return `<div class="card stickyplay" id="libraryCue" data-id="${esc(clip.id)}" role="status"><strong>课堂 ${clip.slot}</strong>
+    <span class="clip grow">${esc(Learn.fileName(clip))}</span><small>${esc(Learn.range(clip))}</small>
+    ${button("rewind", "停止回听", "Square", "pale")}</div>`;
   const t = byId(picked);
   if (!t) return "";
-  return `<div class="card stickyplay">${playButton(t.id, "miniplay", 15)}<b class="clip">${esc(t.name)}</b>${waveform(t.id)}<small class="num" id="when">${clock(seekId === t.id ? pos : 0)}</small>${button("setB", "带入练习室", "ArrowRight", "pale", t.id)}</div>`;
+  return `<div class="card stickyplay">${playButton(t.id, "miniplay", 15)}<b class="clip">${esc(t.name)}</b>${waveform(t.id)}<small class="num" id="when">${clock(seekId === t.id ? pos : 0)}</small>${Learn.button("pick", "带入练习室", "ArrowRight", "pale", t.id)}</div>`;
 }
 function plans() {
-  return `<div class="page plans"><div class="pagetop"><div><h2>练习清单</h2><p>选择一个场景开始练习。每个场景单独保存录音和笔记。</p></div>${button("custom", "新建练习", "Plus", "primary")}</div>
+  return `<div class="page plans"><div class="pagetop"><div><h2>经典练习清单</h2><p>选择一个场景进入经典练习。每个场景单独保存录音和笔记。</p></div>${button("custom", "新建经典练习", "Plus", "primary")}</div>
  ${professionalPlans()}
  ${lessons
    .map(
@@ -407,9 +427,14 @@ function plans() {
      ) => `<section class="card plan ${key === prefs.lesson ? "done" : ""}"><b class="num">${String(i + 1).padStart(2, "0")}</b>
  <div class="grow"><div class="row"><h3>${esc(name)}</h3><span class="pill">${esc(lang)}</span></div><p class="clip">${esc(line)}</p></div>
  <small>${recordings().filter((t) => t.lesson === key).length} 条录音</small>
- ${button("lesson", key === prefs.lesson ? "继续练习" : "开始练习", "Play", key === prefs.lesson ? "primary" : "outline", key)}</section>`,
+ ${button("lesson", key === prefs.lesson ? "继续经典练习" : "进入经典练习", "Play", key === prefs.lesson ? "primary" : "outline", key)}</section>`,
    )
    .join("")}</div>`;
+}
+function practiceLink(glyph, style) {
+  return inClassicWorkspace()
+    ? button("nav", "返回经典练习", glyph, style, "studio")
+    : Learn.button("return", "返回练习室", glyph, style);
 }
 function growth() {
   const rows = recordings().filter((t) => !t.demo),
@@ -420,7 +445,7 @@ function growth() {
     (d) => rows.filter((t) => localDay(t.time) === d).length,
   );
   const week = rows.filter((t) => days.includes(localDay(t.time)));
-  return `<div class="page"><div class="pagetop"><div><h2>最近 7 天</h2><p class="muted">统计本机录音和导入内容，合成示例不计入。</p></div>${button("nav", "去练习室", "ArrowRight", "primary", "studio")}</div>
+  return `<div class="page"><div class="pagetop"><div><h2>最近 7 天</h2><p class="muted">统计本机录音和导入内容，合成示例不计入。</p></div>${practiceLink("ArrowRight", "primary")}</div>
  <section class="card pad" id="trend">${trendPanel()}</section>
  <div class="stats">${[
    ["活跃天数", counts.filter(Boolean).length + " 天"],
@@ -433,7 +458,7 @@ function growth() {
    )
    .join("")}</div>
  <div class="card pad"><h2>每日新增录音</h2><div class="chart">${counts.map((n, i) => `<div>${n}<div class="bar ${n ? "filled" : ""}" style="height:${(n / Math.max(1, ...counts)) * 73}%"></div><span>${i === 6 ? "今天" : days[i].slice(5)}</span></div>`).join("")}</div></div>
- <section class="card pad" style="margin-top:var(--gap)"><div class="spread"><h2>听听自己的变化</h2>${button("compareLast", "对比最早与最近", "ArrowLeftRight", "pale")}</div>
+ <section class="card pad" style="margin-top:var(--gap)"><div class="spread"><h2>听听自己的变化</h2>${button("compareLast", "在经典练习对比首尾", "ArrowLeftRight", "pale")}</div>
  ${rows.length ? [...new Set([rows[rows.length - 1], rows[0]])].map((t) => takeRow(t, true)).join("") : empty("录下两次尝试后，就可以在这里对比。")}</section></div>`;
 }
 const phoneInfo = () =>
@@ -449,7 +474,7 @@ function devices() {
  <div class="devicegrid">
  <section class="card stack"><div class="row"><span class="feature">${icon("Mic", 25)}</span><div class="grow"><h2>电脑麦克风</h2><small>${esc(prefs.micName || "使用系统默认输入设备")}</small></div></div>
  <p>使用 Windows 音频设备录制单声道 WAV，每次最长两分钟。远程操作时可使用重定向的麦克风或手机。</p>
- <div class="row">${button("input", "选择麦克风", "Settings2", "outline")}${button("nav", "去录音", "AudioLines", "primary", "studio")}</div></section>
+ <div class="row">${button("input", "选择麦克风", "Settings2", "outline")}${practiceLink("AudioLines", "primary")}</div></section>
  <section class="card stack"><div class="row"><span class="feature">${icon("Smartphone", 25)}</span><div><h2>VoiceLink 录音</h2><small id="connectionText">${phoneInfo()} ${esc((phone.routes || []).join(" / "))}</small></div></div>
  ${devicePanel()}</section></div>
  <div class="card pad" style="margin-top:var(--gap)"><h2>文件导入</h2><div class="empty">${icon("FolderInput", 34)}<p>拖入 WAV、MP3、M4A、FLAC 或 WebM 文件</p></div>
@@ -471,7 +496,7 @@ function settings() {
  <section class="card pad"><h2>本地工作区</h2><div class="setting"><p>原音和索引均保存在本机。关闭窗口后应用留在系统托盘，双击桌面快捷方式可再次打开。要完全退出，请使用托盘菜单。</p></div>
 <div class="legend">${esc(home)}</div><div class="row" style="margin-top:14px">${button("reveal", "打开录音文件夹", "FolderOpen", "outline")}${button("sync", "同步历史录音", "RefreshCw", "outline")}</div></section></div>`;
 }
-function render(reset = false) {
+function render(reset = false, lessonView = null) {
   // A full render already includes every recording received so far.
   // Don't replace a newly displayed control on the next empty phone scan.
   libraryRefreshPending = false;
@@ -480,7 +505,7 @@ function render(reset = false) {
     prefs.friend ? "friend" : "",
     prefs.dark ? "dark" : "",
   ].join(" ");
-  if (page === "learn") return Learn.render(reset);
+  if (page === "learn") return Learn.render(reset, lessonView);
   $("app").className = prefs.collapse ? "compact" : prefs.wide ? "wide" : "";
   $("app").innerHTML = shell();
   $("main").innerHTML = {
@@ -508,32 +533,112 @@ function render(reset = false) {
   updatePlayers();
   redraw();
 }
+function selectComparison(id) {
+  if (Learn.inspected) {
+    // A trend can include the reference itself. Show that full recording
+    // just once, but recover the reference when selecting another point.
+    const a = prefs.a || Learn.inspected.matchingReference || "";
+    Learn.inspected.matchingReference = a === id ? a : "";
+    prefs.a = a === id ? "" : a;
+  }
+  picked = prefs.b = id;
+}
+// All adaptive entrances to analysis and trends borrow the same temporary
+// pair. Switching files inside them must not replace the return snapshot.
+function inspectPractice(target) {
+  if (target && Learn.inspected) {
+    // A trend point replaces only the current comparison. The reference
+    // may already have been adjusted in this temporary analysis session.
+    return selectComparison(target.id);
+  }
+  const room = page === "learn" && !Learn.reviewing() && Learn.current();
+  const view = room ? Learn.captureRoomView(room) : null;
+  Learn.inspected ??= { a: prefs.a, b: prefs.b, picked, view, origin: page };
+  const c = Learn.materialTarget();
+  const clips = c ? Learn.localClips(c) : [];
+  // The selected library item takes its own slot. The other side can
+  // still come from the open lesson, never from a saved classic pair.
+  const slot = !target && librarySlot();
+  const a = (slot === "A" && byId(picked)) || clips.find((t) => t.slot === "A");
+  const b =
+    target ||
+    (slot === "B" && byId(picked)) ||
+    clips.find((t) => t.slot === "B") ||
+    a;
+  prefs.a = a?.id || "";
+  selectComparison(b?.id || "");
+}
 function endInspection() {
   if (!Learn.inspected) return;
   ({ a: prefs.a, b: prefs.b, picked } = Learn.inspected);
   Learn.inspected = null;
 }
+function practiceTrack(slot) {
+  const c = Learn.materialTarget();
+  return c && Learn.materialTrack(c, slot);
+}
+function playLibrarySlot(slot) {
+  const clip = practiceTrack(slot);
+  const id = slot === librarySlot() ? picked : clip?.id;
+  const file = byId(id);
+  // A lesson owns an immutable excerpt even if the library's trim is
+  // different. Use the same sample-bounded player as the classroom.
+  if (
+    clip &&
+    clip.id === id &&
+    (clip.from || clip.to != null || file?.from || file?.to)
+  )
+    return Learn.playTracks([clip], true).catch(Learn.failed);
+  togglePlay(id);
+}
+// In shared libraries the selected file is local. The opposite shortcut
+// plays the other classroom slot. Classic controls keep their saved pair.
+function librarySlot(name = page) {
+  if (inClassicWorkspace()) return "";
+  return name === "refs" ? "A" : name === "library" ? "B" : "";
+}
 function navigate(name, selection) {
   if (!pages[name] && name !== "learn") return;
+  const lessonView = name === "learn" ? Learn.inspected?.view : null;
+  const returningToShelf = Learn.inspected?.origin === name;
+  const inspecting = name === "analysis" || name === "growth";
+  if (inspecting && !Learn.inspected && !inClassicWorkspace())
+    inspectPractice();
   if (page === "learn" && name !== "learn") Learn.leave();
-  if (Learn.inspected && !["analysis", "growth"].includes(name)) {
-    endInspection();
-    if (name !== "learn") stop();
-  }
-  if (name === "learn") {
-    stop();
-    if (guide) stopGuide();
+  if (Learn.inspected && !inspecting) endInspection();
+  // A paused player still owns a seek position, and a pending decoder
+  // has no visible track yet. Invalidate both when leaving a shared tool.
+  if (name === "learn" || (page !== name && !inClassicWorkspace())) stop();
+  if (name === "learn" && guide) stopGuide();
+  const slot = librarySlot(name);
+  if (slot && page !== name) {
+    picked =
+      selection?.picked ??
+      (returningToShelf ? byId(picked)?.id : practiceTrack(slot)?.id) ??
+      "";
   }
   if (name !== "studio" && page === "studio" && guide) {
     guide.selection = selection ?? { a: prefs.a, b: prefs.b };
     suspendForPage();
   }
-  if (name === "studio") restoreStudioSelection();
+  if (name === "studio") {
+    restoreStudioSelection();
+    picked = prefs.b;
+  }
+  // Shared tools inherit the last workspace. Browsing the library must not
+  // silently turn a new lesson into a classic course on the next launch.
+  if (name === "learn" || name === "studio") {
+    const classic = name === "studio";
+    if (!!prefs.classic !== classic) {
+      prefs.classic = classic;
+      save();
+    }
+  }
   page = name;
   search = "";
   filter = "全部";
   $("modal").close();
-  render(true);
+  render(true, lessonView);
 }
 function chooseLesson(key) {
   if (guide && guide.course === key && guide.id === school.active)
@@ -557,17 +662,19 @@ function restoreTracks(key) {
 function selectTake(t) {
   if (!t) return;
   if (page === "studio" && receivingFeedback()) guide.keepSelection = true;
-  if (t.id !== picked) stop();
-  picked = t.id;
-  prefs.b = t.id;
-  save();
-  if (page === "library" || page === "growth") {
+  if (t.id !== picked || libraryCue()) stop();
+  if (librarySlot()) picked = t.id;
+  else {
+    selectComparison(t.id);
+    save();
+  }
+  if (page === "library" || page === "growth" || page === "refs") {
     document
       .querySelectorAll(".take")
       .forEach((r) => r.classList.toggle("selected", r.dataset.id === picked));
-    if ($("sticky")) $("sticky").innerHTML = playerBar();
     if (page === "growth") refreshTrend();
-    redraw();
+    if ($("sticky")) refreshLibraryPlayer();
+    else redraw();
   } else render();
 }
 const modal = $("modal");
@@ -621,12 +728,12 @@ function pickTrack(letter) {
 function editLine(fresh) {
   const [, name, , text, trans] = lesson();
   showModal(
-    fresh ? "新建练习" : "以当前台词创建练习",
+    fresh ? "新建经典练习" : "以当前台词创建经典练习",
     `<label>练习名称<input id="title" maxlength="32" autocomplete="off" autofocus value="${fresh ? "" : esc(name) + " · 变体"}" placeholder="例如  咖啡店的问候"></label>
  <label>练习台词<textarea id="text" rows="3" maxlength="180" placeholder="可以使用普通话、方言、日语或其他语言">${fresh ? "" : esc(text)}</textarea></label>
  <label>场景或翻译<input id="trans" maxlength="120" value="${fresh ? "" : esc(trans)}"></label>
  <label>本次目标<input id="goal" maxlength="40" placeholder="例如  让说话节奏更放松"></label>`,
-    ok("create", "开始练习"),
+    ok("create", "进入经典练习"),
   );
 }
 function actionsDialog(t) {
@@ -634,9 +741,9 @@ function actionsDialog(t) {
   showModal(
     esc(t.name),
     `<div class="legend">${esc(t.source)}　·　${dur(t)}　·　${t.time ? fmt(t.time, true) : "本地合成示范"}</div><div class="picklist">
- ${pick("learn-pick", t.id, "带入练习室", "选作自己的录音或参考素材", "AudioLines")}
+ ${pick("learn-pick", t.id, "带入练习室", t.file ? "内置示范 · 选作参考 A" : "选作自己的录音或参考素材", "AudioLines")}
  ${pick("inspectTake", t.id, "查看声学分析", "用这条录音作为 B", "Activity")}
- ${pick("setA", t.id, "设为参考 A", "", "Headphones")}${pick("setB", t.id, "设为对比 B", "", "AudioLines")}
+ ${pick("setA", t.id, "经典练习 · 设为参考 A", "", "Headphones")}${pick("setB", t.id, "经典练习 · 设为对比 B", "", "AudioLines")}
  ${!t.ref ? pick("markRef", t.id, t.asRef ? "从参考库移除" : "同时显示在参考库", "保留原录音", "BookMarked") : ""}
  ${pick("rename", t.id, "重命名和标签", "", "Pencil")}${pick("trim", t.id, "截选播放片段", "仅改变播放范围", "SlidersHorizontal")}
  ${pick("download", t.id, "导出原始音频", "", "Download")}${t.file ? "" : pick("reveal", t.id, "打开文件位置", "", "FolderOpen")}</div>`,
@@ -687,35 +794,30 @@ async function addAudio(
     duration: info.duration,
   });
   const t = rememberImport(item, ref, key, info);
-  if (
-    !ref &&
-    key === prefs.lesson &&
-    !recorder &&
-    !playing &&
-    !guide &&
-    !modal.open
-  )
-    prefs.b = picked = t.id;
   save();
   render();
-  return added;
+  return { added, id: t.id };
 }
 async function processFiles(files, asRef) {
   if (recorder) return notify("请先停止录音");
-  const course = prefs.lesson,
+  const course = activeRecordingLesson(),
     fromPage = page;
   let success = 0,
+    latest = "",
     duplicate = 0,
     reason = "";
   for (const file of files) {
     try {
-      const added = await addAudio(
+      const { added, id } = await addAudio(
         file,
         "导入",
         course,
         file.name.replace(/\.[^.]+$/, "") || file.name,
         asRef,
       );
+      // Native storage may return a matching row from an earlier exercise.
+      // Keep that row's ownership, but focus the file the user just chose.
+      latest = id;
       if (added) success++;
       else duplicate++;
     } catch (e) {
@@ -723,15 +825,25 @@ async function processFiles(files, asRef) {
     }
   }
   if (
-    course === prefs.lesson &&
+    latest &&
+    course === activeRecordingLesson() &&
     fromPage === page &&
     !guide &&
     !modal.open &&
     !recorder &&
     !starting
   ) {
-    if ((success || duplicate) && asRef) navigate("refs");
-    else if (success && page !== "studio") navigate("library");
+    if (!inClassicWorkspace()) {
+      endInspection();
+      stop();
+      picked = latest;
+    } else if (!asRef && !playing) {
+      prefs.b = picked = latest;
+      save();
+    }
+    if (asRef) navigate("refs", { picked });
+    else if (page !== "studio") navigate("library", { picked });
+    else render();
   }
   notify(
     "已导入 " +
@@ -762,13 +874,20 @@ function showLines() {
   );
 }
 function helpKeys() {
+  const slot = librarySlot();
+  const audioKey = (track, classic) =>
+    !slot
+      ? classic
+      : slot === track
+        ? "播放当前选中项"
+        : "播放当前课堂的 " + track;
   showModal(
     "键盘快捷键",
     [
       ["播放 / 暂停", "Space"],
       ["开始 / 停止电脑录音", "R"],
-      ["播放参考音轨", "A"],
-      ["播放对比音轨", "B"],
+      [audioKey("A", "播放参考音轨"), "A"],
+      [audioKey("B", "播放对比音轨"), "B"],
       ["收藏选中录音", "F"],
       ["上一条 / 下一条尝试", "←　→"],
       ["导入音频", "Ctrl + I"],
@@ -800,8 +919,8 @@ async function act(action, id = "", btn) {
   )
     return notify("录音中，请先停止录音");
   if (action === "learn-return") {
-    prefs.classic = false;
-    save();
+    if (["mentors", "history"].includes(Learn.screen))
+      return Learn.run("resume");
     return navigate("learn");
   }
   if (action.startsWith("learn-"))
@@ -925,7 +1044,8 @@ async function act(action, id = "", btn) {
       if (!t) return;
       const selection = { a: prefs.a, b: prefs.b };
       stop();
-      picked = prefs.b = t.id;
+      if (inClassicWorkspace()) picked = prefs.b = t.id;
+      else inspectPractice(t);
       navigate("analysis", selection);
       save();
       break;
@@ -1099,7 +1219,21 @@ async function act(action, id = "", btn) {
       selectTake(t);
       break;
     case "toggle":
-      if (btn?.closest(".take") && t && t.id !== picked) selectTake(t);
+      // A pause or resume on the sounding card controls that player.
+      // Changing the library selection first would reset its position.
+      if (
+        t &&
+        librarySlot() &&
+        id === (playing || loadingLibraryTrack || seekId)
+      )
+        return togglePlay(id);
+      if (
+        t &&
+        t.id !== picked &&
+        (btn?.closest(".take") ||
+          (btn?.closest(".ref") && !inClassicWorkspace()))
+      )
+        selectTake(t);
       togglePlay(id);
       break;
     case "compareCourse":
@@ -1144,7 +1278,7 @@ async function act(action, id = "", btn) {
       if (guide?.selection && page !== "analysis")
         guide.selection[a ? "a" : "b"] = id;
       if (a) prefs.a = id;
-      else prefs.b = picked = id;
+      else selectComparison(id);
       prefs.panel = true;
       save();
       modal.close();
@@ -1314,6 +1448,8 @@ document.addEventListener("click", (e) => {
   }
   const canvas = e.target.closest("[data-wave]");
   if (canvas && !canvas.dataset.local) {
+    if (librarySlot() && canvas.dataset.wave !== picked)
+      selectTake(byId(canvas.dataset.wave));
     if (
       canvas.closest(".take") &&
       canvas.dataset.wave !== picked &&
@@ -1440,10 +1576,31 @@ document.addEventListener("keydown", (e) => {
   if (k === " " && e.target.matches(".coachActions button")) return;
   if (["a", "b", " ", "f", "arrowleft", "arrowright"].includes(k))
     e.preventDefault();
-  if (k === " " || k === "a" || k === "b")
-    togglePlay(k === " " ? playing || seekId || picked : prefs[k]);
+  if (k === " ") {
+    if (Learn.libraryClip) Learn.stopClip();
+    else if (loadingLibraryTrack) stop();
+    else togglePlay(playing || seekId || picked);
+  }
+  if (k === "a" || k === "b") {
+    if (inClassicWorkspace()) togglePlay(prefs[k]);
+    else playLibrarySlot(k.toUpperCase());
+  }
   if (k === "f") act("like", picked);
   if (k === "arrowleft" || k === "arrowright") {
+    if (!inClassicWorkspace()) {
+      // Walk the displayed rows, respecting the user's search, sort and filter.
+      const list = Array.from(
+        document.querySelectorAll(
+          "#results .take, #results .ref [data-action=toggle]",
+        ),
+        (el) => el.dataset.id,
+      );
+      if (!list.length) return;
+      const index = list.indexOf(picked);
+      const next = k === "arrowleft" ? (index < 0 ? -1 : index - 1) : index + 1;
+      selectTake(byId(list[(next + list.length) % list.length]));
+      return;
+    }
     const list =
       page === "studio" ? inSession() : page === "refs" ? refs() : recordings();
     selectTake(

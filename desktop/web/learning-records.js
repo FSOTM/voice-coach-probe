@@ -133,7 +133,16 @@
     return `<article><small>${fmt(e.at, true)} · ${esc(L.mentorName(e.teacher))} ${esc(states[e.status])}</small>
     <p class="vl-user-line">${esc(e.student)}</p>
     ${!c.closed && ["failed", "interrupted", "cancelled"].includes(e.status) ? link("restoreQuestion", "放回输入框", "Pencil", e.id) : ""}
-    <div class="vl-chips">${e.clips.map((t) => link("pastAudio", t.slot + " · " + L.range(t), "Play", e.id + "/" + t.slot)).join("")}</div>
+    <div class="vl-chips">${L.ordered(e.clips)
+      .map((t) =>
+        link(
+          "pastAudio",
+          t.slot + " · " + L.range(t),
+          "Play",
+          e.id + "/" + t.slot,
+        ),
+      )
+      .join("")}</div>
     ${
       a
         ? `<p>${esc(a.message)}</p><strong>${esc(a.task)}</strong>${a.evidence ? `<p>${esc(a.evidence)}</p>` : ""}
@@ -148,16 +157,26 @@
     </article>`;
   }
   function logDialog(c) {
+    const s = L.strand(c);
+    const drafts = (s.drafts || [])
+      .slice()
+      .reverse()
+      .map(
+        (d) =>
+          `<article><small>第 ${esc(d.group)} 组 · 未发草稿 · 仅本机</small><p>${esc(d.text)}</p>
+      ${c.closed ? "" : link("restoreDraft", s.draft.trim() ? "追加到草稿" : "放回输入框", "Pencil", d.group)}</article>`,
+      )
+      .join("");
     dialog(
       "这位老师的课堂记录",
-      `<div class="vl-log">${
+      `<div class="vl-log">${s.note ? `<article><small>第 ${c.group} 组 · 课堂笔记 · 仅本机</small><p>${esc(s.note)}</p></article>` : ""}${drafts}${
         L.logFor(c)
           .slice()
           .reverse()
           .map((e) => recordEntry(c, e))
           .join("") || "<p>还没有对话。可以先自己练。</p>"
       }</div>
-    ${[...(L.strand(c).notes || []), { group: c.group, text: L.strand(c).note }]
+    ${(s.notes || [])
       .filter((n) => n.text)
       .map(
         (n) =>
@@ -382,6 +401,23 @@
         return;
       case "log":
         return logDialog(c);
+      case "restoreDraft": {
+        const draft = s.drafts?.find((d) => d.group === Number(id));
+        if (!draft || !L.showing(c) || !$("studentText")) return;
+        const current =
+          s.draft.trim() && s.draft !== draft.text ? s.draft + "\n" : "";
+        const text = current + draft.text;
+        if (text.length > $("studentText").maxLength)
+          throw Error(
+            "合并后超出输入框长度。请先缩短当前草稿，或复制需要的部分。",
+          );
+        L.setDraft(s, text);
+        L.store(c);
+        modal.close();
+        render();
+        $("studentText").focus();
+        return;
+      }
       case "restoreQuestion": {
         const text = L.turn(c, id).student;
         if (s.draft && s.draft !== text) s.suggestion = text;
@@ -400,6 +436,9 @@
       case "restoreBoard": {
         const turn = L.turn(c, id);
         if (!turn?.board || L.busy || c.closed) return;
+        // The resume shortcut can replace a playing comparison even when
+        // no board is mounted yet. Cancel both decoding and the next cue.
+        L.stopClip();
         L.disarm();
         L.solo = null;
         if (turn.group !== c.group) {
@@ -409,7 +448,10 @@
           // A student can adopt a late reply as the current exercise.
           // Only then can its text participate in this group's continuity.
           if (turn.status === "late") turn.adopted = true;
-          s.last = s.task = id;
+          if (!turn.clips.length && !turn.playbackFrom && !turn.localPair)
+            turn.localPair = L.initialPair(c, turn);
+          L.activateTurn(s, turn);
+          s.task = id;
           c.rev++;
           L.store(c);
         }
@@ -435,9 +477,11 @@
       }
       case "replay": {
         const list = L.attempts(c),
-          t = list.find((t) => t.key === id);
-        return L.play([t === list[0] ? list.at(-1) : list[0], t], {
+          t = list.find((t) => t.key === id),
+          pair = [t === list[0] ? list.at(-1) : list[0], t];
+        return L.play(pair, {
           key: "pair",
+          cues: pair.map((shot) => shot.key),
         });
       }
       case "chooseBest":

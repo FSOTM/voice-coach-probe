@@ -23,6 +23,9 @@ const Learn = (() => {
     excerpt: (s, limit) =>
       s.length <= limit ? s : Array.from(s).slice(0, limit).join(""),
     current: () => (L.screen === "room" && !L.here?.closed ? L.here : null),
+    // Shared tools can be opened while browsing teachers or the lesson log.
+    // Only an unfinished lesson can receive a choice made in those tools.
+    materialTarget: () => (L.here?.closed ? null : L.here),
     showing: (c) => page === "learn" && L.current() === c,
     reviewing: () => !!(L.solo || L.pastBoard),
     pendingEntry: (c) =>
@@ -39,11 +42,15 @@ const Learn = (() => {
     teacher: (c) => L.getTeacher(c.teacher),
     logFor: (c) => c.log.filter((e) => e.teacher === c.teacher),
     slot: (c, id = c.teacher) => c.id + "/" + id,
+    // Older classrooms could store a bundled example as a learner's B.
+    // Hiding demo recordings in settings must not turn those into attempts.
+    bundled: (t) => items.some((item) => item.id === t.id && item.file),
     attempts: (c) =>
       c.takes.filter(
         (t) =>
           t.group === c.group &&
           !t.ref &&
+          !L.bundled(t) &&
           (!t.teacher || t.teacher === c.teacher),
       ),
     turn: (c, id) => c.log.find((e) => e.id === id && e.teacher === c.teacher),
@@ -72,8 +79,48 @@ const Learn = (() => {
     notice: "",
     favorite: "",
     note: "",
+    resumedFrom: "",
+    lastBoard: "",
+    lastPlayback: "",
   });
   L.strand = (c, id = c.teacher) => (c.threads[id] ??= fresh());
+  // Creation order is not usage order. A student can restore an earlier
+  // version, then receive a text-only reply that owns no audio or board.
+  L.activateTurn = (s, entry, job) => {
+    s.last = entry.id;
+    // A classroom saved before these pointers existed can still identify
+    // the board it was displaying immediately before a closing reply.
+    const board = entry.board ? entry.id : entry.useBoard || job?.board;
+    if (board) s.lastBoard = board;
+    if (!job) {
+      // Reopening a task must undo any later side question's selection.
+      // Older tasks predate playbackFrom and own their clips directly.
+      s.lastPlayback = entry.playbackFrom || entry.id;
+      return;
+    }
+    // A follow-up may have access to measurements for only one side of
+    // the board. Keep the local playback origin separate from that scope.
+    if (entry.clips.length && (entry.board || job.selected.length))
+      s.lastPlayback = entry.id;
+    else if (job.board && job.playback?.length) s.lastPlayback = job.board;
+    else if (!s.lastPlayback && entry.clips.length) s.lastPlayback = entry.id;
+    if (!s.task && !s.lastPlayback) {
+      entry.localPair = L.initialPair(job.c);
+      s.lastPlayback = entry.id;
+    }
+    if (s.lastPlayback && s.lastPlayback !== entry.id)
+      entry.playbackFrom = s.lastPlayback;
+  };
+  L.recentTurn = (c, id, hasMaterial) => {
+    const valid = (turn) =>
+      turn.teacher === c.teacher &&
+      turn.group === c.group &&
+      (turn.status === "done" || turn.adopted) &&
+      hasMaterial(turn);
+    const selected = id && L.turn(c, id);
+    // Older saves have no pointer. Restrict the fallback to this exercise.
+    return selected && valid(selected) ? selected : c.log.findLast(valid);
+  };
   L.profile = (id) =>
     (L.desk.profiles[id] ??= {
       style: L.getTeacher(id)?.style || "gentle",
@@ -112,7 +159,17 @@ const Learn = (() => {
           e &&
           typeof e.id === "string" &&
           typeof e.teacher === "string" &&
-          Array.isArray(e.clips),
+          Array.isArray(e.clips) &&
+          (e.localPair === undefined ||
+            (Array.isArray(e.localPair) &&
+              e.localPair.length <= 2 &&
+              e.localPair.every(
+                (t) =>
+                  t &&
+                  typeof t.id === "string" &&
+                  t.group === e.group &&
+                  (!t.teacher || t.teacher === e.teacher),
+              ))),
       ) ||
       !c.takes.every((t) => t && typeof t.id === "string")
     )
@@ -209,6 +266,68 @@ const Learn = (() => {
       c.goalOwner = c.materialOwner = c.owner;
       delete c.owner;
     }
+    // Resolve the two independent 2.0.1 views before any new answer.
+    // A reply can own audio while the board still belongs to its task.
+    for (const [teacher, s] of Object.entries(c.threads)) {
+      if (s.lastPlayback !== undefined && s.lastBoard !== undefined) continue;
+      const entries = c.log.filter(
+        (e) => e.teacher === teacher && e.group === c.group,
+      );
+      const accepted = (e) => e.status === "done" || e.adopted;
+      const history = entries.filter(accepted);
+      // Unused teachers persist an empty string for both turn IDs.
+      const turn = (id) => (id ? history.find((e) => e.id === id) : undefined);
+      const last = turn(s.last),
+        task = turn(s.task);
+      const owner = last?.advice?.action === "reply" ? task : last;
+      const board = owner?.board ? owner : turn(owner?.useBoard);
+      s.lastBoard ??= board?.board ? board.id : "";
+      if (s.lastPlayback !== undefined) continue;
+      // Recover unbound text boards at the same time as the active task.
+      // Later tray changes must not decide what an older board replays.
+      let previous, historicalPair;
+      const room = { ...c, teacher };
+      for (const entry of entries) {
+        // A late board can be opened later. Bind only its own playback,
+        // without adopting it or making it a source for other turns.
+        if (!accepted(entry) && !(entry.status === "late" && entry.board))
+          continue;
+        if (entry.clips.length) {
+          if (accepted(entry)) previous = entry;
+          continue;
+        }
+        if (
+          (entry !== task && !entry.board) ||
+          entry.localPair ||
+          entry.playbackFrom
+        )
+          continue;
+        const linked = turn(entry.useBoard);
+        const pair =
+          entry === task
+            ? L.initialPair(room, entry)
+            : (historicalPair ??= L.historicalPair(room));
+        // A new local take remains newer than the reference even if
+        // the learner later asked about it.
+        const practiced = previous && pair.some((t) => t.at > previous.at);
+        if (!practiced && linked?.board && linked.clips.length)
+          entry.playbackFrom = linked.id;
+        // The previous learner take is also labelled A in an automatic
+        // comparison. Only an actual reference can override the local pair.
+        else if (
+          !practiced &&
+          previous?.clips.some((t) => t.slot === "A" && (t.ref || L.bundled(t)))
+        )
+          entry.playbackFrom = previous.id;
+        // Freeze the teacher's local takes before a later side question
+        // can reuse one of their keys and change the inferred pair.
+        else entry.localPair = pair;
+      }
+      // A task without attached audio can have two purely local takes.
+      // Do not substitute a later question just because it has audio.
+      const source = last?.clips.length ? last : task || last;
+      s.lastPlayback = source?.playbackFrom || source?.id || "";
+    }
     for (const e of c.log)
       if (["pending", "sending"].includes(e.status)) {
         e.status = "interrupted";
@@ -280,6 +399,9 @@ const Learn = (() => {
     if (!readOnly && c.closed) {
       c.closed = 0;
       c.rev++;
+      // Closing ends the lesson for every teacher. Remember each teacher's
+      // own stopping point without sharing turns, notes or board state.
+      for (const s of Object.values(c.threads)) s.resumedFrom = s.last;
       L.store(c);
     }
     L.route(c.closed ? "summary" : "room", c);
@@ -328,15 +450,18 @@ const Learn = (() => {
     if (!L.getTeacher(id)) throw Error("请重新选择老师。");
     // Hand off pending takes exactly once. A second copy in free practice
     // would undo a later trim or reattach a take that was already sent.
-    if (c.teacher === "free" && id !== "free" && L.strand(c).tray.length) {
-      const pending = L.strand(c).tray.splice(0);
-      for (const t of pending)
-        L.placeInTray(L.strand(c, id), L.revisePending(c, t, id));
-    }
+    const carried =
+      c.teacher === "free" && id !== "free"
+        ? L.strand(c)
+            .tray.splice(0)
+            .map((t) => L.revisePending(c, t, id))
+        : [];
     c.rev++;
     c.intake = false;
     c.teacher = id;
     L.strand(c);
+    // Any displaced B belongs to the receiving teacher's current task.
+    for (const t of carried) L.placeInTray(c, t);
     L.store(c);
     L.route("room", c);
   };
@@ -361,14 +486,18 @@ const Learn = (() => {
     // remain usable, but a previous exercise is no longer a comparison baseline.
     for (const s of Object.values(c.threads)) {
       if (s.note) (s.notes ??= []).push({ group: c.group - 1, text: s.note });
-      Object.assign(s, fresh(), { draft: s.draft });
+      L.clearEdit(s);
+      // Unsent text (including a proposed board answer) belongs to the
+      // previous exercise. It can return only through a local, explicit pick.
+      if (s.draft.trim())
+        (s.drafts ??= []).push({ group: c.group - 1, text: s.draft });
+      Object.assign(s, fresh());
       delete s.suggestion;
       delete s.comparison;
       // A plan used to start this class belongs to a different class.
       // Keep its link for the old group's history, never for the next turn.
       if (s.planId) (s.pastPlanIds ??= {})[c.group - 1] = s.planId;
       delete s.planId;
-      L.clearEdit(s);
     }
     L.store(c);
     L.route("room", c);

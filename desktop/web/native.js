@@ -68,7 +68,7 @@ async function sync(full = false) {
       const latest = fresh.at(-1);
       // Keep the displayed label and the selected audio in sync during editing and consent.
       if (
-        page !== "learn" &&
+        inClassicWorkspace() &&
         !Learn.inspected &&
         canRefresh &&
         !receivingFeedback() &&

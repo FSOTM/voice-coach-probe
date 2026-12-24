@@ -1,6 +1,6 @@
 ((L) => {
   const { button: b, link, ico, brief } = L;
-  let preview;
+  let preview, materialChoice;
   function discardPrivateDialog() {
     const body = modal.querySelector(".dbody");
     modal.addEventListener(
@@ -62,14 +62,36 @@
           : L.desk.choice,
     });
   }
-  function use(t, ref) {
+  function importTarget(ref = false) {
+    const c = L.materialTarget();
+    return {
+      c,
+      rev: c?.rev,
+      ref,
+      lesson: recordingLessonFor(c),
+      screen: L.screen,
+    };
+  }
+  // Keep a classroom selection when the library row is the same file in
+  // the same slot. A and B can be different excerpts from that one file.
+  function materialClip(c, item, ref) {
+    const clip = L.clip(item, ref);
+    const current = c && L.materialTrack(c, clip.slot);
+    if (current?.id === clip.id) {
+      clip.from = current.from;
+      clip.to = current.to;
+    }
+    return clip;
+  }
+  function use(t, ref, selection) {
     if (!t) throw Error("该录音暂不可用");
-    const c = L.current() || L.enterNew(roomForAudio(ref));
-    if (page !== "learn") L.route("room", c);
+    if (t.file && !ref) throw Error("内置示范只能用作参考 A。");
+    const c = L.materialTarget() || L.enterNew(roomForAudio(ref));
+    const clip = selection || materialClip(c, t, ref);
+    if (!L.showing(c)) L.route("room", c);
     L.disarm();
-    L.stopClip();
     L.resolveInbox(t.id);
-    L.pickClip(c, L.clip(t, ref));
+    L.pickClip(c, clip);
     modal.close();
     render();
   }
@@ -124,10 +146,7 @@
     modal.addEventListener(
       "close",
       () => {
-        if (L.rangeEditor === editor && !modal.open) {
-          L.rangeEditor = null;
-          if (editor.audition) L.stopClip();
-        }
+        if (L.rangeEditor === editor && !modal.open) L.rangeEditor = null;
       },
       { once: true },
     );
@@ -247,17 +266,14 @@
       : job.ctx
         ? "老师仍能使用本会话已经收到的材料。取消后续发送不会撤回旧内容。"
         : "新会话只用下方内容衔接，不会自动重传旧音频。";
-    const list = job.available
-      .map((t, i) => {
-        return `<p>${esc(t.slot)} · ${esc(L.fileName(t))} · ${esc(L.range(t))}<br><strong>${esc(turn.available[i].source)}</strong></p>`;
+    const list = L.ordered(job.playback || job.available)
+      .map((t) => {
+        const track = turn.available.find((v) => v.slot === t.slot);
+        const usage = track
+          ? `<strong>${esc(track.source)}</strong>`
+          : "只在本机课件中回听，不发送原音或测量。";
+        return `<p>${esc(t.slot)} · ${esc(L.fileName(t))} · ${esc(L.range(t))}<br>${usage}</p>`;
       })
-      .join("");
-    const local = (job.playback || [])
-      .filter((t) => !job.available.some((x) => x.slot === t.slot))
-      .map(
-        (t) =>
-          `<p>${esc(t.slot)} · ${esc(L.fileName(t))} · ${esc(L.range(t))}<br>只在本机课件中回听，不发送原音或测量。</p>`,
-      )
       .join("");
     const modes = Object.entries(choices)
       .map(([id, name]) =>
@@ -276,7 +292,7 @@
    <div class="vl-chips">${modes}</div>
    <p>${context}</p>
    <p>${esc(student)}</p>
-   ${list || "<p>本轮没有新附音频。</p>"}${local}
+   ${job.available.length ? "" : "<p>本轮没有新附音频。</p>"}${list}
    ${mode === "metrics" ? "<p>只查询所选片段的测量。不附新原音，测量不可用时不会发送。</p>" : ""}
    <details><summary>展开本轮文字与已选老师的资料</summary><pre>${scopeText(job.lesson)}</pre></details>
    <small>使用 WSL 中已登录的 Codex，可能消耗账户额度。原音发送范围与选区一致。测量由本机计算，老师可以按需查询。</small>
@@ -336,7 +352,7 @@
           ? "<small>老师的原文和局部修改仅供这位老师使用。清空或全选后换成自己的文字，换老师时也会保留。</small>"
           : "") +
         (c
-          ? "<small>修改后从新的一组开始比较，原录音与对话仍在课堂记录里。老师会在你下次发送时收到变化。</small>"
+          ? "<small>修改后从新的一组开始比较。原录音、对话和未发草稿保留在课堂记录里。下次发送时老师才会收到新目标和素材。</small>"
           : ""),
       accept("retarget", c ? "继续练习" : "带入练习室"),
     );
@@ -402,6 +418,7 @@
   }
   let blind;
   function audition(c) {
+    L.stopClip();
     const clips = L.localClips(c).slice();
     if (clips.length !== 2) throw Error("请先选两条声音。");
     if (crypto.getRandomValues(new Uint8Array(1))[0] % 2) clips.reverse();
@@ -431,9 +448,6 @@
       case "history":
         return L.route("history");
       case "classic":
-        L.leave();
-        prefs.classic = true;
-        save();
         navigate("studio");
         return;
       case "start":
@@ -478,12 +492,7 @@
         }
         return;
       case "import":
-        L.fileChoice = {
-          ref: id === "ref",
-          c,
-          rev: c?.rev,
-          lesson: recordingLessonFor(c),
-        };
+        L.fileChoice = importTarget(id === "ref");
         modal.close();
         $("lessonFile").value = "";
         $("lessonFile").click();
@@ -520,33 +529,74 @@
         L.pickClip(c, clipList(id, c), "再次选用");
         render();
         return;
-      case "pick":
-        return show(
+      case "pick": {
+        if (L.error) throw Error("练习室资料暂时无法读取，请重启后再试。");
+        const target = L.materialTarget(),
+          t = byId(id);
+        if (!t) throw Error("该录音暂不可用");
+        const choices = [materialClip(target, t, true)];
+        if (!t.file) choices.push(materialClip(target, t, false));
+        const ranges =
+          choices.some((clip) => clip.from || clip.to != null) || t.from || t.to
+            ? `<div>带入范围　${choices.map((clip) => clip.slot + " · " + esc(L.range(clip))).join("　")}</div>`
+            : "";
+        show(
           "如何使用这段声音？",
-          `<p>${esc(byId(id)?.name)}</p>`,
-          b("takeAsRef", "设为参考 A", "Headphones", "outline", id) +
-            b("take", "我的录音 B", "Mic", "primary", id),
+          `<p>${esc(t.name)}</p>
+          <div>${target ? "带回当前练习 · " + brief(L.title(target), 64) : "开始一节新练习"}</div>
+          ${ranges}
+          <small>${t.file ? "内置示范只作参考，不计入练习遍数。" : ""}选用后先留在本机。</small>`,
+          b(
+            "takeAsRef",
+            "设为参考 A",
+            "Headphones",
+            t.file ? "primary" : "outline",
+            id,
+          ) + (t.file ? "" : b("take", "我的录音 B", "Mic", "primary", id)),
         );
+        materialChoice = {
+          target,
+          teacher: target?.teacher,
+          group: target?.group,
+          choices,
+          body: modal.querySelector(".vl-dialog"),
+        };
+        return;
+      }
       case "takeAsRef":
-      case "take":
-        return use(byId(id), op === "takeAsRef");
+      case "take": {
+        const selection = materialChoice;
+        const target = L.materialTarget();
+        const ref = op === "takeAsRef";
+        const item = byId(id);
+        const clip = selection?.choices.find(
+          (t) => t.id === id && t.slot === (ref ? "A" : "B"),
+        );
+        if (
+          !clip ||
+          !modal.open ||
+          !selection.body.isConnected ||
+          selection.target !== target ||
+          selection.teacher !== target?.teacher ||
+          selection.group !== target?.group ||
+          !item ||
+          L.trackKey(materialClip(target, item, ref)) !== L.trackKey(clip)
+        )
+          throw Error("练习已变化，请重新选择素材。");
+        materialChoice = null;
+        return use(item, ref, clip);
+      }
       case "play": {
         const clip = clipList(id, c);
-        return L.play([clip], { key: L.key(clip) });
+        return L.playTracks([clip]);
       }
       case "compare":
-        return L.play(
-          L.localClips(c)
-            .slice()
-            .sort((a, b) => a.slot.localeCompare(b.slot)),
-          { key: "compare" },
-        );
+        return L.playTracks(L.localClips(c));
       case "range":
         if (L.pendingEntry(c) || L.solo) return;
         return segment(c, clipList(id, c));
       case "testRange": {
         const t = selected(c, id);
-        L.rangeEditor.audition = true;
         return L.play([t], { key: "section" });
       }
       case "setRange": {
@@ -559,20 +609,16 @@
         return;
       }
       case "remove":
+        L.stopClip();
         L.disarm();
+        if (id === "B") L.keepLocalTake(c);
         s.tray = s.tray.filter((t) => t.slot !== id);
         c.rev++;
         L.store(c);
         render();
         return;
-      case "inspect": {
-        const b = clipList("B", c) || clipList("A", c),
-          a = clipList("A", c);
-        L.inspected = { a: prefs.a, b: prefs.b, picked };
-        picked = prefs.b = b.id;
-        prefs.a = a?.id !== b.id ? a?.id || "" : "";
+      case "inspect":
         return navigate("analysis");
-      }
       case "mode":
         if (
           !modal.open ||
@@ -612,6 +658,7 @@
       case "blindPlay":
         return L.play(id === "pair" ? blind.clips : [blind.clips[Number(id)]], {
           key: "blind" + id,
+          cues: id === "pair" ? ["blind0", "blind1"] : undefined,
         });
       case "vote": {
         if (c !== blind?.c || c.rev !== blind.rev)
@@ -688,11 +735,13 @@
         return L.switchTo(c, next);
       }
       case "back":
+        L.stopClip();
         if (L.solo) {
           L.solo = null;
-          L.stopClip();
         } else {
-          s.last = s.task;
+          const task = L.task(c);
+          if (task) L.activateTurn(s, task);
+          else s.last = "";
           L.store(c);
         }
         render();
@@ -744,27 +793,22 @@
         return L.manage(op, id);
     }
   };
-  L.importFiles = async (
-    files,
-    choice = { c: L.current(), rev: L.current()?.rev, ref: false },
-  ) => {
+  L.importFiles = async (files, choice = importTarget()) => {
     const { c, rev, ref } = choice;
-    const originalScreen = L.screen,
+    const originalScreen = choice.screen ?? L.screen,
       draft = L.desk.draft,
       teacher = L.desk.choice;
     const canUse = () =>
       page === "learn" &&
-      L.current() === c &&
+      L.screen === originalScreen &&
+      L.materialTarget() === c &&
       rev === c?.rev &&
       !L.busy &&
       !L.reviewing() &&
       !recorder &&
       !starting &&
       !modal.open &&
-      (c ||
-        (L.screen === originalScreen &&
-          draft === L.desk.draft &&
-          teacher === L.desk.choice));
+      (c || (draft === L.desk.draft && teacher === L.desk.choice));
     // Reserve a lesson key in memory. A failed import must leave the home
     // draft and selection untouched, even if the file passed decoding.
     const proposed = !c && canUse() ? roomForAudio(ref) : null;

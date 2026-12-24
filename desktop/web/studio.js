@@ -62,6 +62,15 @@ function lessonSelect() {
   );
   return `<select id="teacherUnit" aria-label="当前课程" ${recorder || starting ? "disabled" : ""}>${professional() ? "" : "<option selected disabled>" + esc(lesson()[1]) + "</option>"}${lessonOptions(options, professional() ? room().unit : -1)}</select>`;
 }
+function laneDuration(t, live) {
+  if (live) return `<small class="num" id="clock">${clock(0)}</small>`;
+  if (t?.from || t?.to) {
+    const [from, to] = parts(t);
+    if (to > from && (from > 0 || !t.duration || to < t.duration))
+      return `<small class="num" title="播放区间 ${from.toFixed(2)} – ${to.toFixed(2)} 秒，原音 ${dur(t)}">选段<br>${(to - from).toFixed(2)}s</small>`;
+  }
+  return `<small class="num">${t ? dur(t) : "—"}</small>`;
+}
 function lane(letter) {
   const a = letter === "A",
     t = byId(a ? prefs.a : prefs.b),
@@ -69,7 +78,7 @@ function lane(letter) {
   return `<div class="lane ${letter}"><b>${letter}</b><button class="pickAudio" ${attrs("choose" + letter)} title="${esc(t?.name || "选择音轨")}"><span class="clip">${esc(t?.name || (a ? "选择参考" : "选择录音"))}</span>${icon("ChevronDown", 14)}</button>
  ${playButton(t?.id, "miniplay", 14)}
  ${live ? '<canvas class="wave" id="meter"></canvas>' : t ? waveform(t.id, a ? "#22b6a4" : "violet", true) : '<span class="unfilled">' + (a ? "可选参考音或录音" : "录音后在这里回听") + "</span>"}
- <small class="num" ${live ? 'id="clock"' : ""}>${live ? clock(0) : t ? dur(t) : "—"}</small></div>`;
+ ${laneDuration(t, live)}</div>`;
 }
 function studio() {
   const [, name, , line, translation] = lesson(),
@@ -136,11 +145,11 @@ function classroom() {
     return empty("课堂资料读取失败。已保留原记录，请重启应用再试。");
   const p = teacherPack(),
     r = room();
-  return `<div class="page classroom"><div class="pagetop"><div><h2>选一位老师</h2><p>单独管理每位老师的资料和记忆，在练习室录音和请教。</p></div>${button("packTools", "管理预设", "Settings2", "outline")}</div>
+  return `<div class="page classroom"><div class="pagetop"><div><h2>选一位老师</h2><p>单独管理每位老师的资料和记忆，在经典练习中录音和请教。</p></div>${button("packTools", "管理预设", "Settings2", "outline")}</div>
  ${saveWarning()}<div class="faculty">${teacherCards()}</div>
  <div class="lessonGrid"><section class="card pad stack"><div class="spread"><h2>${esc(p.name)}</h2>${button("chooseStyle", esc(teacherStyles[r.style][0]), "Smile", "pale")}</div><p>${esc(p.method)}</p><small>${esc(p.source)}</small>
  ${p.units.map((u, i) => pick("openUnit", i, u.title, u.line, "BookOpen", i === r.unit)).join("")}
- ${button("openUnit", "进入练习室", "ArrowRight", "primary", r.unit)}</section>
+ ${button("openUnit", "进入经典练习", "ArrowRight", "primary", r.unit)}</section>
  <section class="card pad stack"><h2>给这位老师的笔记</h2><textarea id="teacherNote" aria-label="老师专属笔记" maxlength="800" rows="3" placeholder="目标、感受、上次有效的方法…">${esc(r.note)}</textarea>
  <div class="spread"><h2>长期教学记忆</h2>${button("memoryEditor", "管理记忆", "NotebookText", "textbtn")}</div>
  <p class="memoryText">${esc(r.memory || "连续请教后记录练习要点，也可以手动固定。")}</p>
@@ -154,7 +163,7 @@ function professionalPlans() {
       p.units
         .map(
           (u, i) =>
-            `<section class="card plan"><b class="num">${String(i + 1).padStart(2, "0")}</b><div class="grow"><h3>${esc(p.name)} · ${esc(u.title)}</h3><p class="clip">${esc(u.line)}</p></div><small>${recordings().filter((t) => t.lesson === classKey(id, i)).length} 条录音</small>${button("planUnit", "进入练习室", "Play", "outline", id + ":" + i)}</section>`,
+            `<section class="card plan"><b class="num">${String(i + 1).padStart(2, "0")}</b><div class="grow"><h3>${esc(p.name)} · ${esc(u.title)}</h3><p class="clip">${esc(u.line)}</p></div><small>${recordings().filter((t) => t.lesson === classKey(id, i)).length} 条录音</small>${button("planUnit", "进入经典练习", "Play", "outline", id + ":" + i)}</section>`,
         )
         .join(""),
     )

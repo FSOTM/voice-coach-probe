@@ -3,6 +3,7 @@ let progressFrame,
   recorder,
   audio = new Audio(),
   playing = "",
+  loadingLibraryTrack = "",
   playbackToken = 0,
   inCompare = false,
   pos = 0,
@@ -176,11 +177,13 @@ function updateProgress() {
     if (c.dataset.wave === playing) drawWave(c, pos / audio.duration);
   });
   if ($("clock") && playing === picked) $("clock").textContent = clock(pos);
-  if ($("when")) $("when").textContent = clock(pos);
+  if ($("when") && playing === picked) $("when").textContent = clock(pos);
   progressFrame = requestAnimationFrame(updateProgress);
 }
 function updatePlayers() {
   moveHead();
+  if ($("sticky") && $("libraryCue")?.dataset.id !== libraryCue()?.id)
+    refreshLibraryPlayer();
   for (const b of document.querySelectorAll("[data-play]")) {
     const active = !!playing && b.dataset.play === playing;
     b.classList.toggle("playing", active);
@@ -205,6 +208,7 @@ function updatePlayers() {
       (inCompare ? "停止对比" : "交替播放");
   if ($("clock") && !recorder)
     $("clock").textContent = clock(seekId === picked ? pos : 0);
+  if ($("when")) $("when").textContent = clock(seekId === picked ? pos : 0);
   if ($("playerState"))
     $("playerState").textContent = inCompare
       ? "A/B 对比中"
@@ -213,6 +217,7 @@ function updatePlayers() {
         : "";
 }
 function stop(keep = false) {
+  if (Learn.libraryClip) Learn.stopClip();
   playbackToken++;
   cancelAnimationFrame(progressFrame);
   audio.pause();
@@ -225,6 +230,7 @@ function stop(keep = false) {
   }
   inCompare = false;
   playing = "";
+  loadingLibraryTrack = "";
   updatePlayers();
   redraw();
 }
@@ -237,12 +243,17 @@ async function playList(ids, compare = false, start = 0) {
     notify("请先选择要播放的录音");
     return;
   }
+  if (librarySlot()) {
+    loadingLibraryTrack = items[0].id;
+    updatePlayers();
+  }
   try {
     const meta = await Promise.all(
       items.map((t) => stats.get(t.id) || decode(t)),
     );
     const sources = await Promise.all(items.map(source));
     if (token !== playbackToken) return;
+    loadingLibraryTrack = "";
     inCompare = compare;
     let i = 0;
     const next = () => {
@@ -292,6 +303,7 @@ async function playList(ids, compare = false, start = 0) {
     next();
     if (playing) updateProgress();
   } catch (e) {
+    if (token !== playbackToken) return;
     stop();
     notify("无法读取音频，请尝试 WAV 或 MP3");
   }
@@ -301,7 +313,7 @@ function togglePlay(id) {
     notify("请先录音或选择一条音频");
     return;
   }
-  if (playing === id) {
+  if (playing === id || loadingLibraryTrack === id) {
     stop(true);
     return;
   }
@@ -310,6 +322,7 @@ function togglePlay(id) {
 function seek(canvas, event) {
   const item = byId(canvas.dataset.wave);
   if (!item || recorder) return;
+  if (Learn.libraryClip) Learn.stopClip();
   const r = canvas.getBoundingClientRect(),
     t =
       Math.max(0, Math.min(0.999, (event.clientX - r.x) / r.width)) *
@@ -318,7 +331,7 @@ function seek(canvas, event) {
     audio.currentTime = Math.max(parts(item)[0], Math.min(t, parts(item)[1]));
     return;
   }
-  if (playing) stop();
+  if (playing || loadingLibraryTrack) stop();
   seekId = item.id;
   pos = t;
   updatePlayers();
