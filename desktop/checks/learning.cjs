@@ -4195,6 +4195,30 @@ for (const action of ["discard", "failure", "keep draft"]) {
   );
 }
 
+async function holdDeskWrite(p, target, fail = false) {
+  await p.evaluate(
+    async ({ fail, target }) => {
+      await Learn.store();
+      const raw = window.__TAURI__.core.invoke;
+      window.__TAURI__.core.invoke = async (cmd, body) => {
+        if (
+          cmd === "learning_save" &&
+          body.desk &&
+          body.data.includes(target) &&
+          !window.finishSave
+        ) {
+          await new Promise((done) => (window.finishSave = done));
+          if (fail) throw Error("test disk full");
+        }
+        return raw(cmd, body);
+      };
+      // A home draft may autosave between opening the editor and confirming.
+      void Learn.store();
+    },
+    { target, fail },
+  );
+}
+
 for (const kind of [
   "plan",
   "memory",
@@ -4215,33 +4239,10 @@ for (const kind of [
         await p.fill("#mentorFocus", "测试方向");
         await p.fill("#mentorMethod", "先提问再示范");
       } else await click(kind === "plan" ? "plan" : "memory");
-      await p.evaluate(
-        async ({ fail, target }) => {
-          await Learn.store();
-          const raw = window.__TAURI__.core.invoke;
-          window.__TAURI__.core.invoke = async (cmd, body) => {
-            if (
-              cmd === "learning_save" &&
-              body.desk &&
-              body.data.includes(target) &&
-              !window.finishSave
-            ) {
-              await new Promise((done) => (window.finishSave = done));
-              if (fail) throw Error("test disk full");
-            }
-            return raw(cmd, body);
-          };
-          // A home draft may autosave between opening the editor and confirming.
-          void Learn.store();
-        },
-        {
-          fail: kind.startsWith("failed"),
-          target: teacher
-            ? "第一位老师"
-            : kind === "plan"
-              ? "先回听"
-              : "记住这一句",
-        },
+      await holdDeskWrite(
+        p,
+        teacher ? "第一位老师" : kind === "plan" ? "先回听" : "记住这一句",
+        kind.startsWith("failed"),
       );
       await click(teacher ? "createNow" : "saveIdea");
       await wait(() => !!window.finishSave);
@@ -4281,3 +4282,58 @@ for (const kind of [
     }),
   );
 }
+
+test(
+  "a home preview excludes memory that arrives after opening until reviewed again",
+  opts,
+  () =>
+    lesson(async ({ p, click, check, wait, idle }) => {
+      await click("mentors");
+      await click("profile", "actor");
+      await click("newMemory");
+      await p.fill("#ideaText", "新增的听辨偏好");
+      await holdDeskWrite(p, "新增的听辨偏好");
+      await click("saveIdea");
+      await wait(() => !!window.finishSave);
+      await p.keyboard.press("Escape");
+      await click("select", "actor");
+      await p.fill("#learnGoal", "帮我练一句");
+      await click("homeScope");
+      await check(
+        () => !modal.textContent.includes("新增的听辨偏好") && !calls.length,
+      );
+      await click("start");
+      await check(
+        () =>
+          $("error").textContent.includes("正在保存") &&
+          !Learn.catalog.length &&
+          !calls.length,
+      );
+      await p.evaluate(() => finishSave());
+      await wait(() => !Learn.savingIdea);
+      await click("start");
+      await idle();
+      await check(
+        () =>
+          Learn.screen === "home" &&
+          !Learn.catalog.length &&
+          !calls.length &&
+          modal.open &&
+          modal.textContent.includes("新增的听辨偏好"),
+      );
+      await p.evaluate(() => {
+        Learn.materials = () => [
+          { title: "后来才有的资料", body: "不在预览内" },
+        ];
+      });
+      await click("start");
+      await idle();
+      await check(
+        () =>
+          calls.length === 1 &&
+          calls[0].lesson.turn.student === "帮我练一句" &&
+          !JSON.stringify(calls[0]).includes("后来才有的资料") &&
+          calls[0].lesson.turn.memory[0] === "新增的听辨偏好",
+      );
+    }),
+);

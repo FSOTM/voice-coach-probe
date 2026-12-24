@@ -194,23 +194,30 @@
       .map(([title, body]) => `<strong>${esc(title)}</strong>\n${esc(body)}`)
       .join("\n\n");
   }
-  function beginning() {
-    const { draft, choice } = L.desk;
-    if (choice === "free")
+  function firstJob(c) {
+    return {
+      ...L.outline(c, c.goal || introductory),
+      generated: !c.goal,
+    };
+  }
+  function beginning(changed = false) {
+    if (L.desk.choice === "free")
       return show("自由练习", "只在本机练习，录音不自动交给老师。");
-    const goal = draft.trim(),
-      teacher = choice === "auto" ? L.match(goal) : choice;
-    const c = { teacher, goal },
-      profile = L.packetProfile(c),
-      student = goal || introductory;
+    // Prepare the actual first turn, without persisting an empty classroom.
+    const job = firstJob(L.prepareRoom({}));
+    const { profile, turn, resources } = job.lesson;
     show(
       "首次请教的内容",
-      `<strong>${esc(profile.name)}</strong>
-    <p>${esc(student)}</p><small>没有音频。老师可根据需要查询这位老师的专业资料。</small>
-    <details><summary>老师资料与已保留的记忆</summary><pre>${scopeText({ profile, resources: { pages: L.materials(c, student) }, turn: { memory: L.getMemory(teacher).map((m) => m.text), candidates: choice === "auto" && teacher === "general" && goal ? L.shortlist(goal) : undefined } })}</pre></details>`,
+      `${changed ? '<p role="alert">学习资料已变化，本次尚未发送。请核对更新后的内容。</p>' : ""}<strong>${esc(profile.name)}</strong>
+    <p>${esc(turn.student)}</p><small>没有音频。老师可根据需要查询这位老师的专业资料。</small>
+    <details${changed ? " open" : ""}><summary>老师资料与已保留的记忆</summary><pre>${scopeText({ profile, resources, turn: { memory: turn.memory, candidates: turn.candidates } })}</pre></details>`,
       button("close", "返回", "", "outline") +
-        b("start", "开始练习", "ArrowRight", "primary"),
+        b("start", "开始练习", "ArrowRight", "primary", "preview"),
     );
+    preview = {
+      job,
+      button: modal.querySelector('[data-action="learn-start"]'),
+    };
   }
   function details(c, mode = "lesson") {
     const current = L.strand(c);
@@ -337,8 +344,18 @@
     if (ownText) trackTeacherText($("vlText"));
   }
   const pending = () => L.busy || recorder || starting;
-  async function start(explore = false) {
-    const goal = L.desk.draft.trim();
+  async function start(explore, fromPreview) {
+    if (fromPreview) {
+      if (!modal.open || !preview?.button?.isConnected || L.screen !== "home")
+        throw Error("预览已变化，请重新查看。");
+      const { job } = preview;
+      if (L.savingIdea === job.teacher)
+        throw Error("正在保存学习资料，请稍后再开始。");
+      if (job.ideas !== L.ideaScope(job.c)) return beginning(true);
+      preview = null;
+      L.enterNew(job.c);
+      return L.submit(job);
+    }
     if (explore && L.desk.choice === "free")
       return show(
         "先自己练一遍",
@@ -346,11 +363,7 @@
         b("start", "进入自由练习", "Mic", "primary"),
       );
     const c = L.create();
-    if (c.teacher !== "free")
-      await L.submit({
-        ...L.outline(c, goal || introductory),
-        generated: !goal,
-      });
+    if (c.teacher !== "free") await L.submit(firstJob(c));
   }
   function menu() {
     show(
@@ -426,7 +439,7 @@
       case "start":
       case "explore":
         if (pending()) return notify("请等待上一条消息完成。");
-        return start(op === "explore");
+        return start(op === "explore", id === "preview");
       case "materials":
         return material();
       case "text":
