@@ -126,6 +126,8 @@
     for (const t of L.pendingEntry(c)?.clips ?? []) pending.add(t.key);
     const attempts = L.attempts(c);
     if (task) {
+      // The tray belongs to the active task, never to a different board.
+      if (task.id !== L.strand(c).task) return asPair(attempts);
       // A reselected B retains the take immediately preceding it. Keep
       // the pending item separate until the learner sets it aside.
       const b = tray.find((t) => t.slot === "B");

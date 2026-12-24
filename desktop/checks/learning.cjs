@@ -3682,60 +3682,71 @@ for (const newer of [
         );
       }),
   );
-test(
-  "reopening a legacy text board keeps its last local take when staging a new one",
-  opts,
-  () =>
-    lesson(async ({ p, say, decide, idle, click, wait }) => {
-      await decide({ action: "interact", html: "<p>旧课件</p>" });
-      await say("给我一张练习卡", "#learnGoal");
-      await idle();
-      const board = await p.evaluate(() => Learn.task(Learn.here).id);
-      const pick = (n) =>
-        p.evaluate((i) => {
-          Learn.pickClip(Learn.here, {
-            ...Learn.clip(recordings()[i % 2]),
-            from: i / 10,
-            to: 1 + i / 10,
-          });
-          render();
-        }, n);
-      for (let n = 1; n <= 4; n++) {
-        await pick(n);
-        if (n < 3) await click("remove", "B");
-        else {
-          await decide({ action: "record", html: "" });
-          await click("send");
+for (const reselect of [false, true])
+  test(
+    "reopening a legacy text board keeps its last local take when staging a new one" +
+      (reselect ? " after reselecting an older take" : ""),
+    opts,
+    () =>
+      lesson(async ({ p, say, decide, idle, click, wait }) => {
+        await decide({ action: "interact", html: "<p>旧课件</p>" });
+        await say("给我一张练习卡", "#learnGoal");
+        await idle();
+        const board = await p.evaluate(() => Learn.task(Learn.here).id);
+        const pick = (n) =>
+          p.evaluate((i) => {
+            Learn.pickClip(Learn.here, {
+              ...Learn.clip(recordings()[i % 2]),
+              from: i / 10,
+              to: 1 + i / 10,
+            });
+            render();
+          }, n);
+        for (let n = 1; n <= 4; n++) {
+          await pick(n);
+          if (n < 3) await click("remove", "B");
+          else {
+            await decide({ action: "record", html: "" });
+            await click("send");
+            await idle();
+          }
+        }
+        await p.evaluate(async () => {
+          const c = Learn.here,
+            s = Learn.strand(c);
+          delete s.lastBoard;
+          delete s.lastPlayback;
+          for (const e of c.log) {
+            delete e.localPair;
+            delete e.playbackFrom;
+          }
+          await Learn.store(c);
+        });
+        await p.reload();
+        await wait(() => window.report?.ready);
+        if (reselect) await pick(2);
+        await click("log");
+        await click("restoreBoard", board);
+        const pair = () =>
+          p.evaluate(() => Learn.localClips(Learn.here).map((t) => t.from));
+        if (reselect) {
+          await decide({ action: "reply", task: "" });
+          await say("只问这一小段");
           await idle();
+          await click("back");
+          await p.reload();
+          await wait(() => window.report?.ready);
         }
-      }
-      await p.evaluate(async () => {
-        const c = Learn.here,
-          s = Learn.strand(c);
-        delete s.lastBoard;
-        delete s.lastPlayback;
-        for (const e of c.log) {
-          delete e.localPair;
-          delete e.playbackFrom;
-        }
-        await Learn.store(c);
-      });
-      await p.reload();
-      await wait(() => window.report?.ready);
-      await click("log");
-      await click("restoreBoard", board);
-      const pair = () =>
-        p.evaluate(() => Learn.localClips(Learn.here).map((t) => t.from));
-      assert.deepEqual(await pair(), [0.3, 0.4]);
-      await pick(5);
-      assert.equal(
-        await p.evaluate(() => Learn.materialTrack(Learn.here, "A")?.from),
-        0.4,
-      );
-      await click("remove", "B");
-      assert.deepEqual(await pair(), [0.4, 0.5]);
-    }),
-);
+        assert.deepEqual(await pair(), [0.3, 0.4]);
+        await pick(5);
+        assert.equal(
+          await p.evaluate(() => Learn.materialTrack(Learn.here, "A")?.from),
+          0.4,
+        );
+        await click("remove", "B");
+        assert.deepEqual(await pair(), [0.4, 0.5]);
+      }),
+  );
 for (const legacy of ["", "text", "audio", "linked"])
   test(
     "returning to an earlier courseware revision persists that revision and its audio through finish and a cold text question" +

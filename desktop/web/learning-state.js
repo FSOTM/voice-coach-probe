@@ -284,30 +284,41 @@ const Learn = (() => {
       const board = owner?.board ? owner : turn(owner?.useBoard);
       s.lastBoard ??= board?.board ? board.id : "";
       if (s.lastPlayback !== undefined) continue;
-      // A cold follow-up may have no attached clips. Prefer the board it
-      // references, then an earlier A/B mapping. A lone learner take
-      // can still be paired locally with the preceding take.
-      if (task && !task.clips.length && !task.localPair && !task.playbackFrom) {
-        const linked = turn(task.useBoard);
-        const previous = history
-          .slice(0, history.indexOf(task))
-          .findLast((e) => e.clips.length);
-        const pair = L.initialPair({ ...c, teacher }, task);
+      // Recover unbound text boards at the same time as the active task.
+      // Later tray changes must not decide what an older board replays.
+      let previous, historicalPair;
+      const room = { ...c, teacher };
+      for (const entry of history) {
+        if (entry.clips.length) {
+          previous = entry;
+          continue;
+        }
+        if (
+          (entry !== task && !entry.board) ||
+          entry.localPair ||
+          entry.playbackFrom
+        )
+          continue;
+        const linked = turn(entry.useBoard);
+        const pair =
+          entry === task
+            ? L.initialPair(room, entry)
+            : (historicalPair ??= L.initialPair(room, entry));
         // A new local take remains newer than the reference even if
         // the learner later asked about it.
         const practiced = previous && pair.some((t) => t.at > previous.at);
         if (!practiced && linked?.board && linked.clips.length)
-          task.playbackFrom = linked.id;
+          entry.playbackFrom = linked.id;
         // The previous learner take is also labelled A in an automatic
         // comparison. Only an actual reference can override the local pair.
         else if (
           !practiced &&
           previous?.clips.some((t) => t.slot === "A" && (t.ref || L.bundled(t)))
         )
-          task.playbackFrom = previous.id;
+          entry.playbackFrom = previous.id;
         // Freeze the teacher's local takes before a later side question
         // can reuse one of their keys and change the inferred pair.
-        else task.localPair = pair;
+        else entry.localPair = pair;
       }
       // A task without attached audio can have two purely local takes.
       // Do not substitute a later question just because it has audio.
