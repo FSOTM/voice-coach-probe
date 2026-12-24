@@ -1634,3 +1634,135 @@ test(
       await check(() => calls[0].lengths[0] === 3.5 * 48000);
     }),
 );
+
+test(
+  "reused tracks identify their original slot even if A and B swap",
+  opts,
+  () =>
+    lesson(async ({ p, click, idle, check }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "listen", goal: "重新比较" });
+        const [a, b] = items.filter((t) => !t.ref);
+        Learn.pickClip(c, Learn.clip(a, true));
+        Learn.pickClip(c, Learn.clip(b));
+        render();
+      });
+      await click("send");
+      await idle();
+      await p.evaluate(() => {
+        const [a, b] = items.filter((t) => !t.ref);
+        Learn.pickClip(Learn.here, Learn.clip(b, true));
+        Learn.pickClip(Learn.here, Learn.clip(a));
+        render();
+      });
+      await click("preview");
+      await check(
+        () =>
+          modal.textContent.includes("第 1 轮的 B") &&
+          modal.textContent.includes("第 1 轮的 A"),
+      );
+      await click("send");
+      await idle();
+      await check(
+        () =>
+          calls.at(-1).lengths.length === 0 &&
+          calls
+            .at(-1)
+            .lesson.turn.available.every((t) =>
+              t.source.includes(t.slot === "A" ? "第 1 轮的 B" : "第 1 轮的 A"),
+            ),
+      );
+    }),
+);
+test(
+  "revising an earlier audio board keeps local playback without attaching unrelated or cold clips",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, decide, wait, idle, check }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "listen", goal: "句尾" });
+        const a = items.find((t) => !t.ref);
+        Learn.pickClip(c, { ...Learn.clip(a), from: 0.2, to: 0.7 });
+        render();
+      });
+      await decide({ action: "interact", html: "<b>board one</b>" });
+      await click("send");
+      await idle();
+      const id = await p.evaluate(() => Learn.visible(Learn.here).id);
+      await p.evaluate(() => {
+        const b = items.filter((t) => !t.ref)[1];
+        Learn.pickClip(Learn.here, { ...Learn.clip(b), from: 1, to: 3 });
+        render();
+      });
+      await decide({ action: "record" });
+      await click("send");
+      await idle();
+      for (const cold of [false, true]) {
+        if (cold) {
+          await p.reload();
+          await wait(() => window.report?.ready);
+        }
+        await decide({ action: "interact", html: "<b>new</b>" });
+        await click("log");
+        await click("restoreBoard", id);
+        await click("editBoard");
+        await p.fill("#studentText", "缩短说明");
+        await click("preview");
+        await check(() => !modal.textContent.includes("1 – 3 秒"));
+        await click("send");
+        await idle();
+        await wait(() => !!window.board);
+        await check(() => {
+          const { lesson, lengths } = calls.at(-1);
+          return (
+            lesson.turn.revise.html.includes("board one") &&
+            !lengths.length &&
+            lesson.resources.tracks.every((t) => t.duration === 0.5) &&
+            board.action.document.tracks.length === 1 &&
+            board.action.document.tracks[0].duration === 0.5 &&
+            Learn.localClips(Learn.here)[0].from === 0.2
+          );
+        });
+        if (cold)
+          await check(() => calls.at(-1).lesson.resources.tracks.length === 0);
+      }
+    }),
+);
+test(
+  "missing measurements stop a metrics-only request locally and retry the measurement",
+  opts,
+  () =>
+    lesson(async ({ p, check, wait, idle }) => {
+      await p.evaluate(async () => {
+        const c = Learn.create({ teacher: "listen", goal: "比对" });
+        Learn.pickClip(c, {
+          ...Learn.clip(items.find((t) => !t.ref)),
+          from: 0.1,
+          to: 0.8,
+        });
+        render();
+        const original = Learn.prepare;
+        Learn.prepare = async (...args) => {
+          const v = await original(...args);
+          delete v.track.measurement;
+          return v;
+        };
+        await Learn.say(c, "分析这段", "metrics");
+        Learn.prepare = original;
+      });
+      await idle();
+      await check(
+        () =>
+          !calls.length &&
+          Learn.strand(Learn.here).tray.length === 1 &&
+          Learn.strand(Learn.here).notice.includes("测量"),
+      );
+      await p.evaluate(() => Learn.say(Learn.here, "分析这段", "metrics"));
+      await wait(() => calls.length === 1);
+      await check(
+        () =>
+          !calls[0].lengths.length &&
+          calls[0].lesson.resources.tracks[0].measurement?.duration === 0.7,
+      );
+    }),
+);

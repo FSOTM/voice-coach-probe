@@ -100,6 +100,7 @@
       ["练习目标", turn.goal],
       ["练习素材", turn.material],
       ["上个任务", turn.currentTask],
+      ["课件回听范围", turn.localPlayback],
       ["学习计划", turn.plan],
       ["已保留的记忆", turn.memory?.join("\n")],
       [
@@ -151,9 +152,8 @@
     const job = L.outline(c, L.question(c, current.draft));
     const { profile } = job.lesson;
     const list = job.available
-      .map((t) => {
-        const sent = job.attached.some((x) => x.slot === t.slot);
-        return `<p>${esc(t.slot)} · ${esc(L.fileName(t))} · ${esc(L.range(t))}<br>${sent ? "新附音频和片段的测量" : "本会话已有素材，沿用获准的信息"}</p>`;
+      .map((t, i) => {
+        return `<p>${esc(t.slot)} · ${esc(L.fileName(t))} · ${esc(L.range(t))}<br>${esc(job.lesson.turn.available[i].source)}</p>`;
       })
       .join("");
     show(

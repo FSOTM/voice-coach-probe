@@ -64,11 +64,36 @@
       solo = mode === "once";
     const ctx = solo ? null : activeFor(c, c.teacher);
     const profile = L.packetProfile(c);
-    const pages = L.materials(c, student);
+    const pages = L.materials(
+      solo ? { teacher: c.teacher, goal: "" } : c,
+      student,
+    );
     const selected = ["text", "aside"].includes(mode)
       ? []
       : clips.map((t) => ({ ...t }));
-    const available = scope(c, ctx, selected, mode);
+    const edit =
+      !solo &&
+      mode !== "aside" &&
+      mode !== "auto" &&
+      s.editBoard &&
+      L.turn(c, s.editBoard);
+    // A restored version has a local A/B mapping of its own. Never replace
+    // it with the last two recordings from the live conversation. Only
+    // explicitly selected clips or still-scoped measurements reach the tools.
+    const board = edit || (!solo && !selected.length && L.boardTurn(c));
+    const playback = board && [
+      ...selected,
+      ...board.clips
+        .filter((t) => !selected.some((x) => x.slot === t.slot))
+        .map((t) => ({ ...t })),
+    ];
+    const available = board
+      ? selected.length
+        ? selected
+        : playback.filter(
+            (t) => ctx?.group === c.group && ctx.tracks.has(L.key(t)),
+          )
+      : scope(c, ctx, selected, mode);
     const attached = selected.filter(
       (t) => mode !== "metrics" && (!ctx || !ctx.sent.has(L.key(t))),
     );
@@ -81,8 +106,11 @@
       if (c.intake && c.teacher === "general" && !L.visible(c) && turn.goal)
         turn.candidates = L.shortlist(turn.goal);
       if (L.material(c)) turn.material = L.material(c);
-      const edit = s.editBoard && L.turn(c, s.editBoard);
-      if (edit?.board && mode !== "aside" && mode !== "auto")
+      if (playback?.length)
+        turn.localPlayback =
+          playback.map((t) => t.slot).join("、") +
+          " 供本机课件播放。只有 available 中的音轨能查测量，未附原音的不能声称听过。";
+      if (edit?.board)
         turn.revise = { revision: edit.board.revision, html: edit.advice.html };
       const task = L.task(c);
       if (task?.advice?.task) turn.currentTask = task.advice.task;
@@ -97,7 +125,11 @@
       source: attached.some((item) => item.slot === t.slot)
         ? "本轮新附音频"
         : ctx?.sent.has(L.key(t))
-          ? "沿用本会话第 " + ctx.sent.get(L.key(t)) + " 次已发的音频"
+          ? "沿用本会话第 " +
+            ctx.sent.get(L.key(t)).round +
+            " 轮的 " +
+            ctx.sent.get(L.key(t)).slot +
+            " 音频"
           : "仅可查测量，无原音",
     }));
     if (pages.length) turn.topics = pages.map((p) => p.title);
@@ -121,6 +153,7 @@
       ctx,
       lesson,
       selected,
+      playback,
       available,
       attached,
       mode,
@@ -142,10 +175,17 @@
       if (job.cancelled) throw Error("本次已取消");
       const send = attached.some((t) => t.slot === item.slot);
       const cached = ctx?.tracks.get(L.key(item));
+      const needsMeasurement =
+        job.mode === "metrics" &&
+        job.selected.some((t) => t.slot === item.slot);
       const { track, pcm } =
-        cached && !send
+        cached && !send && (!needsMeasurement || cached.measurement)
           ? { track: { ...cached, slot: item.slot } }
           : await L.prepare(item, send);
+      if (needsMeasurement && !track.measurement)
+        throw Error(
+          item.slot + " 的测量暂不可用，本次未发送。请重试或改为仅发送文字。",
+        );
       tracks.push(track);
       if (pcm) chunks.push(pcm);
     }
@@ -184,7 +224,8 @@
     next.group = job.entry.group;
     next.plan = job.hasPlan;
     if (lesson.turn.memory) next.memories = JSON.stringify(lesson.turn.memory);
-    for (const t of attached) next.sent.set(L.key(t), result.round);
+    for (const t of attached)
+      next.sent.set(L.key(t), { round: result.round, slot: t.slot });
     next.clips = available;
     next.tracks = new Map(
       available.map((t, i) => [L.key(t), lesson.resources.tracks[i]]),
@@ -238,6 +279,8 @@
       ["reflect", "ask", "listen", "compare"].includes(a.action)
     )
       entry.useBoard = job.board;
+    if (job.playback && (entry.board || entry.useBoard))
+      entry.clips = job.playback;
     s.last = entry.id;
     if (
       lesson.turn.revise ||
