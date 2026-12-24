@@ -3280,6 +3280,52 @@ for (const route of ["reply", "back", "silent board"])
       }),
   );
 
+test(
+  "upgrading a 2.0.1 cold text task retains its two earlier learner attempts",
+  opts,
+  () =>
+    lesson(async ({ p, check, click, wait, say, decide, idle }) => {
+      await decide({ action: "record" });
+      await say("先录两遍", "#learnGoal");
+      await idle();
+      for (let i = 0; i < 2; i++) {
+        await p.evaluate((n) => {
+          Learn.pickClip(Learn.here, Learn.clip(recordings()[n]));
+          render();
+        }, i);
+        await decide({ action: i ? "compare" : "record" });
+        await click("send");
+        await idle();
+      }
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await decide({ action: "record" });
+      await say("想继续练习");
+      await idle();
+      await check(() => !Learn.task(Learn.here).clips.length);
+      const original = await p.evaluate(async () => {
+        const c = Learn.here,
+          s = Learn.strand(c);
+        delete s.lastPlayback;
+        delete s.lastBoard;
+        for (const e of c.log) {
+          delete e.playbackFrom;
+          delete e.localPair;
+        }
+        await Learn.store(c);
+        return Learn.attempts(c)
+          .slice(-2)
+          .map((t) => t.id);
+      });
+      assert.equal(original.length, 2);
+      await p.reload();
+      await wait(() => window.report?.ready);
+      assert.deepEqual(
+        await p.evaluate(() => Learn.localClips(Learn.here).map((t) => t.id)),
+        original,
+      );
+    }),
+);
 for (const legacy of ["", "text", "audio", "linked"])
   test(
     "returning to an earlier courseware revision persists that revision and its audio through finish and a cold text question" +

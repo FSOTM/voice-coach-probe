@@ -106,7 +106,7 @@
     if (!task || task.group !== c.group || task.clips.length) return;
     const prior = task.playbackFrom ? L.turn(c, task.playbackFrom) : task;
     if (prior?.group !== c.group || prior.clips.length) return;
-    const saved = prior.localPair ?? L.initialPair(c);
+    const saved = prior.localPair ?? L.initialPair(c, prior);
     const next = withPendingTake(saved, s);
     if (saved === next) return;
     task.localPair = next;
@@ -116,10 +116,17 @@
   // A lesson can begin with local takes before the first teacher reply.
   // Older tasks also lack a snapshot. Never infer the local pair from a
   // pending selection or clips belonging to a later question.
-  L.initialPair = (c) => {
+  L.initialPair = (c, task) => {
     const used = new Set(L.strand(c).tray.map((t) => t.key));
-    for (const e of L.logFor(c))
-      if (e.group === c.group) for (const t of e.clips) used.add(t.key);
+    // In a 2.0.1 cold task the last two attempts can already have been
+    // submitted. Exclude only material introduced after that task.
+    const log = L.logFor(c).filter((e) => e.group === c.group);
+    const boundary = log.indexOf(task) + 1;
+    const earlier = new Set(
+      log.slice(0, boundary).flatMap((e) => e.clips.map((t) => t.key)),
+    );
+    for (const e of log.slice(boundary))
+      for (const t of e.clips) if (!earlier.has(t.key)) used.add(t.key);
     return asPair(L.attempts(c).filter((t) => !used.has(t.key)));
   };
   L.playbackTurn = (c) => {
@@ -137,7 +144,7 @@
       (e) => e.id === s.lastPlayback || e.clips.length,
     );
     return origin && !origin.clips.length
-      ? { local: true, clips: origin.localPair ?? L.initialPair(c) }
+      ? { local: true, clips: origin.localPair ?? L.initialPair(c, origin) }
       : origin;
   };
   async function decodeClip(clip) {
