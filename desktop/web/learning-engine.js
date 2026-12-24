@@ -93,6 +93,7 @@
       ...selected,
       ...source.clips
         .filter((t) => !selected.some((x) => x.slot === t.slot))
+        .filter((t) => !source.local || L.boardPlayable(t))
         .map((t) => ({ ...t })),
     ];
     const available = source

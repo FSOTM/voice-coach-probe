@@ -342,6 +342,70 @@ test(
     }),
 );
 
+for (const scenario of ["long", "missing side"])
+  test(
+    "courseware still opens after setting aside a " + scenario + " recording",
+    opts,
+    () =>
+      lesson(async ({ p, click, decide, idle, say, wait, check }) => {
+        await decide({ action: "record" });
+        await say("先用文字练习", "#learnGoal");
+        await idle();
+        await p.evaluate(async (long) => {
+          const c = Learn.here;
+          const [first, second] = recordings();
+          if (long) {
+            const buffer = new AudioBuffer({
+              numberOfChannels: 1,
+              length: 121 * 24000,
+              sampleRate: 24000,
+            });
+            OfflineAudioContext.prototype.decodeAudioData = async () => buffer;
+            first.duration = buffer.duration;
+            stats.delete(first.id);
+          }
+          Learn.pickClip(c, Learn.clip(first));
+          if (!long)
+            Learn.pickClip(c, { ...Learn.clip(second), from: 0.5, to: 1.5 });
+          render();
+        }, scenario === "long");
+        await click("remove", "B");
+        if (scenario === "missing side") {
+          await p.evaluate(() => {
+            window.missing = recordings()[0].id;
+          });
+        }
+        await decide({ action: "interact", html: "<p>纯文字练习</p>" });
+        await say("请用文字给我一张课件");
+        await idle();
+        await wait(
+          () =>
+            $("boardHost")?.dataset.ready ||
+            $("boardHost")?.classList.contains("unavailable"),
+        );
+        await check(
+          () =>
+            !!$("boardHost").dataset.ready &&
+            calls.length === 2 &&
+            !calls[1].lengths.length &&
+            !calls[1].lesson.turn.available.length,
+        );
+        assert.deepEqual(
+          await p.evaluate(() =>
+            board.action.document.tracks.map((t) => [t.slot, t.duration]),
+          ),
+          scenario === "long" ? [] : [["B", 1]],
+        );
+        if (scenario === "long")
+          await check(
+            () =>
+              !calls[1].lesson.turn.localPlayback &&
+              Learn.here.takes.length === 1 &&
+              !!byId(Learn.here.takes[0].id),
+          );
+      }),
+  );
+
 test(
   "interactive version, draft answer, hot restore, timeout and fallback",
   opts,

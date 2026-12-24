@@ -26,6 +26,15 @@
     const length = endSample(to) - startSample(from);
     return length >= 2400 && length <= 120 * rate;
   };
+  L.boardPlayable = (clip) => {
+    const item = byId(clip.id);
+    if (!item || unreadableTakes.has(clip.id)) return false;
+    const duration =
+      decodedEnds.get(clip.id) ?? stats.get(clip.id)?.duration ?? item.duration;
+    const end =
+      clip.to == null ? duration : Math.min(clip.to, duration || Infinity);
+    return L.validRange(clip.from, end);
+  };
   L.clip = (t, ref = false) => ({
     id: t.id,
     slot: ref ? "A" : "B",
