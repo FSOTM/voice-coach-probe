@@ -152,9 +152,10 @@ jobs:
             }
             $id = $env:PREVIOUS_RUN
             $run = gh api "$repo/actions/runs/$id" | ConvertFrom-Json
-            if ($LASTEXITCODE -or $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY -or
-                $run.path -ne '.github/workflows/windows.yml' -or $run.event -ne 'workflow_dispatch' -or
-                $run.head_branch -ne 'main' -or $run.conclusion -ne 'success') {
+            # Git refs and workflow paths are case-sensitive.
+            if ($LASTEXITCODE -or $run.head_repository.full_name -cne $env:GITHUB_REPOSITORY -or
+                $run.path -cne '.github/workflows/windows.yml' -or $run.event -cne 'workflow_dispatch' -or
+                $run.head_branch -cne 'main' -or $run.conclusion -cne 'success') {
               throw 'Only successful main Windows builds of this repository can be replayed.'
             }
             Write-Host "Replaying Windows run $id at $($run.head_sha)"
