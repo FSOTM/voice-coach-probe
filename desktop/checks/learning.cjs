@@ -4620,3 +4620,147 @@ test(
       );
     }),
 );
+
+for (const route of ["next clip", "new goal", "new teacher"]) {
+  test(
+    "a late interactive reply stays in history with its original playback after selecting a " +
+      route,
+    opts,
+    () =>
+      lesson(async ({ p, click, check, wait, idle, decide }) => {
+        const nextId = await p.evaluate(() => {
+          const c = Learn.create({ teacher: "actor", goal: "比较语气" });
+          const t = items.find((t) => t.source === "电脑");
+          Learn.pickClip(c, { ...Learn.clip(t), from: 0.25, to: 0.75 });
+          render();
+          window.hold = true;
+          return items.find((t) => t.source === "手机").id;
+        });
+        await decide({
+          action: "interact",
+          html: "<strong>稍后返回的课件</strong>",
+        });
+        await click("send");
+        await wait(() => !!window.finishMock);
+        if (route === "new goal") {
+          await click("edit");
+          await p.fill("#vlGoal", "新的任务");
+          await click("retarget");
+        } else if (route === "new teacher") {
+          await click("mentors");
+          await click("select", "song");
+        } else {
+          await click("materials");
+          await click("browse");
+          await click("pick", nextId);
+          await click("take");
+          await p.fill("#studentText", "留给下一遍");
+        }
+        await p.evaluate(() => {
+          window.hold = false;
+          finishMock();
+        });
+        await idle();
+        await check(
+          () =>
+            !window.board &&
+            !Learn.visible(Learn.here) &&
+            Learn.here.log.at(-1).status === "late",
+        );
+        if (route === "new teacher") {
+          await click("log");
+          await check(
+            () =>
+              !modal.textContent.includes("稍后返回的课件") &&
+              !modal.querySelector('[data-action="learn-restoreBoard"]'),
+          );
+          await p.keyboard.press("Escape");
+          await click("mentors");
+          await click("select", "actor");
+        }
+        await p.reload();
+        await wait(() => window.report?.ready);
+        await click("log");
+        await check(
+          () =>
+            !!modal.querySelector('[data-action="learn-restoreBoard"]') &&
+            !!modal.querySelector('[data-action="learn-source"]'),
+        );
+        await click("source");
+        await check(() => modal.textContent.includes("稍后返回的课件"));
+        await p.keyboard.press("Escape");
+        await click("log");
+        await click("restoreBoard");
+        await wait(() => !!window.board);
+        await check(
+          () =>
+            board.action.document.source.includes("稍后返回的课件") &&
+            board.action.document.tracks[0]?.duration === 0.5 &&
+            !calls.length,
+        );
+        if (route === "next clip")
+          await check(
+            () =>
+              $("studentText").value === "留给下一遍" &&
+              byId(Learn.strand(Learn.here).tray[0]?.id)?.source === "手机",
+          );
+        if (route === "new goal") {
+          await click("leaveBoard");
+          await check(
+            () =>
+              Learn.goal(Learn.here) === "新的任务" && !Learn.task(Learn.here),
+          );
+        }
+      }),
+  );
+}
+
+test(
+  "a late revision retains the historical clip for local playback even after a cold start",
+  opts,
+  () =>
+    lesson(async ({ p, click, check, wait, idle, decide }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "actor", goal: "听一小段" });
+        const clip = Learn.clip(items.find((t) => t.source === "电脑"));
+        Learn.pickClip(c, { ...clip, from: 0.25, to: 1.5 });
+        render();
+      });
+      await decide({ action: "interact", html: "<p>最早版本</p>" });
+      await click("send");
+      await idle();
+      await p.reload();
+      await wait(() => window.report?.ready && !!window.board);
+      await p.evaluate(() => {
+        window.hold = true;
+      });
+      await decide({ action: "interact", html: "<p>后续版本</p>" });
+      await click("editBoard");
+      await p.fill("#studentText", "修改课件");
+      await click("send");
+      await wait(() => !!window.finishMock);
+      await check(
+        () =>
+          !calls[0].lesson.resources.tracks.length && !calls[0].lengths.length,
+      );
+      await click("edit");
+      await p.fill("#vlGoal", "新的任务");
+      await click("retarget");
+      await p.evaluate(() => finishMock());
+      await idle();
+      const late = await p.evaluate(() => Learn.here.log.at(-1));
+      assert.equal(late.status, "late");
+      assert.equal(late.board.revision, 2);
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await click("log");
+      await click("restoreBoard", late.id);
+      await wait(() => !!window.board);
+      await check(
+        () =>
+          board.action.document.source.includes("后续版本") &&
+          board.action.document.tracks[0]?.duration === 1.25 &&
+          !calls.length,
+      );
+    }),
+);

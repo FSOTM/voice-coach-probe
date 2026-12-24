@@ -273,7 +273,9 @@
       trace: result.trace,
       advice: result.advice,
     });
-    if (entry.status === "late") return;
+    if (!current && job.mode === "once") return;
+    // Archive a normal reply with its own courseware and playback bindings
+    // even when it is too late to change the active classroom.
     const a = entry.advice;
     if (a.html && a.action === "interact")
       entry.board = {
@@ -288,15 +290,25 @@
       L.solo = entry;
       return;
     }
+    if (job.board && ["reflect", "ask", "listen", "compare"].includes(a.action))
+      entry.useBoard = job.board;
+    if (job.playback && (entry.board || entry.useBoard))
+      entry.clips = job.playback;
+    if (!current) {
+      if (
+        !job.cancelled &&
+        L.showing(c) &&
+        c.teacher === job.teacher &&
+        c.group === entry.group
+      )
+        notify("老师已回复，可以在课堂记录中查看。");
+      return;
+    }
     const proposed = lesson.turn.candidates?.find((t) => t.name === a.mentor);
     if (proposed)
       entry.mentor = L.teachers().find(
         (g) => g.name === proposed.name && g.focus === proposed.specialty,
       )?.id;
-    if (job.board && ["reflect", "ask", "listen", "compare"].includes(a.action))
-      entry.useBoard = job.board;
-    if (job.playback && (entry.board || entry.useBoard))
-      entry.clips = job.playback;
     s.last = entry.id;
     if (
       lesson.turn.revise ||
@@ -464,7 +476,8 @@
       L.busy = null;
       if (page === "learn") render();
       if (L.showing(c)) {
-        if (entry.board || entry.useBoard) L.showBoard();
+        if (entry.status === "done" && (entry.board || entry.useBoard))
+          L.showBoard();
         if (validAfter(c, entry)) L.arm();
       }
     }
