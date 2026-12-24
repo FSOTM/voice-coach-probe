@@ -134,7 +134,7 @@
         : "";
     const a = e.advice;
     const main =
-      a.action === "finish"
+      a.action === "finish" && L.strand(c).resumedFrom !== e.id
         ? b("finish", "收课并记下来", "Check", "primary")
         : L.strand(c).last !== L.strand(c).task
           ? b("back", "回到刚才的任务", "ArrowLeft", "pale")
@@ -228,6 +228,28 @@
             : ""
     }`;
   }
+  function reminder(c) {
+    const s = L.strand(c);
+    const resumed = s.resumedFrom && s.resumedFrom === s.last;
+    if (!s.note && !resumed) return "";
+    const current = L.boardTurn(c);
+    const previous =
+      !L.busy &&
+      resumed &&
+      !current &&
+      c.log.findLast(
+        (turn) =>
+          turn.teacher === c.teacher &&
+          turn.group === c.group &&
+          turn.board &&
+          (turn.status === "done" || turn.adopted),
+      );
+    if (!s.note && !previous) return "";
+    return `<section class="vl-reminder">
+      ${s.note ? `<div class="grow"><small>给下次的自己 · 仅本机</small><p dir="auto">${esc(s.note)}</p></div>${ico("note", "Pencil", "查看或编辑课堂笔记")}` : '<strong>下次接着练</strong><span class="grow"></span>'}
+      ${previous ? b("restoreBoard", "继续上次课件", "Play", "pale", previous.id) : current && resumed ? b("center", "继续上次课件", "Play", "pale") : ""}
+    </section>`;
+  }
   function room() {
     const c = L.current(),
       s = L.strand(c),
@@ -275,7 +297,7 @@
      </div>
      ${s.notice ? `<div class="vl-notice" role="status">${esc(s.notice)} ${link("clearNotice", "知道了")}</div>` : ""}
      ${L.retrySingle ? `<div class="vl-notice"><div class="grow">独立提问未完成。${esc(L.retrySingle.error)}<details><summary>查看临时保留的问题</summary><p>${esc(L.retrySingle.question)}</p>${L.retrySingle.selected.map((t) => `<small>${esc(L.fileName(t))} · ${esc(L.range(t))}</small>`).join("")}</details></div>${link("retrySingle", "独立重试")}${link("dismissSingle", "放弃")}</div>` : ""}
-     ${!e && s.note ? `<div class="vl-notice">上次记下 · ${brief(s.note, 150)}</div>` : ""}
+     ${reminder(c)}
      <div class="vl-panel">
       ${L.material(c) ? `<section class="vl-material"><small>${c.materialOwner ? "本课资料" : "我的素材"} ${ico("edit", "Pencil", "编辑素材")}</small><p dir="auto">${esc(L.material(c))}</p></section>` : ""}
       <section class="vl-body">
@@ -349,6 +371,7 @@
     redraw();
     L.syncBoard();
     L.refreshPlayback();
-    if ($("boardHost") && reset) L.showBoard();
+    if ($("boardHost") && reset && !document.querySelector(".vl-reminder"))
+      L.showBoard();
   };
 })(Learn);

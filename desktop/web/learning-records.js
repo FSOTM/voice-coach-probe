@@ -159,14 +159,14 @@
   function logDialog(c) {
     dialog(
       "这位老师的课堂记录",
-      `<div class="vl-log">${
+      `<div class="vl-log">${L.strand(c).note ? `<article><small>第 ${c.group} 组 · 课堂笔记 · 仅本机</small><p>${esc(L.strand(c).note)}</p></article>` : ""}${
         L.logFor(c)
           .slice()
           .reverse()
           .map((e) => recordEntry(c, e))
           .join("") || "<p>还没有对话。可以先自己练。</p>"
       }</div>
-    ${[...(L.strand(c).notes || []), { group: c.group, text: L.strand(c).note }]
+    ${(L.strand(c).notes || [])
       .filter((n) => n.text)
       .map(
         (n) =>

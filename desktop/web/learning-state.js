@@ -76,6 +76,7 @@ const Learn = (() => {
     notice: "",
     favorite: "",
     note: "",
+    resumedFrom: "",
   });
   L.strand = (c, id = c.teacher) => (c.threads[id] ??= fresh());
   L.profile = (id) =>
@@ -284,6 +285,8 @@ const Learn = (() => {
     if (!readOnly && c.closed) {
       c.closed = 0;
       c.rev++;
+      const s = L.strand(c);
+      s.resumedFrom = s.last;
       L.store(c);
     }
     L.route(c.closed ? "summary" : "room", c);

@@ -545,6 +545,101 @@ test(
     }),
 );
 
+test(
+  "continued lessons show the local reminder and reopen the last exercise without sending or ending again",
+  opts,
+  () =>
+    lesson(
+      async ({ p, say, decide, idle, click, wait, check }) => {
+        await decide({
+          action: "interact",
+          message: "听两句的衔接",
+          html: "<button>第一段</button>",
+        });
+        await say("练关心朋友", "#learnGoal");
+        await idle();
+        await decide({
+          action: "finish",
+          message: "下次关掉提示再听",
+          task: "",
+        });
+        await say("先到这里");
+        await idle();
+        await click("finish");
+        await click("note");
+        const note = "周末先闭眼听两遍，换一句方言。";
+        await p.fill("#ideaText", note);
+        await click("saveNote");
+        await click("home");
+        await p.reload();
+        await wait(() => window.report?.ready);
+        await click("open");
+        await wait(() => !!Learn.current());
+        await check(
+          () =>
+            !document.body.innerText.includes("收课并记下来") && !calls.length,
+        );
+        assert((await p.locator(".vl-room").innerText()).includes(note));
+        const prompt = p.getByText(note, { exact: true });
+        await check(() => !Learn.enabled(Learn.here));
+        assert((await prompt.boundingBox()).y < 520);
+        await p.fill("#studentText", "练习草稿");
+        await p.getByRole("button", { name: "继续上次课件" }).click();
+        await wait(() => document.querySelector("#boardHost[data-ready=true]"));
+        await check(
+          () => $("studentText").value === "练习草稿" && calls.length === 0,
+        );
+        await click("send");
+        await idle();
+        assert(
+          !JSON.stringify(await p.evaluate(() => calls[0])).includes(note),
+        );
+      },
+      { w: 880, h: 600 },
+    ),
+);
+
+test(
+  "lesson reminders belong to one teacher and goal even after navigation and restart",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, idle, wait, check }) => {
+      await say("声音探索", "#learnGoal");
+      await idle();
+      const teacher = await p.evaluate(() => Learn.here.teacher);
+      await click("finish");
+      await click("note");
+      const note = "自己的提醒 <tag>只在本地</tag>";
+      await p.fill("#ideaText", note);
+      await click("saveNote");
+      await click("open");
+      await wait(() => !!Learn.current());
+      const roomText = () => p.locator(".vl-room").innerText();
+      assert((await roomText()).includes(note));
+      await click("mentors");
+      await click("select", "free");
+      assert(!(await roomText()).includes(note));
+      await click("mentors");
+      await click("select", teacher);
+      assert((await roomText()).includes(note));
+      await p.reload();
+      await wait(() => window.report?.ready);
+      assert((await roomText()).includes(note));
+      await click("note");
+      assert.equal(await p.locator("#ideaText").inputValue(), note);
+      await p.fill("#ideaText", "保留旧组笔记");
+      await click("saveNote");
+      await click("edit");
+      await p.fill("#vlGoal", "另练一个目标");
+      await click("retarget");
+      assert(!(await roomText()).includes("保留旧组笔记"));
+      await click("log");
+      await check(
+        () => !calls.length && modal.innerText.includes("保留旧组笔记"),
+      );
+    }),
+);
+
 test("provisional audio remains local when asking a clarification", opts, () =>
   lesson(async ({ p, click, say, wait, idle, check }) => {
     await say("自由发声", "#learnGoal");

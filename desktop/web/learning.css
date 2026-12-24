@@ -367,6 +367,29 @@
   overflow: hidden;
   box-shadow: var(--vl-shadow);
 }
+.vl-reminder {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 14px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: var(--pale);
+}
+.vl-reminder small {
+  color: var(--primary);
+  font-weight: 600;
+}
+.vl-reminder p {
+  margin: 2px 0 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.vl-reminder .pale {
+  background: var(--card);
+}
 .vl-material {
   padding: 21px 4%;
   background: var(--vl-paper);
