@@ -4638,6 +4638,8 @@ for (const route of ["next clip", "new goal", "new teacher"]) {
         });
         await decide({
           action: "interact",
+          message: "听听两个停顿",
+          task: "选择你听到的停顿",
           html: "<strong>稍后返回的课件</strong>",
         });
         await click("send");
@@ -4680,6 +4682,9 @@ for (const route of ["next clip", "new goal", "new teacher"]) {
         }
         await p.reload();
         await wait(() => window.report?.ready);
+        await check(
+          () => !Learn.outline(Learn.here, "还未重新打开").lesson.continuation,
+        );
         await click("log");
         await check(
           () =>
@@ -4708,8 +4713,31 @@ for (const route of ["next clip", "new goal", "new teacher"]) {
           await click("leaveBoard");
           await check(
             () =>
-              Learn.goal(Learn.here) === "新的任务" && !Learn.task(Learn.here),
+              Learn.goal(Learn.here) === "新的任务" &&
+              !Learn.task(Learn.here) &&
+              !Learn.outline(Learn.here, "新目标的问题").lesson.continuation,
           );
+        } else if (route === "new teacher") {
+          await p.evaluate(() => Learn.store(Learn.here));
+          await p.reload();
+          await wait(() => window.report?.ready && !!window.board);
+          await p.fill("#studentText", "我听到了中间那个");
+          await click("preview");
+          await check(() => modal.textContent.includes("听听两个停顿"));
+          await click("send");
+          await idle();
+          await check(() => {
+            const { lesson, lengths } = calls[0];
+            const text = lesson.continuation?.textOnly;
+            return (
+              text?.length === 1 &&
+              text[0].student === Learn.here.log[0].student &&
+              text[0].teacher === "听听两个停顿" &&
+              text[0].task === lesson.turn.currentTask &&
+              !lengths.length &&
+              !lesson.resources.tracks.length
+            );
+          });
         }
       }),
   );

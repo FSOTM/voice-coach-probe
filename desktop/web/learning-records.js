@@ -406,6 +406,9 @@
           L.pastBoard = turn;
         } else {
           if (s.editBoard !== id) L.clearEdit(s);
+          // A student can adopt a late reply as the current exercise.
+          // Only then can its text participate in this group's continuity.
+          if (turn.status === "late") turn.adopted = true;
           s.last = s.task = id;
           c.rev++;
           L.store(c);

@@ -2,7 +2,8 @@
 // cannot start the microphone, change consent, or submit another student turn.
 ((L) => {
   const activeFor = (c, id) => L.live.get(L.slot(c, id));
-  const success = (e) => e.status === "done" && e.advice;
+  const success = (e) =>
+    (e.status === "done" || (e.status === "late" && e.adopted)) && e.advice;
   const recent = (c) =>
     L.logFor(c)
       .filter((e) => success(e) && e.group === c.group)
