@@ -1585,6 +1585,65 @@ test(
     }),
 );
 
+for (const shelf of ["refs", "library"])
+  test(
+    "pausing the other classroom track on its card in " +
+      shelf +
+      " does not restart it",
+    opts,
+    () =>
+      lesson(async ({ p, wait, check }) => {
+        const other = await p.evaluate((shelf) => {
+          const c = Learn.create({ teacher: "general" });
+          const [a, b] = recordings();
+          a.asRef = b.asRef = true;
+          Learn.pickClip(c, Learn.clip(a, true));
+          Learn.pickClip(c, Learn.clip(b));
+          navigate(shelf);
+          const start = playList;
+          window.starts = 0;
+          playList = (...args) => {
+            window.starts++;
+            window.startAt = args[2];
+            return start(...args);
+          };
+          return shelf === "refs" ? b.id : a.id;
+        }, shelf);
+        const selected = await p.evaluate(() => picked);
+        assert.notEqual(other, selected);
+        await p.keyboard.press(shelf === "refs" ? "b" : "a");
+        await wait(() => !!playing && pos > 0.08);
+        const card = p.locator('#results [data-play="' + other + '"]');
+        assert.equal(await card.getAttribute("title"), "暂停");
+        await card.click();
+        await check(
+          () =>
+            starts === 1 &&
+            !playing &&
+            audio.paused &&
+            !loadingLibraryTrack &&
+            seekId !== picked,
+        );
+        assert.equal(await p.evaluate(() => picked), selected);
+        assert.equal(
+          await p
+            .locator('#sticky [data-action="learn-pick"]')
+            .getAttribute("data-id"),
+          selected,
+        );
+        const offset = await p.evaluate(() => pos);
+        await card.click();
+        await wait(() => !!playing);
+        assert.deepEqual(await p.evaluate(() => [playing, picked, startAt]), [
+          other,
+          selected,
+          offset,
+        ]);
+        await p.locator("#sticky").getByText("停止回听").click();
+        await check(() => !playing && !seekId);
+      }),
+  );
+
 for (const action of ["row", "space", "waveform", "own waveform"])
   test(
     "cancel a full library shortcut while the track is loading by " + action,

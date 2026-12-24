@@ -1219,6 +1219,14 @@ async function act(action, id = "", btn) {
       selectTake(t);
       break;
     case "toggle":
+      // A pause or resume on the sounding card controls that player.
+      // Changing the library selection first would reset its position.
+      if (
+        t &&
+        librarySlot() &&
+        id === (playing || loadingLibraryTrack || seekId)
+      )
+        return togglePlay(id);
       if (
         t &&
         t.id !== picked &&
