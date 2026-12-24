@@ -3530,6 +3530,8 @@ for (const newer of [
   "cancelled then reused",
   "cancelled then earlier",
   "cancelled then same",
+  "two questions AB",
+  "two questions BA",
 ])
   test(
     "upgrading a 2.0.1 cold text task retains " +
@@ -3542,7 +3544,8 @@ for (const newer of [
         await decide({ action: "record" });
         await say("先录两遍", "#learnGoal");
         await idle();
-        const reselectLater = newer.startsWith("cancelled then");
+        const twice = newer.startsWith("two questions");
+        const reselectLater = newer.startsWith("cancelled then") || twice;
         const beforeTask = newer === "cancelled then reused";
         const withA = newer === "cancelled before with A";
         if (withA)
@@ -3610,11 +3613,17 @@ for (const newer of [
           await click("remove", "B");
           if (coldAfterCancellation || reselectLater) {
             if (coldAfterCancellation) await coldTask();
-            await reselect(newer === "cancelled then earlier" ? -2 : -1);
-            await decide({ action: "reply", task: "" });
-            await say("单独说说这遍");
-            await idle();
-            await click("back");
+            const first =
+              newer === "cancelled then earlier" || newer === "two questions AB"
+                ? -2
+                : -1;
+            for (const n of twice ? [first, first === -2 ? -1 : -2] : [first]) {
+              await reselect(n);
+              await decide({ action: "reply", task: "" });
+              await say("单独说说这遍");
+              await idle();
+              await click("back");
+            }
           } else if (newer === "record" || newer === "finish") {
             await decide({ action: newer, html: "" });
             await say("刚才自己练了两遍");

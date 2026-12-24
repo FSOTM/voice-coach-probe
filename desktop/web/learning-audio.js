@@ -156,9 +156,12 @@
         !used.has(t.key) &&
         !(pending.has(t.key) && t.at > lastAudioQuestion?.at),
     );
-    // 2.0.1 did not distinguish reattachment from a new recording. Where
-    // ambiguous keep its local last-two view; this grants no upload scope.
-    const pool = task && prior.length < 2 ? attempts : prior;
+    // With no staged learner take, 2.0.1 replayed the last two attempts
+    // in recording order. Restore that exact view: asking about one or
+    // both later does not establish a different pair. Only a staged B
+    // needs its previous partner inferred before it is overlaid.
+    const staged = attempts.some((t) => pending.has(t.key));
+    const pool = task && (!staged || prior.length < 2) ? attempts : prior;
     const pair = asPair(pool.filter((t) => !pending.has(t.key)));
     return { pair, local: pair.filter((t) => !used.has(t.key)) };
   };
