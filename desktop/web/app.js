@@ -396,10 +396,19 @@ function refreshLibraryPlayer() {
   $("sticky").innerHTML = playerBar();
   redraw();
 }
+function libraryCue() {
+  if (Learn.libraryClip) return Learn.libraryClip;
+  // A shortcut can play the other classroom track without changing the
+  // library selection. Show the sounding recording until playback stops.
+  const slot = librarySlot();
+  if (!slot || !playing || playing === picked) return null;
+  const other = practiceTrack(slot === "A" ? "B" : "A");
+  return other?.id === playing ? other : null;
+}
 function playerBar() {
-  const clip = Learn.libraryClip;
+  const clip = libraryCue();
   if (clip)
-    return `<div class="card stickyplay" role="status"><strong>课堂 ${clip.slot}</strong>
+    return `<div class="card stickyplay" id="libraryCue" data-id="${esc(clip.id)}" role="status"><strong>课堂 ${clip.slot}</strong>
     <span class="clip grow">${esc(Learn.fileName(clip))}</span><small>${esc(Learn.range(clip))}</small>
     ${button("rewind", "停止回听", "Square", "pale")}</div>`;
   const t = byId(picked);

@@ -1200,6 +1200,20 @@ for (const shelf of ["library", "refs"])
           await p.keyboard.press("a");
           await wait(() => !!playing);
           await check(() => playing === "ref-morning");
+          await check(
+            () =>
+              $("sticky").innerText.includes("课堂 A") &&
+              $("sticky").innerText.includes(byId(playing).name) &&
+              !$("when") &&
+              byId(picked).source === "电脑",
+          );
+          await p.locator("#sticky").getByText("停止回听").click();
+          await check(
+            () =>
+              !playing &&
+              !!$("when") &&
+              $("sticky").innerText.includes("电脑录音"),
+          );
           await p.click('[data-action="filter"][data-id="电脑"]');
           await p.keyboard.press("ArrowRight");
           await check(() => byId(picked).source === "电脑");
@@ -1217,6 +1231,20 @@ for (const shelf of ["library", "refs"])
           await p.keyboard.press("b");
           await wait(() => !!playing);
           await check(() => byId(playing).source === "电脑");
+          await check(
+            () =>
+              $("sticky").innerText.includes("课堂 B") &&
+              $("sticky").innerText.includes("电脑录音") &&
+              !$("when") &&
+              byId(picked).ref,
+          );
+          await p.keyboard.press("Space");
+          await check(
+            () =>
+              !playing &&
+              !!$("when") &&
+              $("sticky").innerText.includes(byId(picked).name),
+          );
         }
         await p.click('aside [data-action="learn-return"]');
         await check(() => !playing && !calls.length);

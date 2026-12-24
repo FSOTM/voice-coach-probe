@@ -176,11 +176,13 @@ function updateProgress() {
     if (c.dataset.wave === playing) drawWave(c, pos / audio.duration);
   });
   if ($("clock") && playing === picked) $("clock").textContent = clock(pos);
-  if ($("when")) $("when").textContent = clock(pos);
+  if ($("when") && playing === picked) $("when").textContent = clock(pos);
   progressFrame = requestAnimationFrame(updateProgress);
 }
 function updatePlayers() {
   moveHead();
+  if ($("sticky") && $("libraryCue")?.dataset.id !== libraryCue()?.id)
+    refreshLibraryPlayer();
   for (const b of document.querySelectorAll("[data-play]")) {
     const active = !!playing && b.dataset.play === playing;
     b.classList.toggle("playing", active);
