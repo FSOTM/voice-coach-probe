@@ -2776,6 +2776,86 @@ test(
     }),
 );
 
+for (const reference of [true, false])
+  test(
+    "local attempts survive an intervening " +
+      (reference ? "reference question" : "B question and restart"),
+    opts,
+    () =>
+      lesson(async ({ p, click, decide, say, idle, wait, check }) => {
+        const pair = () =>
+          p.evaluate(() =>
+            Learn.localClips(Learn.here).map((t) => [t.slot, t.from, t.to]),
+          );
+        await decide({ action: "record", task: "先在本机试两种语气" });
+        await say("我想练两种语气", "#learnGoal");
+        await idle();
+        await p.evaluate(() => {
+          const c = Learn.here;
+          Learn.pickClip(c, {
+            ...Learn.clip(recordings()[0]),
+            from: 0.5,
+            to: 2.5,
+          });
+          Learn.pickClip(c, {
+            ...Learn.clip(recordings()[1]),
+            from: 1,
+            to: 2.25,
+          });
+          render();
+        });
+        await click("remove", "B");
+        const original = [
+          ["A", 0.5, 2.5],
+          ["B", 1, 2.25],
+        ];
+        assert.deepEqual(await pair(), original);
+        await p.evaluate((ref) => {
+          Learn.pickClip(Learn.here, {
+            ...Learn.clip(recordings()[0], ref),
+            from: 0.1,
+            to: 2.6,
+          });
+          render();
+        }, reference);
+        await decide({ action: "reply", task: "" });
+        await say("单独说说这一段");
+        await idle();
+        await check(
+          () =>
+            !calls[0].lengths.length && calls[1].lengths.join() === "120000",
+        );
+        if (!reference) {
+          await p.reload();
+          await wait(() => window.report?.ready);
+        }
+        await click("back");
+        assert.deepEqual(await pair(), original);
+        await decide({ action: "interact", html: "<p>听前面的本机两遍</p>" });
+        await say("给原任务做个课件");
+        await idle();
+        await check(
+          () =>
+            !calls.at(-1).lengths.length &&
+            !calls.at(-1).lesson.turn.available.length,
+        );
+        assert.deepEqual(await pair(), original);
+        assert.deepEqual(
+          await p.evaluate(() =>
+            Learn.ordered(Learn.boardTurn(Learn.here).clips).map((t) => [
+              t.slot,
+              t.from,
+              t.to,
+            ]),
+          ),
+          original,
+        );
+        await p.reload();
+        await wait(() => window.report?.ready);
+        assert.deepEqual(await pair(), original);
+      }),
+  );
+
 for (const restart of [false, true])
   test(
     "return from an audio side question restores the comparison task" +

@@ -81,12 +81,14 @@
     // After returning to a task the live conversation may still refer to
     // an intervening question. Keep that audio out of the task's tools
     // and courseware, without sending any old recording again.
-    const source =
-      edit ||
-      (!solo &&
-        !selected.length &&
-        (L.boardTurn(c) ||
-          (ctx?.group === c.group && mode !== "metrics" && L.playbackTurn(c))));
+    let source = edit;
+    if (!source && !solo && !selected.length) {
+      source = L.boardTurn(c);
+      if (!source && mode !== "metrics") {
+        const prior = L.playbackTurn(c);
+        if (prior?.local || ctx?.group === c.group) source = prior;
+      }
+    }
     const playback = source && [
       ...selected,
       ...source.clips
@@ -97,7 +99,10 @@
       ? selected.length
         ? selected
         : playback.filter(
-            (t) => ctx?.group === c.group && ctx.tracks.has(L.audioKey(t)),
+            (t) =>
+              !source.local &&
+              ctx?.group === c.group &&
+              ctx.tracks.has(L.audioKey(t)),
           )
       : scope(c, ctx, selected, mode);
     const attached = selected.filter(

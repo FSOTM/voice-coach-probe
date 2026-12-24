@@ -95,8 +95,7 @@ const Learn = (() => {
     if (!job) {
       // Reopening a task must undo any later side question's selection.
       // Older tasks predate playbackFrom and own their clips directly.
-      if (entry.playbackFrom) s.lastPlayback = entry.playbackFrom;
-      else if (entry.clips.length) s.lastPlayback = entry.id;
+      s.lastPlayback = entry.playbackFrom || entry.id;
       return;
     }
     // A follow-up may have access to measurements for only one side of

@@ -69,25 +69,42 @@
   // the comparison. Playback and re-selection must use the same bounds.
   function savedComparison(c) {
     const prior = L.playbackTurn(c);
-    if (prior) return prior.clips;
+    return prior?.clips ?? recentAttempts(c);
+  }
+  function recentAttempts(c) {
     return L.attempts(c)
       .slice(-2)
       .map((t, i, list) => ({ ...t, slot: i === list.length - 1 ? "B" : "A" }));
   }
+  // Cancelling the last attachment reveals a local pair. Freeze the two
+  // ranges with the text task before a side question can add another take.
+  L.keepLocalPair = (c) => {
+    const s = L.strand(c);
+    const task = L.visible(c);
+    if (s.tray.length || !task || task.clips.length) return;
+    const prior = L.playbackTurn(c);
+    if (prior && !prior.local) return;
+    task.localPair = recentAttempts(c);
+    delete task.playbackFrom;
+    s.lastPlayback = task.id;
+  };
   L.playbackTurn = (c) => {
     const s = L.strand(c);
     const last = L.visible(c);
-    // A text turn can have zero or only some model-visible tracks.
-    // Prefer the actual local comparison, including both ranges.
+    // An explicitly restored task is authoritative even if the teacher
+    // never received any audio. Never fall through to a later question.
     const board = L.boardTurn(c);
-    return L.recentTurn(
+    const origin = L.recentTurn(
       c,
       s.lastPlayback ||
         (last?.clips.length && last.id) ||
         board?.id ||
         s.lastBoard,
-      (e) => e.clips.length,
+      (e) => e.id === s.lastPlayback || e.clips.length,
     );
+    return origin && !origin.clips.length
+      ? { local: true, clips: origin.localPair || [] }
+      : origin;
   };
   async function decodeClip(clip) {
     const item = byId(clip.id);
