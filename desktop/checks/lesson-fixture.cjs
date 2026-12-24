@@ -164,6 +164,7 @@ async function lesson(work, options = {}) {
                     ...window.decision,
                   },
                   cancelled: window.cancelled,
+                  submitted: !window.beforeSend,
                   round: calls.length,
                   requestId,
                   elapsedMs: 510,

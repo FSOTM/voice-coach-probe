@@ -137,7 +137,7 @@ impl Bridge {
                 .filter(|f| packet["lesson"]["requestId"] == f.id)
                 .ok_or(LOST)?;
             if f.cancelled {
-                return Ok(serde_json::json!({"error":"本机拦截：本轮已取消。","ended":true}));
+                return Ok(serde_json::json!({"advice":{},"cancelled":true,"submitted":false}));
             }
             tx.send(frame).map_err(|_| LOST)?;
             f.writer = Some(tx.clone());
@@ -148,7 +148,7 @@ impl Bridge {
             .replies
             .recv_timeout(Duration::from_secs(135))
             .map_err(|_| LOST)??;
-        if result["ended"] == true && result["error"].is_string() {
+        if result["ended"].is_boolean() && result["error"].is_string() {
             return Ok(result);
         }
         if let Some(message) = result["error"].as_str() {

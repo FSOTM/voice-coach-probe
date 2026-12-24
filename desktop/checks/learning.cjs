@@ -1162,6 +1162,43 @@ test(
 );
 
 test(
+  "stopping before submission preserves the last shared scope and pending take",
+  opts,
+  () =>
+    lesson(async ({ p, click, idle, say, wait, check }) => {
+      await say("想练配音", "#learnGoal");
+      await idle();
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await p.evaluate(() => {
+        window.beforeSend = window.hold = true;
+      });
+      await click("send");
+      await wait(() => !!window.finishMock);
+      await click("cancel");
+      await idle();
+      await check(
+        () =>
+          Learn.here.log.at(-1).uploaded.length === 0 &&
+          Learn.strand(Learn.here).tray.length === 1 &&
+          Learn.live.get(Learn.slot(Learn.here)).clips.length === 0,
+      );
+      await p.evaluate(() => {
+        window.beforeSend = window.hold = window.cancelled = false;
+      });
+      await click("ask");
+      await idle();
+      await check(
+        () =>
+          calls.at(-1).session.key === calls[0].session.key &&
+          calls.at(-1).lesson.turn.available.length === 0 &&
+          Learn.strand(Learn.here).tray.length === 1,
+      );
+    }),
+);
+test(
   "re-selecting and trimming audio preserves the previous attempt",
   opts,
   () =>

@@ -349,20 +349,25 @@ function nearCapacity(usage) {
 async function ask({ session, lesson, audio, historyCount = 0 }) {
   const { teacher, key } = session;
   const adaptive = lesson.protocol === "studio.v2";
-  const stopped = { error: "本机拦截：本轮已取消，未发给模型。", ended: true };
+  // An empty key is reserved for an isolated request, never the parked session.
+  const slot = JSON.stringify([teacher, key]);
+  const stopped = () => ({
+    advice: {},
+    cancelled: true,
+    submitted: false,
+    active: rooms.has(slot),
+  });
   if (adaptive) {
     if (!lesson.requestId || seen.has(lesson.requestId))
-      return { error: "本次提交已处理，未重复发送。", ended: true };
+      return { error: "本机拦截：本次提交已处理，未重复发送。", ended: false };
     seen.add(lesson.requestId);
     if (seen.size > 1024) seen.delete(seen.values().next().value);
-    if (activeRequest?.cancelled) return stopped;
+    if (activeRequest?.cancelled) return stopped();
   }
   const started = Date.now();
   if (!child) await connect();
   await sweep();
-  if (adaptive && activeRequest?.cancelled) return stopped;
-  // An empty key is reserved for an isolated request, never the parked session.
-  const slot = JSON.stringify([teacher, key]);
+  if (adaptive && activeRequest?.cancelled) return stopped();
   let s = rooms.get(slot);
   const {
     本轮输入,
@@ -430,7 +435,7 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
     delta.学员笔记 = 学员笔记;
   if (adaptive && activeRequest?.cancelled) {
     if (!reused) await discard(slot);
-    return stopped;
+    return stopped();
   }
   const request = adaptive
     ? {
@@ -501,6 +506,7 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
     return {
       advice: {},
       cancelled: true,
+      submitted: true,
       active: rooms.has(slot),
       reused,
       round: s.count,

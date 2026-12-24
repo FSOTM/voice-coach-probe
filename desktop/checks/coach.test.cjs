@@ -198,7 +198,8 @@ test(
     assert(second.reused);
     assert.equal(second.advice.evidence, "unavailable");
     assert.equal(second.trace[0].success, false);
-    assert((await run("toolB", "2")).error);
+    const replay = await run("toolB", "2");
+    assert(replay.error && !replay.ended);
     assert(!(await run("private", "3", "")).active);
     assert((await run("new goal", "4")).reused);
     assert((await run("invalid", "5")).ended);
@@ -240,7 +241,9 @@ test(
       adaptive("queued", "q2"),
       "q2",
     );
-    assert.match(result.error || "", /^本机拦截/);
+    assert.equal(result.cancelled, true);
+    assert.equal(result.submitted, false);
+    assert.equal(result.active, true);
     assert(
       (await ask("adaptive", "follow", "room", [], adaptive("follow", "q3")))
         .reused,

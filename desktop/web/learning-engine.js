@@ -330,6 +330,12 @@
       render();
       const result = await pending;
       if (result.cancelled) {
+        if (result.submitted === false) {
+          job.cancelled = true;
+          job.sent = false;
+          if (result.active === false && ctx) L.live.delete(job.slot);
+          throw Error(abortMessage(job));
+        }
         if (result.active && ctx) ctx.clips = job.available;
         else if (job.session.key) L.live.delete(job.slot);
         entry.status = "cancelled";
