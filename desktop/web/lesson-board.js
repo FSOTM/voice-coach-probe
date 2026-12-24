@@ -62,7 +62,7 @@
     if (L.pastBoard && ["answer", "save"].includes(event.kind)) return;
     if (event.kind === "save") {
       e.board.state = event.state;
-      L.store(c);
+      if (e !== L.solo) L.store(c);
       return;
     }
     if (event.kind === "ready") {
@@ -78,6 +78,11 @@
     }
     if (event.kind === "stop") L.stopClip();
     if (event.kind === "answer") {
+      if (e === L.solo) {
+        e.localAnswer = event.text;
+        $("soloAnswer").textContent = event.text;
+        return;
+      }
       const s = L.strand(c);
       if (s.draft.trim() && s.draft !== event.text) {
         s.suggestion = event.text;
@@ -138,7 +143,8 @@
     else void tick(active);
   }
   L.boardTurn = (c) => {
-    if (L.solo || L.busy?.c === c) return null;
+    if (L.busy?.c === c) return null;
+    if (L.solo) return L.solo.board && L.showing(c) ? L.solo : null;
     if (L.pastBoard) return L.pastBoard;
     const last = L.visible(c);
     const t = last?.advice?.action === "reply" ? L.task(c) : last;

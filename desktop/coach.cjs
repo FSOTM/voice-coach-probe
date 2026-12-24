@@ -443,6 +443,12 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
           ? { profile: lesson.profile, continuation: lesson.continuation }
           : {}),
         ...lesson.turn,
+        ...(!key
+          ? {
+              oneOff:
+                "这是独立提问。请在本次回答内完成指导。互动课件中的作答只在本机显示，请提供自检方法，无需学生再次发送。",
+            }
+          : {}),
       }
     : reused
       ? delta

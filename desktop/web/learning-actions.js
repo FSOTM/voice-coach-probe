@@ -1,6 +1,17 @@
 ((L) => {
   const { button: b, link, ico, brief } = L;
   let preview;
+  function discardPrivateDialog() {
+    const body = modal.querySelector(".dbody");
+    modal.addEventListener(
+      "close",
+      () => {
+        body?.replaceChildren();
+        if (!modal.open && preview?.job.mode === "once") preview = null;
+      },
+      { once: true },
+    );
+  }
   const show = (L.dialog = (title, body, foot = "") =>
     showModal(title, `<div class="vl-dialog">${body}</div>`, foot));
   const field = (L.field = (
@@ -216,6 +227,7 @@
       job,
       button: modal.querySelector('[data-action="learn-send"]'),
     };
+    if (solo) discardPrivateDialog();
   }
   function edit(c, onlyText = false) {
     const title = onlyText ? "我的文字素材" : "调整这次练习";
@@ -593,6 +605,7 @@
         L.showBoard();
         return;
       case "editBoard":
+        if (L.reviewing()) return;
         s.editBoard = L.boardTurn(c).id;
         if (!s.draft) s.draft = L.editHint;
         L.store(c);
@@ -605,11 +618,13 @@
         render();
         return;
       case "source":
-        return show(
+        show(
           "课件源代码",
-          `<pre dir="ltr">${esc(L.turn(c || L.here, id)?.advice.html)}</pre>`,
+          `<pre dir="ltr">${esc((L.solo?.id === id ? L.solo : L.turn(c || L.here, id))?.advice.html)}</pre>`,
           button("close", "返回课堂", "", "primary"),
         );
+        if (L.solo) discardPrivateDialog();
+        return;
       case "menu":
         return menu();
       case "about":

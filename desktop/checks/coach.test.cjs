@@ -208,6 +208,8 @@ test(
     assert.equal(rows.length, 5);
     assert.equal(rows[0].threadId, rows[3].threadId);
     assert.notEqual(rows[0].threadId, rows[2].threadId);
+    assert.match(JSON.parse(rows[2].input[0].text).oneOff, /独立提问/);
+    assert.equal(JSON.parse(rows[3].input[0].text).oneOff, undefined);
     assert.equal(JSON.parse(rows[1].input[0].text).profile, undefined);
     assert.equal(JSON.parse(rows[1].input[0].text).continuation, undefined);
     assert(!JSON.stringify(rows).includes("measurement"));

@@ -261,27 +261,26 @@
       advice: result.advice,
     });
     if (entry.status === "late") return;
+    const a = entry.advice;
+    if (a.html && a.action === "interact")
+      entry.board = {
+        state: null,
+        revision:
+          job.mode === "once"
+            ? 1
+            : c.log.filter((e) => e.teacher === entry.teacher && e.board)
+                .length + 1,
+      };
     if (job.mode === "once") {
       if (!job.detached && L.showing(c)) L.solo = entry;
       return;
     }
-    const a = entry.advice;
     const proposed = lesson.turn.candidates?.find((t) => t.name === a.mentor);
     if (proposed)
       entry.mentor = L.teachers().find(
         (g) => g.name === proposed.name && g.focus === proposed.specialty,
       )?.id;
-    if (a.html && a.action === "interact")
-      entry.board = {
-        state: null,
-        revision:
-          c.log.filter((e) => e.teacher === entry.teacher && e.board).length +
-          1,
-      };
-    else if (
-      job.board &&
-      ["reflect", "ask", "listen", "compare"].includes(a.action)
-    )
+    if (job.board && ["reflect", "ask", "listen", "compare"].includes(a.action))
       entry.useBoard = job.board;
     if (job.playback && (entry.board || entry.useBoard))
       entry.clips = job.playback;

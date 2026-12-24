@@ -149,9 +149,10 @@
     if (!e) return "";
     return `<div class="vl-board">
    <div class="vl-meta"><strong>互动课件 · 第 ${e.board.revision} 版</strong><span class="grow"></span>
-     ${link("source", "查看源码", "FileText", e.id)}${link("rerun", "重新运行", "RotateCcw")}${L.pastBoard ? "" : link("editBoard", "让老师改改", "WandSparkles")}</div>
+     ${link("source", "查看源码", "FileText", e.id)}${link("rerun", "重新运行", "RotateCcw")}${L.reviewing() ? "" : link("editBoard", "让老师改改", "WandSparkles")}</div>
      <div id="boardHost"><span>${link("center", "展开互动课件", "Maximize2")}</span></div>
-     <small>${L.pastBoard ? "本地回看，不保存本次调整或作答。" : "试听和调整都在本机进行，答案由你确认后发送。"}</small>
+     <small>${L.solo ? "本次作答只在这里显示，离开后清除。" : L.pastBoard ? "本地回看，不保存本次调整或作答。" : "试听和调整都在本机进行，答案由你确认后发送。"}</small>
+     ${L.solo ? `<output id="soloAnswer" class="vl-copy">${esc(e.localAnswer || "")}</output>` : ""}
    </div>`;
   }
   function boundary(c) {
@@ -206,7 +207,7 @@
         <div class="vl-subject"><h2>独立提问</h2>${b("back", "回到原课堂", "ArrowLeft", "primary")}</div>
         <section class="vl-panel vl-body"><small>这次问答仅在此显示，离开后不保留。${s.tray.length ? "原课堂的待发录音已保留，返回后可检查。" : ""}</small>
         <p class="vl-me">${esc(L.solo.student)}</p>${response(c, L.solo)}
-        ${tracks(c, L.solo.clips, false)}</section></div>`;
+        ${board(c)}${tracks(c, L.solo.clips, false)}</section></div>`;
     if (L.pastBoard) {
       const past = L.pastBoard;
       return `<div class="vl-room"><div class="vl-subject"><h2>回看旧目标课件</h2>${b("leaveBoard", "回到当前练习", "ArrowLeft", "primary")}</div>

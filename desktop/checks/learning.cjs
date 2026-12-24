@@ -2789,3 +2789,93 @@ for (const choice of ["compareLast", "setA", "setB"]) {
       }),
   );
 }
+
+test(
+  "one-off interactive boards can play, re-run and answer locally without entering the class",
+  opts,
+  () =>
+    lesson(async ({ p, click, idle, check, wait, decide, say }) => {
+      await decide({ action: "interact", html: "<b>original board</b>" });
+      await say("想练听辨", "#learnGoal");
+      await idle();
+      await wait(() => !!$("boardHost")?.dataset.ready);
+      await p.evaluate(() => {
+        Learn.pickClip(Learn.here, Learn.clip(items.find((t) => !t.ref)));
+        render();
+      });
+      await decide({
+        action: "interact",
+        html: "<button>temporary-board</button>",
+        message: "临时互动",
+      });
+      await p.fill("#studentText", "仅此次的课件");
+      await click("preview");
+      await click("mode", "once");
+      await click("send");
+      await idle();
+      await check(
+        () =>
+          !!Learn.solo?.board &&
+          !!$("boardHost") &&
+          !document.querySelector("[data-action=learn-editBoard]"),
+      );
+      await wait(() => !!$("boardHost")?.dataset.ready);
+      await check(
+        () =>
+          window.board.action.document.source.includes("temporary-board") &&
+          !modal.textContent.includes("仅此次的课件") &&
+          board.action.document.tracks.length === 1 &&
+          !calls[1].session.key,
+      );
+      await p.evaluate(() =>
+        pendingBoards.push(
+          { kind: "save", state: { memo: "temporary-setting" } },
+          { kind: "play", slot: "B" },
+          { kind: "answer", text: "<b>temporary-answer</b>" },
+        ),
+      );
+      await wait(
+        () =>
+          !!Learn.playing &&
+          $("soloAnswer")?.textContent.includes("temporary-answer"),
+      );
+      await check(
+        () =>
+          !$("soloAnswer").querySelector("b") &&
+          !Learn.strand(Learn.here).draft,
+      );
+      await click("source");
+      await check(() =>
+        modal.querySelector("pre").textContent.includes("temporary-board"),
+      );
+      await p.keyboard.press("Escape");
+      await click("rerun");
+      await wait(
+        () => window.board?.action.document.state?.memo === "temporary-setting",
+      );
+      await click("back");
+      await wait(() =>
+        window.board?.action.document.source.includes("original board"),
+      );
+      await check(
+        () =>
+          !Learn.solo &&
+          !Learn.playing &&
+          !$("soloAnswer") &&
+          !modal.textContent.includes("temporary-board") &&
+          calls.length === 2 &&
+          Learn.here.log.length === 1 &&
+          !JSON.stringify(Learn.here).includes("temporary-") &&
+          !JSON.stringify(sessionStorage).includes("temporary-") &&
+          !JSON.stringify(sessionStorage).includes("仅此次的课件"),
+      );
+      await decide({ action: "reply", html: "" });
+      await say("继续原来的课");
+      await idle();
+      await check(
+        () =>
+          calls[2].session.key === calls[0].session.key &&
+          !JSON.stringify(calls[2]).includes("temporary-"),
+      );
+    }),
+);
