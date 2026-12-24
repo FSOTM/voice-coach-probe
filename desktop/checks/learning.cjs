@@ -2290,6 +2290,87 @@ test(
     }),
 );
 test(
+  "enabling automation after restart shows the real continuation, memory, task and lesson text",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, wait, idle, check, decide, shot }) => {
+      await decide({
+        action: "record",
+        memory: "上次的偏好",
+        plan: "本周的计划",
+        message: "上轮的反馈",
+        task: "接着说一句",
+      });
+      await say("上节的目标", "#learnGoal");
+      await idle();
+      await click("memory");
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      await click("plan");
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await click("auto");
+      await check(
+        () =>
+          [
+            "上次的偏好",
+            "本周的计划",
+            "上轮的反馈",
+            "接着说一句",
+            "上节的目标",
+          ].every((x) => modal.textContent.includes(x)) && !calls.length,
+      );
+      await shot("cold-automatic");
+      await click("enable", "computer");
+      await wait(() => Learn.armed(Learn.here));
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await wait(
+        () => calls.length === 1 && !Learn.busy && Learn.armed(Learn.here),
+      );
+      await check(
+        () =>
+          calls[0].lesson.continuation.textOnly[0].teacher === "上轮的反馈" &&
+          calls[0].lengths.length === 1,
+      );
+    }),
+);
+test(
+  "automatic submission stops when a session ends before another recording request",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, wait, check, idle }) => {
+      await say("练一次", "#learnGoal");
+      await idle();
+      await click("auto");
+      await click("enable", "computer");
+      await wait(() => Learn.armed(Learn.here));
+      await p.evaluate(() => {
+        const invoke = window.__TAURI__.core.invoke;
+        window.__TAURI__.core.invoke = async (cmd, data) => {
+          const result = await invoke(cmd, data);
+          if (cmd === "coach_ask") result.active = false;
+          return result;
+        };
+      });
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await wait(() => calls.length === 2 && !Learn.busy);
+      await check(() => !Learn.enabled(Learn.here) && !Learn.armed(Learn.here));
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await check(
+        () => calls.length === 2 && Learn.strand(Learn.here).tray.length === 1,
+      );
+    }),
+);
+test(
   "importing a first file from home creates the recording with the same lesson as the next take",
   opts,
   () =>
@@ -2357,4 +2438,30 @@ test("returning to the classroom stops classic looping audio", opts, () =>
     await click("return");
     await check(() => page === "learn" && !playing && audio.paused);
   }),
+);
+
+test(
+  "adding approved memory updates the next automatic preview without losing the active teacher context",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, check, say, idle, decide }) => {
+      await decide({ action: "record", memory: "新保存的练习偏好" });
+      await say("保留偏好", "#learnGoal");
+      await idle();
+      await click("auto");
+      await click("enable", "computer");
+      await wait(() => Learn.armed(Learn.here));
+      await click("memory");
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      await check(
+        () =>
+          !Learn.enabled(Learn.here) &&
+          Learn.live.get(Learn.slot(Learn.here)).key === calls[0].session.key,
+      );
+      await click("auto");
+      await check(() => modal.textContent.includes("新保存的练习偏好"));
+      await p.keyboard.press("Escape");
+      await check(() => calls.length === 1);
+    }),
 );

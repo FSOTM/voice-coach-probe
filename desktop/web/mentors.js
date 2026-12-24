@@ -235,7 +235,9 @@
     if (L.savingIdea) throw Error("正在保存，请稍候");
     L.savingIdea = true;
     try {
-      return await L.store(null, { teacher, field, list });
+      const saved = await L.store(null, { teacher, field, list });
+      if (saved) L.checkAutoScope(teacher);
+      return saved;
     } finally {
       L.savingIdea = false;
     }

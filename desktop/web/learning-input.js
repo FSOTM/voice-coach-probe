@@ -59,7 +59,62 @@
       r.right <= innerWidth
     );
   }
-  L.enable = async (c, withPhone) => {
+  const practicePrompt = "这是按当前任务录的新一遍。请听后决定下一步。";
+  // The recording and current instruction change each turn. The student's
+  // materials, lasting notes and the authorized conversation may not drift.
+  function scopeOf(job) {
+    const { turn, resources, profile } = job.lesson;
+    return JSON.stringify([
+      profile,
+      turn.goal,
+      turn.material,
+      turn.exercise,
+      resources.pages,
+      L.getMemory(job.teacher).map((m) => m.text),
+      L.activePlan(job.c)?.text,
+    ]);
+  }
+  function matches(job, approval) {
+    return (
+      approval &&
+      approval.c === job.c &&
+      approval.ctx === job.ctx &&
+      approval.scope === scopeOf(job) &&
+      (!!job.ctx ||
+        approval.history === JSON.stringify(job.lesson.continuation))
+    );
+  }
+  L.autoPreview = (c) => {
+    const job = L.outline(c, practicePrompt, "auto", []);
+    return {
+      lesson: job.lesson,
+      approval: {
+        c,
+        rev: c.rev,
+        ctx: job.ctx,
+        scope: scopeOf(job),
+        history: JSON.stringify(job.lesson.continuation),
+      },
+    };
+  };
+  L.advanceGrant = (job) => {
+    if (!grant || grant.c !== job.c || job.teacher !== grant.teacher) return "";
+    const context = L.live.get(job.slot);
+    if (!context || grant.ctx !== job.ctx) {
+      L.disarm();
+      return "本次已保存。再次自动提交前，请预览新会话将用到的文字。";
+    }
+    grant.ctx = context;
+    grant.history = undefined;
+    return "";
+  };
+  L.checkAutoScope = (teacher) => {
+    if (!grant || grant.teacher !== teacher) return;
+    const job = L.outline(grant.c, practicePrompt, "auto", []);
+    if (!matches(job, grant))
+      L.pause("学习资料已变更，自动提交已暂停。请重新查看发送范围。");
+  };
+  L.enable = async (c, withPhone, approval) => {
     const rev = c.rev,
       epoch = ++sequence,
       dialog = modal.querySelector('[data-action="learn-enable"]');
@@ -76,8 +131,13 @@
       return;
     if (withPhone && !marker)
       throw Error("手机还没有配对，仍可选用已入库的声音。");
+    if (
+      approval?.rev !== rev ||
+      !matches(L.outline(c, practicePrompt, "auto", []), approval)
+    )
+      throw Error("课堂范围已变化，请重新打开自动提交预览。");
     L.disarm();
-    grant = { c, teacher: c.teacher, marker };
+    grant = { ...approval, teacher: c.teacher, marker };
     renew();
     modal.close();
     render();
@@ -141,6 +201,7 @@
   L.canSubmit = (auto) =>
     auto.ticket === ticket &&
     live(auto.c) &&
+    (!auto.task || matches(auto.task, grant)) &&
     !modal.open &&
     !recorder &&
     !starting &&
@@ -202,14 +263,13 @@
       : L.pickClip(c, L.clip(t), "电脑");
     if (!fromPhone) L.resolveInbox(t.id);
     if (approved && token === ticket && live(c) && inView()) {
-      const task = L.outline(
-        c,
-        "这是按当前任务录的新一遍。请听后决定下一步。",
-        "auto",
-        [shot],
-      );
-      if (task.attached.length === 1 && (!fromPhone || grant.marker)) {
-        const automatic = { c, phone: fromPhone, origin, ticket: token };
+      const task = L.outline(c, practicePrompt, "auto", [shot]);
+      if (
+        task.attached.length === 1 &&
+        (!fromPhone || grant.marker) &&
+        matches(task, grant)
+      ) {
+        const automatic = { c, phone: fromPhone, origin, ticket: token, task };
         renew();
         await L.submit(task, automatic);
         if (ticket === token) L.suspendTicket();

@@ -291,7 +291,7 @@
     )
       L.clearEdit(s);
     if (a.action !== "reply" || !s.task) s.task = entry.id;
-    s.notice = "";
+    s.notice = L.advanceGrant(job);
     c.rev++;
   }
   function abortMessage(job) {

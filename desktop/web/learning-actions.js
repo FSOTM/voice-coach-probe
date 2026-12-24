@@ -269,11 +269,23 @@
    </div>`,
     );
   }
+  let approval;
   function auto(c) {
+    const preview = L.autoPreview(c);
+    approval = preview.approval;
+    const { lesson } = preview;
+    const count = lesson.continuation?.textOnly.length || 0;
+    const history = count
+      ? `新会话会带上最近 ${count} 轮问答的文字，不重传历史原音。`
+      : approval.ctx
+        ? "沿用现有会话中已发的文字和录音。"
+        : "本次将开启新会话。";
     show(
       "这节课自动提交新录音",
       `<p>仅当 ${esc(L.mentorName(c.teacher))} 正在等你录音，才将一遍新原音和测量交给 Codex。适用于本课后续录音任务，使用账户额度。</p>
-     <p>不会自动提交电脑录音库里的旧文件或导入素材。离开练习室、隐藏窗口、换老师或闲置一小时会暂停。课堂仍保留。</p>
+     <p>${history}随附目标、当前任务及已选的素材、计划和记忆。</p>
+     <details><summary>查看随这遍发送的文字和可查阅的资料</summary><pre>${scopeText(lesson)}</pre></details>
+     <small>离开练习室、隐藏窗口、换老师、会话结束或闲置一小时会暂停。课堂仍保留。</small>
      <div class="picklist">${pick("learn-enable", "computer", "此电脑", "当前录音任务中，停止录音后自动提交", "Mic")}
      ${pick("learn-enable", "phone", "此电脑和配对手机", "按上传时间接收下一遍，可能包括手机断网后的补传。请先确认手机没有待重传录音。", "Smartphone")}</div>`,
     );
@@ -549,7 +561,7 @@
       case "auto":
         return auto(c);
       case "enable":
-        return L.enable(c, id === "phone");
+        return L.enable(c, id === "phone", approval);
       case "pause":
         return L.pause("已停止自动提交，教学上下文保留。");
       case "join": {
