@@ -297,6 +297,8 @@
         return;
       }
       case "mic":
+        if (L.pastBoard || (c && L.pendingEntry(c)))
+          return notify("请返回练习或先停止当前回复，再开始录音。");
         if (!c)
           L.create({
             teacher: L.desk.choice === "auto" ? "free" : L.desk.choice,
@@ -367,6 +369,7 @@
           { key: "compare" },
         );
       case "range":
+        if (L.pendingEntry(c) || L.solo) return;
         return segment(c, clipList(id, c));
       case "testRange":
         return L.play([selected(clipList(id, c))], { key: "section" });
@@ -526,13 +529,13 @@
         return;
       case "editBoard":
         s.editBoard = L.boardTurn(c).id;
-        if (!s.draft) s.draft = "请修改当前课件，";
+        if (!s.draft) s.draft = L.editHint;
         L.store(c);
         render();
         $("studentText").focus();
         return;
       case "removeEdit":
-        delete s.editBoard;
+        L.clearEdit(s);
         L.store(c);
         render();
         return;

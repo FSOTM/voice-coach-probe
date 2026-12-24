@@ -21,6 +21,17 @@ const Learn = (() => {
     uid,
     current: () => (L.screen === "room" && !L.here?.closed ? L.here : null),
     showing: (c) => page === "learn" && L.current() === c,
+    pendingEntry: (c) =>
+      L.busy?.c === c &&
+      L.busy.teacher === c.teacher &&
+      L.busy.entry.group === c.group
+        ? L.busy.entry
+        : null,
+    editHint: "请修改当前课件，",
+    clearEdit: (s) => {
+      if (s.editBoard && s.draft === L.editHint) s.draft = "";
+      delete s.editBoard;
+    },
     teacher: (c) => L.getTeacher(c.teacher),
     logFor: (c) => c.log.filter((e) => e.teacher === c.teacher),
     slot: (c, id = c.teacher) => c.id + "/" + id,
@@ -187,6 +198,7 @@ const Learn = (() => {
     L.unmount?.();
     L.stopClip?.();
     L.solo = null;
+    L.pastBoard = null;
     if (L.busy?.mode === "once") L.busy.detached = true;
     L.retrySingle = null;
   };
@@ -273,7 +285,7 @@ const Learn = (() => {
       delete s.suggestion;
       delete s.comparison;
       delete s.planId;
-      delete s.editBoard;
+      L.clearEdit(s);
     }
     L.store(c);
     L.route("room", c);

@@ -1374,6 +1374,8 @@ document.addEventListener("drop", (e) => {
   e.preventDefault();
   $("drop").classList.remove("show");
   if (!settingsReady || modal.open) return;
+  if (page === "learn" && Learn.pastBoard)
+    return notify("请先回到当前练习，再添加素材。");
   if (recorder || starting) return notify("请先停止录音");
   if (page === "learn")
     return Learn.importFiles([...e.dataTransfer.files]).catch(Learn.failed);
@@ -1397,6 +1399,7 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey) {
     if (k === "i") {
       e.preventDefault();
+      if (page === "learn" && Learn.pastBoard) return;
       if (page === "learn") act("learn-import", "take");
       else act("import");
     }

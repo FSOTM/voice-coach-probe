@@ -78,15 +78,16 @@
   }
   function tracks(c, list, editable) {
     if (!list.length) return "";
+    const readOnly = L.pendingEntry(c) || L.solo;
     return `<div class="vl-sound"><div class="vl-tracks">${list
       .map(
         (t) => `<div class="vl-audio">
     ${b("play", `<span class="play-icon">${icon("Play", 14, true)}</span><b>${esc(t.slot)}</b><canvas data-wave="${esc(t.id)}" data-local="1" data-from="${esc(t.from)}" data-to="${esc(t.to)}" width="200" height="26"></canvas><span>${t.to == null && !t.from ? esc(byId(t.id) ? dur(byId(t.id)) : "缺失") : esc(L.range(t))}</span>`, "", "vl-track", t.slot, L.fileName(t)).replace("<button ", `<button data-clip-key="${esc(L.key(t))}" `)}
-    ${ico("range", "SlidersHorizontal", "选取播放与发送片段", t.slot)}${editable ? ico("remove", "X", "取消附带", t.slot) : L.busy || c.teacher === "free" ? "" : ico("attach", "Plus", "附上这一遍", t.slot)}</div>`,
+    ${readOnly ? "" : ico("range", "SlidersHorizontal", "选取播放与发送片段", t.slot)}${readOnly ? "" : editable ? ico("remove", "X", "取消附带", t.slot) : L.busy || c.teacher === "free" ? "" : ico("attach", "Plus", "附上这一遍", t.slot)}</div>`,
       )
       .join("")}</div>
     <div class="vl-meta">${editable ? `<small>${c.teacher === "free" ? "仅保存在本机" : "待交给老师 · " + list.map((t) => t.slot + " " + L.range(t)).join("、")}</small>` : "<small>回听本次素材</small>"}
-    ${list.length === 2 ? link("compare", "交替回听", "Headphones") + link("blind", "盲听", "ArrowLeftRight") : ""}${link("inspect", "详细分析", "Activity")}</div></div>`;
+    ${list.length === 2 ? link("compare", "交替回听", "Headphones") + (readOnly ? "" : link("blind", "盲听", "ArrowLeftRight")) : ""}${link("inspect", "详细分析", "Activity")}</div></div>`;
   }
   L.tracks = tracks;
   function response(c, e) {
@@ -144,9 +145,9 @@
     if (!e) return "";
     return `<div class="vl-board">
    <div class="vl-meta"><strong>互动课件 · 第 ${e.board.revision} 版</strong><span class="grow"></span>
-     ${link("source", "查看源码", "FileText", e.id)}${link("rerun", "重新运行", "RotateCcw")}${link("editBoard", "让老师改改", "WandSparkles")}</div>
+     ${link("source", "查看源码", "FileText", e.id)}${link("rerun", "重新运行", "RotateCcw")}${L.pastBoard ? "" : link("editBoard", "让老师改改", "WandSparkles")}</div>
      <div id="boardHost"><span>${link("center", "展开互动课件", "Maximize2")}</span></div>
-     <small>试听和调整都在本机进行，答案由你确认后发送。</small>
+     <small>${L.pastBoard ? "本地回看，不保存本次调整或作答。" : "试听和调整都在本机进行，答案由你确认后发送。"}</small>
    </div>`;
   }
   function boundary(c) {
@@ -196,12 +197,16 @@
       s = L.strand(c),
       g = L.teacher(c),
       free = c.teacher === "free";
-    const busy =
-      L.busy?.c === c &&
-      L.busy.teacher === c.teacher &&
-      L.busy.entry.group === c.group;
-    const e = busy ? L.busy.entry : L.solo || L.visible(c),
-      list = busy ? e.clips : L.localClips(c);
+    if (L.pastBoard) {
+      const past = L.pastBoard;
+      return `<div class="vl-room"><div class="vl-subject"><h2>回看旧目标课件</h2>${b("leaveBoard", "回到当前练习", "ArrowLeft", "primary")}</div>
+        <section class="vl-panel vl-body">${response(c, past)}${board(c)}
+        <div class="vl-chips">${past.clips.map((t) => link("pastAudio", t.slot + " · " + L.range(t), "Play", past.id + "/" + t.slot)).join("")}</div>
+        </section></div>`;
+    }
+    const busy = L.pendingEntry(c);
+    const e = busy || L.solo || L.visible(c),
+      list = L.localClips(c);
     const interactive = !!L.boardTurn(c);
     const intro = free
       ? list.length
@@ -210,7 +215,7 @@
       : !g
         ? "原老师已不在老师库里。你可以另选一位，之前的录音和记录都保留。"
         : L.activePlan(c)?.text || "先告诉我想练什么，或让我听一段你选的声音。";
-    const hasAudio = s.tray.length > 0 && !busy;
+    const hasAudio = s.tray.length > 0 && !busy && !L.solo;
     return `<div class="vl-room">
      <div class="vl-subject"><div class="grow">
       ${b("mentors", portrait(g) + brief(L.mentorName(c.teacher), 22) + icon("ChevronDown", 15), "", "vl-person", "", "切换老师")}
@@ -218,7 +223,7 @@
       <div class="row">${link("log", "课堂记录", "History")}${b("finish", free ? "结束练习" : "结束本课")}</div>
      </div>
      ${s.notice ? `<div class="vl-notice" role="status">${esc(s.notice)} ${link("clearNotice", "知道了")}</div>` : ""}
-     ${L.retrySingle ? `<div class="vl-notice">独立提问未完成，内容未转入普通对话。${link("retrySingle", "独立重试")}${link("dismissSingle", "放弃")}</div>` : ""}
+     ${L.retrySingle ? `<div class="vl-notice"><div class="grow">独立提问未完成。${esc(L.retrySingle.error)}<details><summary>查看临时保留的问题</summary><p>${esc(L.retrySingle.question)}</p>${L.retrySingle.selected.map((t) => `<small>${esc(L.fileName(t))} · ${esc(L.range(t))}</small>`).join("")}</details></div>${link("retrySingle", "独立重试")}${link("dismissSingle", "放弃")}</div>` : ""}
      ${!e && s.note ? `<div class="vl-notice">上次记下 · ${brief(s.note, 150)}</div>` : ""}
      <div class="vl-panel">
       ${L.material(c) ? `<section class="vl-material"><small>${c.owner ? "本课资料" : "我的素材"} ${ico("edit", "Pencil", "编辑素材")}</small><p dir="auto">${esc(L.material(c))}</p></section>` : ""}
@@ -283,7 +288,7 @@
       `<main id="main"><div id="learningWarning" class="vl-notice" role="alert" ${L.faults.size ? "" : "hidden"}>课堂资料未保存，自动提交已暂停。${link("retrySave", "重试保存")}</div>
     ${L.resumeError ? `<div class="vl-notice">${esc(L.resumeError)}</div>` : ""}
     ${L.busy && !L.showing(L.busy.c) ? `<div class="vl-inbox"><span>老师还在处理上一条消息</span>${link("cancel", "停止等待", "Square")}</div>` : ""}
-    <div id="incomingLesson">${L.inbox()}</div>${view()}</main>`;
+    <div id="incomingLesson">${L.pastBoard ? "" : L.inbox()}</div>${view()}</main>`;
     $("main").scrollTop = y;
     if (range && $(range[0]) && !modal.open) {
       const [id, i, j] = range;

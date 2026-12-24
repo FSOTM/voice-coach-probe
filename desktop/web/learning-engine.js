@@ -239,7 +239,11 @@
     )
       entry.useBoard = job.board;
     s.last = entry.id;
-    if (lesson.turn.revise) delete s.editBoard;
+    if (
+      lesson.turn.revise ||
+      (a.action !== "reply" && s.editBoard !== entry.useBoard)
+    )
+      L.clearEdit(s);
     if (a.action !== "reply" || !s.task) s.task = entry.id;
     s.notice = "";
     c.rev++;
@@ -300,7 +304,8 @@
     if (mode !== "once") c.log.push(entry);
     const draft = s.draft;
     if (draft.trim() === entry.student) s.draft = "";
-    if (mode === "once") s.tray = [];
+    if (mode === "once")
+      s.tray = s.tray.filter((t) => !selected.some((v) => v.key === t.key));
     s.notice = "";
     modal.close();
     L.stopClip();
@@ -336,10 +341,11 @@
           if (result.active === false && ctx) L.live.delete(job.slot);
           throw Error(abortMessage(job));
         }
-        if (result.active && ctx) ctx.clips = job.available;
-        else if (job.session.key) L.live.delete(job.slot);
+        // A stopped turn must not change the last completed comparison or
+        // promote an unconfirmed selection to a later tool's scope.
+        if (!result.active && job.session.key) L.live.delete(job.slot);
         entry.status = "cancelled";
-        if (valid(job) || job.cancelled) s.notice = abortMessage(job);
+        if (mode !== "once" && c.rev === job.rev) s.notice = abortMessage(job);
       } else recordAnswer(job, result);
     } catch (error) {
       const local = !job.sent || String(error).startsWith("本机拦截");
@@ -352,16 +358,25 @@
       entry.error = job.cancelled
         ? abortMessage(job)
         : String(error?.message || error).slice(0, 400);
-      if (mode === "once") {
-        if (!job.detached && L.showing(c) && valid(job))
-          L.retrySingle = { question: entry.student, selected };
-      } else if (c.rev === job.rev) {
+      if (mode !== "once" && c.rev === job.rev) {
         if (!s.draft) s.draft = draft;
         if (!s.tray.length && selected.length) s.tray = selected;
         s.notice = entry.error;
       }
       L.disarm();
     } finally {
+      if (
+        mode === "once" &&
+        entry.status !== "done" &&
+        !job.detached &&
+        L.showing(c) &&
+        c.rev === job.rev
+      )
+        L.retrySingle = {
+          question: entry.student,
+          selected,
+          error: entry.error || abortMessage(job),
+        };
       // Persist the cleared composer, never the one-off prompt or answer.
       await L.store(c);
       L.busy = null;

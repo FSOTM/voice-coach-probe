@@ -137,7 +137,7 @@
     ${
       a
         ? `<p>${esc(a.message)}</p><strong>${esc(a.task)}</strong>${a.evidence ? `<p>${esc(a.evidence)}</p>` : ""}
-     ${e.board ? link("source", "源码 · 第 " + e.board.revision + " 版", "FileText", e.id) + (!c.closed ? link("restoreBoard", "重新打开课件", "RotateCcw", e.id) : "") : ""}
+     ${e.board ? link("source", "源码 · 第 " + e.board.revision + " 版", "FileText", e.id) + (!c.closed && !L.busy ? link("restoreBoard", e.group === c.group ? "重新打开课件" : "回看旧目标课件", "RotateCcw", e.id) : "") : ""}
      ${a.plan ? link("plan", "计划建议", "ListChecks", e.id) : ""}${a.memory ? link("memory", "记忆建议", "NotebookText", e.id) : ""}
      <details><summary>本次使用的材料和用量</summary>
      <p>${e.uploaded?.length ? "新附音轨 " + esc(e.uploaded.join("、")) : "没有新附音频"} · ${esc(e.model)}</p>
@@ -354,15 +354,28 @@
           key: id,
         });
       }
-      case "restoreBoard":
+      case "restoreBoard": {
+        const turn = L.turn(c, id);
+        if (!turn?.board || L.busy || c.closed) return;
         L.disarm();
-        s.last = s.task = id;
         L.solo = null;
-        c.rev++;
-        L.store(c);
+        if (turn.group !== c.group) {
+          L.pastBoard = turn;
+        } else {
+          if (s.editBoard !== id) L.clearEdit(s);
+          s.last = s.task = id;
+          c.rev++;
+          L.store(c);
+        }
         modal.close();
         render(true);
         L.showBoard();
+        return;
+      }
+      case "leaveBoard":
+        L.pastBoard = null;
+        L.unmount();
+        render(true);
         return;
       case "listenTake":
         return L.play([c.takes.find((t) => t.key === id)], { key: id });

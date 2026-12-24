@@ -59,6 +59,7 @@
     const { c, e } = view;
     if (!L.showing(c) || L.boardTurn(c) !== e || view !== active) return;
     if (event.kind === "failed") return fail(view, "课件运行出错。");
+    if (L.pastBoard && ["answer", "save"].includes(event.kind)) return;
     if (event.kind === "save") {
       e.board.state = event.state;
       L.store(c);
@@ -138,6 +139,7 @@
   }
   L.boardTurn = (c) => {
     if (L.solo || L.busy?.c === c) return null;
+    if (L.pastBoard) return L.pastBoard;
     const last = L.visible(c);
     const t = last?.advice?.action === "reply" ? L.task(c) : last;
     if (t?.board) return t;

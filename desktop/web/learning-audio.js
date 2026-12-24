@@ -20,6 +20,9 @@
         (clip.to == null ? "结尾" : Number(clip.to.toFixed(6)) + " 秒");
   L.fileName = (clip) => byId(clip.id)?.name || "原音不在录音库";
   L.localClips = (c) => {
+    const pending = L.pendingEntry(c);
+    if (pending) return pending.clips;
+    if (L.solo) return L.solo.clips;
     const s = L.strand(c),
       last = L.visible(c),
       task = L.task(c);

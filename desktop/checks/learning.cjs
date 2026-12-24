@@ -1321,3 +1321,153 @@ test(
       await check(() => routes.join() === "learn");
     }),
 );
+
+test(
+  "interrupted measurements never become the next question's audio scope",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, idle, check, say }) => {
+      await say("帮我练节奏", "#learnGoal");
+      await idle();
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await p.evaluate(() => (window.hold = true));
+      await click("preview");
+      await click("mode", "metrics");
+      await wait(() => !!window.finishMock);
+      await click("cancel");
+      await idle();
+      await click("remove", "B");
+      await p.evaluate(() => {
+        window.cancelled = window.hold = false;
+      });
+      await say("只解释刚才那句话");
+      await idle();
+      await check(
+        () =>
+          calls.at(-1).lesson.turn.available.length === 0 &&
+          !calls.at(-1).lesson.resources.tracks.length &&
+          !calls.at(-1).lengths.length &&
+          calls[0].session.key === calls.at(-1).session.key,
+      );
+    }),
+);
+test(
+  "busy playback and analysis use the exact submitted reference and cannot edit it",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, idle, check, selector }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ goal: "参考声音", teacher: "listen" });
+        const ref = items.find((t) => !t.ref);
+        window.targetRef = ref.id;
+        Learn.pickClip(c, Learn.clip(ref, true));
+        render();
+        window.hold = true;
+      });
+      await click("send");
+      await wait(() => !!window.finishMock);
+      await click("play", "A");
+      await check(
+        () =>
+          !uiErrors.length && Learn.localClips(Learn.here)[0]?.id === targetRef,
+      );
+      await wait(() => !!Learn.playing);
+      assert.equal(await p.locator(selector("range", "A")).count(), 0);
+      await click("inspect");
+      await wait(() => page === "analysis");
+      await check(() => prefs.b === targetRef);
+      await click("return");
+      await wait(() => page === "learn");
+      await p.evaluate(() => {
+        window.hold = false;
+        finishMock();
+      });
+      await idle();
+      await check(() => Learn.here.log.at(-1).status === "done");
+    }),
+);
+test(
+  "one-off cancellation offers a private retry and the recording shortcut respects busy state",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, idle, check, say }) => {
+      await say("朗读", "#learnGoal");
+      await idle();
+      await p.fill("#studentText", "private cancel");
+      await p.evaluate(() => (window.hold = true));
+      await click("preview");
+      await click("mode", "once");
+      await wait(() => !!window.finishMock);
+      await p.evaluate(() => document.activeElement.blur());
+      await p.keyboard.press("r");
+      await check(() => !starting && !recorder);
+      await click("cancel");
+      await idle();
+      await check(
+        () =>
+          Learn.retrySingle?.question === "private cancel" &&
+          !JSON.stringify(Learn.here).includes("private cancel"),
+      );
+      await p.evaluate(() => {
+        window.hold = window.cancelled = false;
+      });
+      await click("retrySingle");
+      await idle();
+      await check(
+        () =>
+          !calls.at(-1).session.key &&
+          calls.at(-1).lesson.turn.student === "private cancel",
+      );
+    }),
+);
+test(
+  "a new exercise leaves old courseware available locally without changing the current task",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, idle, check, decide, say }) => {
+      await decide({ action: "interact", html: "<b>silent lesson</b>" });
+      await say("先听一听", "#learnGoal");
+      await idle();
+      const id = await p.evaluate(() => Learn.visible(Learn.here).id);
+      await click("editBoard");
+      await decide({ action: "record", task: "留一遍音" });
+      await click("ask");
+      await idle();
+      await check(
+        () => !Learn.strand(Learn.here).editBoard && !$("studentText").value,
+      );
+      await p.evaluate(() => Learn.retarget(Learn.here, "更换目标", ""));
+      await say("分步练习");
+      await idle();
+      await check(() => !calls.at(-1).lesson.turn.revise);
+      await click("log");
+      await click("restoreBoard", id);
+      await wait(() => !!window.board);
+      await check(
+        () =>
+          Learn.task(Learn.here).advice.task === "留一遍音" &&
+          !$("studentText"),
+      );
+      await p.evaluate(() =>
+        pendingBoards.push({ kind: "answer", text: "past" }),
+      );
+      await p.waitForTimeout(230);
+      await click("leaveBoard");
+      await check(
+        () =>
+          !$("boardHost") &&
+          !$("studentText").value &&
+          !Learn.strand(Learn.here).suggestion,
+      );
+      await say("当前练习");
+      await idle();
+      await check(
+        () =>
+          calls.at(-1).lesson.turn.goal === "更换目标" &&
+          calls.at(-1).lesson.turn.currentTask === "留一遍音",
+      );
+    }),
+);
