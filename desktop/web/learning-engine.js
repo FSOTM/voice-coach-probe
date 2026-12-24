@@ -8,9 +8,9 @@
       .filter((e) => success(e) && e.group === c.group)
       .slice(-3)
       .map((e) => ({
-        student: e.student.slice(0, 700),
-        teacher: e.advice.message.slice(0, 700),
-        task: e.advice.task.slice(0, 300),
+        student: L.excerpt(e.student, 700),
+        teacher: L.excerpt(e.advice.message, 700),
+        task: L.excerpt(e.advice.task, 300),
       }));
   function expire(slot) {
     if (L.busy?.slot === slot) L.busy.forgotten = true;
@@ -413,7 +413,7 @@
       entry.status = job.cancelled ? "cancelled" : "failed";
       entry.error = job.cancelled
         ? abortMessage(job)
-        : String(error?.message || error).slice(0, 400);
+        : L.excerpt(String(error?.message || error), 400);
       if (mode !== "once" && c.rev === job.rev) {
         if (!s.draft) s.draft = draft;
         if (!automatic?.phone && !s.tray.length && selected.length)

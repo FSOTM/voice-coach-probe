@@ -19,6 +19,9 @@ const Learn = (() => {
       choice: "auto",
     },
     uid,
+    // A split surrogate makes the JSON unreadable by the native host.
+    excerpt: (s, limit) =>
+      s.length <= limit ? s : Array.from(s).slice(0, limit).join(""),
     current: () => (L.screen === "room" && !L.here?.closed ? L.here : null),
     showing: (c) => page === "learn" && L.current() === c,
     reviewing: () => !!(L.solo || L.pastBoard),

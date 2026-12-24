@@ -3233,3 +3233,30 @@ test(
       );
     }),
 );
+
+test(
+  "cold continuation keeps complete Unicode characters in every history field",
+  opts,
+  () =>
+    lesson(async ({ p, wait, decide, say, idle }) => {
+      const first = {
+        student: "试".repeat(699) + "😊",
+        teacher: "声".repeat(699) + "🎤",
+        task: "听".repeat(299) + "🌿",
+      };
+      await decide({
+        message: first.teacher + "还有",
+        task: first.task + "再来",
+      });
+      await say(first.student + "继续", "#learnGoal");
+      await idle();
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await say("接着说");
+      await idle();
+      const history = await p.evaluate(
+        () => calls[0].lesson.continuation.textOnly,
+      );
+      assert.deepEqual(history, [first]);
+    }),
+);

@@ -11,8 +11,10 @@
     b(op, text, symbol, "vl-link", id));
   const ico = (L.ico = (op, sym, title, id = "") =>
     ib("learn-" + op, sym, title, id));
-  const brief = (L.brief = (s, n = 48) =>
-    esc(s?.length > n ? s.slice(0, n) + "…" : s));
+  const brief = (L.brief = (s, n = 48) => {
+    const text = L.excerpt(s ?? "", n);
+    return esc(text.length < s?.length ? text + "…" : text);
+  });
   const portrait = (L.portrait = (g, large = false) =>
     `<span class="vl-face ${large ? "big" : ""}">${prefs.friend ? '<img src="coach.png" alt="">' : icon(g?.icon || "Sparkles", large ? 25 : 18)}</span>`);
   const chip = (op, label, id = "") => b(op, label, "", "vl-chip", id);
