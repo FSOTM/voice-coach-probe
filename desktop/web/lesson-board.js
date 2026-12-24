@@ -90,6 +90,7 @@
         render();
       } else {
         s.draft = event.text;
+        L.draftChanged(c);
         L.store(c);
         if ($("studentText")) {
           $("studentText").value = s.draft;

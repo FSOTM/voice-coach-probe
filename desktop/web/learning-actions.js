@@ -747,7 +747,10 @@
           ? L.mentorName(L.match(value))
           : "自动匹配老师";
     } else if (id === "studentText" && c) {
-      L.strand(c).draft = value;
+      const s = L.strand(c);
+      const changed = !!s.draft.trim() !== !!value.trim();
+      s.draft = value;
+      if (changed) L.draftChanged(c);
     } else return;
     clearTimeout(timer);
     timer = setTimeout(() => L.store(id === "learnGoal" ? null : c), 220);

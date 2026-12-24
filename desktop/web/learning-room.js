@@ -159,8 +159,17 @@
   }
   function boundary(c) {
     if (!L.enabled(c)) return "";
+    if (L.strand(c).draft.trim())
+      return `<button id="lessonAuto" class="vl-armed" data-action="learn-pause">${icon("Pause", 14)}有草稿，录音仅保存 · 关闭自动提交</button>`;
     return `<button id="lessonAuto" class="vl-armed" data-action="learn-pause">${icon("Pause", 14)}${L.preparing(c) ? "准备中" : !L.armed(c) ? "自动提交待命" : L.phoneEnabled(c) ? "电脑和手机录完自动发" : "电脑录完自动发"} · 暂停</button>`;
   }
+  // Do not replace the active text input or microphone meter during typing.
+  L.refreshAuto = (c) => {
+    const status = $("lessonAuto");
+    if (!status || !L.showing(c)) return;
+    if (recorder || starting || L.busy) status.outerHTML = boundary(c);
+    else status.parentElement.innerHTML = controls(c, L.visible(c));
+  };
   function controls(c, e) {
     const s = L.strand(c),
       free = c.teacher === "free",
@@ -184,9 +193,11 @@
               "mic",
               L.armed(c)
                 ? "录音并提交"
-                : L.attempts(c).length
-                  ? "再录一遍"
-                  : "开始录音",
+                : L.enabled(c) && s.draft.trim()
+                  ? "只录音"
+                  : L.attempts(c).length
+                    ? "再录一遍"
+                    : "开始录音",
               "Mic",
               "primary",
             )

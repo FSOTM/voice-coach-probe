@@ -27,8 +27,15 @@
     L.task(c)?.advice.action === "record";
   L.enabled = (c) => live(c);
   L.phoneEnabled = (c) => live(c) && !!grant.marker;
-  L.armed = (c) => live(c) && !!ticket;
+  L.armed = (c) => live(c) && !!ticket && !L.strand(c).draft.trim();
   L.preparing = (c) => live(c) && !!arming;
+  L.draftChanged = (c) => {
+    if (!live(c)) return;
+    // Keep the grant, but do not carry an in-flight receipt across editing.
+    if (L.strand(c).draft.trim()) L.suspendTicket();
+    else void L.arm().catch(L.failed);
+    L.refreshAuto(c);
+  };
   function renew() {
     grant.until = Date.now() + idleMs;
     grant.start = performance.now();
@@ -183,7 +190,7 @@
     )
       return;
     ticket = { c, rev, marker: grant.marker, at: Date.now() };
-    render();
+    L.refreshAuto(c);
   };
   // Snapshot identity at recording/scan start. Never bind delayed results to a
   // newer task, even if the same course appears on screen once again.
@@ -194,7 +201,7 @@
       c,
       rev: c.rev,
       teacher: c.teacher,
-      ticket: live(c) && inView() ? ticket : null,
+      ticket: L.armed(c) && inView() ? ticket : null,
     };
   };
   L.canSubmit = (auto) =>

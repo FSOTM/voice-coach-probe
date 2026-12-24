@@ -3260,3 +3260,92 @@ test(
       assert.deepEqual(history, [first]);
     }),
 );
+
+test(
+  "an unsent draft makes the armed microphone local without losing focus or the conversation",
+  opts,
+  () =>
+    lesson(async ({ p, click, check, say, wait, idle }) => {
+      await say("教我练习", "#learnGoal");
+      await idle();
+      await click("auto");
+      await click("enable", "computer");
+      await wait(() => Learn.armed(Learn.here));
+      await p.evaluate(() => (window.editing = $("studentText")));
+      await p.fill("#studentText", "想问一句");
+      await check(
+        () =>
+          editing === document.activeElement &&
+          Learn.enabled(Learn.here) &&
+          !Learn.armed(Learn.here) &&
+          !Learn.capture().ticket &&
+          $("lessonAuto").innerText.includes("草稿") &&
+          document
+            .querySelector("[data-action=learn-mic]")
+            .textContent.includes("只录音"),
+      );
+      await p.fill("#studentText", "");
+      await wait(() => Learn.armed(Learn.here));
+      await check(
+        () =>
+          editing === document.activeElement &&
+          document
+            .querySelector("[data-action=learn-mic]")
+            .textContent.includes("录音并提交"),
+      );
+      await p.fill("#studentText", "带着问题录音");
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await check(
+        () =>
+          calls.length === 1 &&
+          $("studentText").value === "带着问题录音" &&
+          Learn.strand(Learn.here).tray.length === 1,
+      );
+      await click("send");
+      await idle();
+      await check(
+        () =>
+          calls.length === 2 &&
+          calls[1].session.key === calls[0].session.key &&
+          calls[1].lesson.turn.student === "带着问题录音" &&
+          calls[1].lengths.length === 1,
+      );
+    }),
+);
+test(
+  "clearing a draft cannot submit the phone upload that was in flight while editing",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, wait, idle, check }) => {
+      await say("教我练习", "#learnGoal");
+      await idle();
+      await click("auto");
+      await click("enable", "phone");
+      await wait(() => Learn.armed(Learn.here));
+      await p.evaluate(() => {
+        window.firstTicket = Learn.capture().ticket;
+        window.delayScan = true;
+        window.clipDuringEdit = feed();
+        void sync();
+      });
+      await wait(() => !!window.endScan);
+      await p.fill("#studentText", "先看看");
+      await p.fill("#studentText", "");
+      await wait(() => Learn.armed(Learn.here));
+      await p.evaluate(() => {
+        window.delayScan = false;
+        endScan();
+      });
+      await wait(() => !pendingPhone);
+      await check(
+        () =>
+          Learn.capture().ticket !== firstTicket &&
+          Learn.newest === clipDuringEdit &&
+          calls.length === 1 &&
+          !Learn.busy,
+      );
+    }),
+);
