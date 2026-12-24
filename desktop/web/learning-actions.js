@@ -1,6 +1,6 @@
 ((L) => {
   const { button: b, link, ico, brief } = L;
-  let preview;
+  let preview, materialChoice;
   function discardPrivateDialog() {
     const body = modal.querySelector(".dbody");
     modal.addEventListener(
@@ -72,14 +72,26 @@
       screen: L.screen,
     };
   }
-  function use(t, ref) {
+  // Keep a classroom selection when the library row is the same file in
+  // the same slot. A and B can be different excerpts from that one file.
+  function materialClip(c, item, ref) {
+    const clip = L.clip(item, ref);
+    const current = c && clipList(clip.slot, c);
+    if (current?.id === clip.id) {
+      clip.from = current.from;
+      clip.to = current.to;
+    }
+    return clip;
+  }
+  function use(t, ref, selection) {
     if (!t) throw Error("该录音暂不可用");
     if (t.file && !ref) throw Error("内置示范只能用作参考 A。");
     const c = L.materialTarget() || L.enterNew(roomForAudio(ref));
+    const clip = selection || materialClip(c, t, ref);
     if (!L.showing(c)) L.route("room", c);
     L.disarm();
     L.resolveInbox(t.id);
-    L.pickClip(c, L.clip(t, ref));
+    L.pickClip(c, clip);
     modal.close();
     render();
   }
@@ -522,10 +534,17 @@
         const target = L.materialTarget(),
           t = byId(id);
         if (!t) throw Error("该录音暂不可用");
-        return show(
+        const choices = [materialClip(target, t, true)];
+        if (!t.file) choices.push(materialClip(target, t, false));
+        const ranges =
+          choices.some((clip) => clip.from || clip.to != null) || t.from || t.to
+            ? `<div>带入范围　${choices.map((clip) => clip.slot + " · " + esc(L.range(clip))).join("　")}</div>`
+            : "";
+        show(
           "如何使用这段声音？",
           `<p>${esc(t.name)}</p>
           <div>${target ? "带回当前练习 · " + brief(L.title(target), 64) : "开始一节新练习"}</div>
+          ${ranges}
           <small>${t.file ? "内置示范只作参考，不计入练习遍数。" : ""}选用后先留在本机。</small>`,
           b(
             "takeAsRef",
@@ -535,10 +554,35 @@
             id,
           ) + (t.file ? "" : b("take", "我的录音 B", "Mic", "primary", id)),
         );
+        materialChoice = {
+          target,
+          teacher: target?.teacher,
+          group: target?.group,
+          choices,
+          body: modal.querySelector(".vl-dialog"),
+        };
+        return;
       }
       case "takeAsRef":
-      case "take":
-        return use(byId(id), op === "takeAsRef");
+      case "take": {
+        const selection = materialChoice;
+        const target = L.materialTarget();
+        const ref = op === "takeAsRef";
+        const clip = selection?.choices.find(
+          (t) => t.id === id && t.slot === (ref ? "A" : "B"),
+        );
+        if (
+          !clip ||
+          !modal.open ||
+          !selection.body.isConnected ||
+          selection.target !== target ||
+          selection.teacher !== target?.teacher ||
+          selection.group !== target?.group
+        )
+          throw Error("练习已变化，请重新选择素材。");
+        materialChoice = null;
+        return use(byId(id), ref, clip);
+      }
       case "play": {
         const clip = clipList(id, c);
         return L.playTracks([clip]);

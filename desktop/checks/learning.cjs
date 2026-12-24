@@ -1157,6 +1157,60 @@ for (const shelf of ["library", "refs"])
       }),
   );
 
+for (const [role, via] of [
+  ["B", "player"],
+  ["A", "row"],
+])
+  test(
+    "bringing a classroom trim back from the " +
+      via +
+      " does not widen the submitted " +
+      role,
+    opts,
+    () =>
+      lesson(async ({ p, click, check, wait, idle }) => {
+        const original = await p.evaluate((slot) => {
+          const c = Learn.create({ teacher: "general" });
+          const clip = Learn.pickClip(c, {
+            ...Learn.clip(recordings()[0], slot === "A"),
+            from: 0.5,
+            to: 2.5,
+          });
+          render();
+          return clip;
+        }, role);
+        await p.getByRole("button", { name: "录音库", exact: true }).click();
+        await p.keyboard.press(role.toLowerCase());
+        await wait(() => !!Learn.playing);
+        await p.keyboard.press("Space");
+        if (via === "player")
+          await p.locator("#sticky [data-action=learn-pick]").click();
+        else {
+          await p
+            .locator(
+              '.take[data-id="' + original.id + '"] [data-action=options]',
+            )
+            .click();
+          await p.locator("dialog [data-action=learn-pick]").click();
+        }
+        const options = await p.getByRole("dialog").innerText();
+        await click(role === "B" ? "take" : "takeAsRef");
+        await click("preview");
+        const preview = await p.getByRole("dialog").innerText();
+        await click("send");
+        await idle();
+        assert.equal(await p.evaluate(() => packetPCM.length), 96000);
+        assert(
+          options.includes("0.5 – 2.5 秒") && preview.includes("0.5 – 2.5 秒"),
+        );
+        await check(() => Learn.here.takes.length === 1 && calls.length === 1);
+        assert.equal(
+          await p.evaluate(() => Learn.visible(Learn.here).clips[0].key),
+          original.key,
+        );
+      }),
+  );
+
 test(
   "library shortcuts play each exact classroom trim even for a single source",
   opts,
