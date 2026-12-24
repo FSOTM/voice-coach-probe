@@ -3034,6 +3034,27 @@ for (const restart of [false, true])
         await p.reload();
         await wait(() => window.report?.ready);
         assert.deepEqual(await pair(), original);
+        if (restart) {
+          // 2.0.1 stored only the current turn and task. Its last log
+          // entry can still be the other audio used in a side question.
+          await p.evaluate(async () => {
+            const s = Learn.strand(Learn.here);
+            delete s.lastPlayback;
+            delete s.lastBoard;
+            await Learn.store(Learn.here);
+          });
+          await p.reload();
+          await wait(() => window.report?.ready);
+          assert.deepEqual(await pair(), original);
+          await decide({ action: "reply", task: "" });
+          await say("继续解释原来的对比");
+          await idle();
+          await check(() => !calls[0].lengths.length);
+          assert.deepEqual(await pair(), original);
+          await p.reload();
+          await wait(() => window.report?.ready);
+          assert.deepEqual(await pair(), original);
+        }
       }),
   );
 

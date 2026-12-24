@@ -266,6 +266,20 @@ const Learn = (() => {
       c.goalOwner = c.materialOwner = c.owner;
       delete c.owner;
     }
+    // Resolve the visible 2.0.1 pair before a new answer changes s.last.
+    // The last entry in the log may be a side question the user left.
+    for (const [teacher, s] of Object.entries(c.threads)) {
+      if (s.lastPlayback !== undefined) continue;
+      const prior = [s.last, s.task]
+        .map((id) => c.log.find((e) => e.id === id && e.teacher === teacher))
+        .find(
+          (e) =>
+            e?.group === c.group &&
+            (e.status === "done" || e.adopted) &&
+            e.clips.length,
+        );
+      if (prior) s.lastPlayback = prior.id;
+    }
     for (const e of c.log)
       if (["pending", "sending"].includes(e.status)) {
         e.status = "interrupted";
