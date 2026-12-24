@@ -2930,6 +2930,12 @@ for (const question of ["reference", "B", "legacy B"])
           });
           render();
         }, reference);
+        if (question === "B") {
+          // Reconfirm the same pending B. Nothing has been set aside yet.
+          await p.getByRole("button", { name: "录音库", exact: true }).click();
+          await p.locator("#sticky [data-action=learn-pick]").click();
+          await click("take");
+        }
         await decide({ action: "reply", task: "" });
         await say("单独说说这一段");
         await idle();

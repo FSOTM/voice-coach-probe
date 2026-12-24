@@ -402,7 +402,9 @@
     if (clip.key && L.bundled(clip)) clip = { ...clip, slot: "A" };
     const s = L.strand(c);
     const shot = L.takeFor(c, clip, origin);
-    if (shot.slot === "B") L.keepLocalTake(c);
+    const previous = s.tray.find((t) => t.slot === shot.slot);
+    if (shot.slot === "B" && previous && previous.key !== shot.key)
+      L.keepLocalTake(c);
     L.addTake(c, shot);
     L.placeInTray(s, shot);
     s.notice = "";
