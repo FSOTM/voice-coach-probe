@@ -342,7 +342,7 @@ test(
     }),
 );
 
-for (const scenario of ["long", "missing side"])
+for (const scenario of ["long", "missing side", "pending duration"])
   test(
     "courseware still opens after setting aside a " + scenario + " recording",
     opts,
@@ -351,10 +351,18 @@ for (const scenario of ["long", "missing side"])
         await decide({ action: "record" });
         await say("先用文字练习", "#learnGoal");
         await idle();
-        await p.evaluate(async (long) => {
+        await p.evaluate((scenario) => {
           const c = Learn.here;
           const [first, second] = recordings();
-          if (long) {
+          if (scenario === "pending duration") {
+            // The background waveform has not supplied a duration yet.
+            first.duration = 0;
+            stats.delete(first.id);
+            const read = decode;
+            decode = (t) =>
+              t.id === first.id ? new Promise(() => {}) : read(t);
+          }
+          if (scenario === "long") {
             const buffer = new AudioBuffer({
               numberOfChannels: 1,
               length: 121 * 24000,
@@ -365,10 +373,10 @@ for (const scenario of ["long", "missing side"])
             stats.delete(first.id);
           }
           Learn.pickClip(c, Learn.clip(first));
-          if (!long)
+          if (scenario === "missing side")
             Learn.pickClip(c, { ...Learn.clip(second), from: 0.5, to: 1.5 });
           render();
-        }, scenario === "long");
+        }, scenario);
         await click("remove", "B");
         if (scenario === "missing side") {
           await p.evaluate(() => {
@@ -394,7 +402,9 @@ for (const scenario of ["long", "missing side"])
           await p.evaluate(() =>
             board.action.document.tracks.map((t) => [t.slot, t.duration]),
           ),
-          scenario === "long" ? [] : [["B", 1]],
+          scenario === "long"
+            ? []
+            : [["B", scenario === "pending duration" ? 3.5 : 1]],
         );
         if (scenario === "long")
           await check(

@@ -30,10 +30,16 @@
     const item = byId(clip.id);
     if (!item || unreadableTakes.has(clip.id)) return false;
     const duration =
-      decodedEnds.get(clip.id) ?? stats.get(clip.id)?.duration ?? item.duration;
-    const end =
-      clip.to == null ? duration : Math.min(clip.to, duration || Infinity);
-    return L.validRange(clip.from, end);
+      decodedEnds.get(clip.id) ??
+      stats.get(clip.id)?.duration ??
+      (item.duration || null);
+    // Compressed imports can report zero until decoded. The board checks
+    // the actual samples when opening, independently for each track.
+    if (duration == null && clip.to == null) return true;
+    return L.validRange(
+      clip.from,
+      Math.min(clip.to ?? Infinity, duration ?? Infinity),
+    );
   };
   L.clip = (t, ref = false) => ({
     id: t.id,
