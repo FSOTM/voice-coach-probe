@@ -48,9 +48,15 @@
   L.localClips = (c) => L.ordered(localSelection(c));
   // A picker edits the next turn, not the immutable request currently in
   // flight. Even for the same source file the two ranges may differ.
-  L.materialTrack = (c, slot) =>
-    L.strand(c).tray.find((t) => t.slot === slot) ||
-    L.localClips(c).find((t) => t.slot === slot);
+  L.materialTrack = (c, slot) => {
+    const inSlot = (t) => t.slot === slot;
+    const staged = L.strand(c).tray;
+    const track = staged.find(inSlot) || localSelection(c).find(inSlot);
+    // Staging B hides A in the composer (and vice versa). Keep its saved
+    // bounds available in the picker without attaching it automatically.
+    if (track || !staged.length || L.reviewing()) return track;
+    return L.playbackTurn(c)?.clips.find(inSlot);
+  };
   function localSelection(c) {
     const pending = L.pendingEntry(c);
     if (pending && L.busy.selected.length && !L.busy.detached)

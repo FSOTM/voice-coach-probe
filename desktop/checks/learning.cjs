@@ -1211,6 +1211,54 @@ for (const [role, via] of [
       }),
   );
 
+for (const order of ["BA", "AB"])
+  test(
+    "reselecting both saved classroom excerpts from the library in order " +
+      order,
+    opts,
+    () =>
+      lesson(async ({ p, click, wait, idle, decide }) => {
+        const id = await p.evaluate(() => {
+          const c = Learn.create({ teacher: "general" });
+          const item = recordings()[0];
+          Learn.pickClip(c, { ...Learn.clip(item, true), from: 0.5, to: 2.5 });
+          Learn.pickClip(c, { ...Learn.clip(item), from: 1, to: 2.25 });
+          render();
+          return item.id;
+        });
+        await decide({ action: "compare" });
+        await click("send");
+        await idle();
+        await p.reload();
+        await wait(() => window.report?.ready);
+        for (const slot of order) {
+          await p.getByRole("button", { name: "录音库", exact: true }).click();
+          await p
+            .locator('.take[data-id="' + id + '"] [data-action=options]')
+            .click();
+          await p.locator("dialog [data-action=learn-pick]").click();
+          await click(slot === "A" ? "takeAsRef" : "take");
+          if (slot === order[0])
+            assert.equal(await p.locator(".vl-track").count(), 1);
+        }
+        await click("preview");
+        const preview = await p.getByRole("dialog").innerText();
+        await click("send");
+        await idle();
+        const sent = await p.evaluate(() =>
+          Object.fromEntries(
+            calls[0].lesson.turn.attached.map((slot, i) => [
+              slot,
+              calls[0].lengths[i],
+            ]),
+          ),
+        );
+        assert.deepEqual(sent, { A: 96000, B: 60000 });
+        assert.match(preview, /0\.5 – 2\.5 秒/);
+        assert.match(preview, /1 – 2\.25 秒/);
+      }),
+  );
+
 for (const when of ["before", "after"])
   test(
     "staged trim beats the older audio in a pending question " +
