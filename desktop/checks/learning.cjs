@@ -4901,6 +4901,39 @@ for (const selection of [
 }
 
 test(
+  "a waveform decoded after a size change uses the current dimensions",
+  opts,
+  () =>
+    lesson(async ({ p }) => {
+      const sized = await p.evaluate(async () => {
+        const t = items.find((t) => t.source === "电脑");
+        const fresh = { ...t, id: crypto.randomUUID() };
+        items.push(fresh);
+        navigate("library");
+        const c = document.querySelector(
+          `.take canvas[data-wave="${fresh.id}"]`,
+        );
+        const pending = decoding.get(fresh.id);
+        if (!c || !pending || stats.has(fresh.id))
+          throw Error("Expected pending audio");
+        const before = c.clientWidth;
+        // Resize within this task, before the decoded waveform can be painted.
+        c.style.width = "73px";
+        c.style.height = "23px";
+        await pending;
+        await new Promise(requestAnimationFrame);
+        return (
+          c.isConnected &&
+          c.clientWidth !== before &&
+          c.width === Math.round(c.clientWidth * devicePixelRatio) &&
+          c.height === Math.round(c.clientHeight * devicePixelRatio)
+        );
+      });
+      assert(sized, "Decoded waveform should use the new size");
+    }),
+);
+
+test(
   "library redraw sizes all waveforms before changing their backing stores",
   opts,
   () =>

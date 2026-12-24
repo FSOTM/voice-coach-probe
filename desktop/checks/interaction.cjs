@@ -671,10 +671,14 @@ const tone = require("./tone.cjs");
       let queries = 0;
       receipt = async () => {
         const m = await original();
-        if (++queries === 2) {
+        if (++queries === 1) {
+          window.waitingRows = document.querySelector(".takebox");
+          window.waitingWaves = ["A", "B"].map((letter) =>
+            document.querySelector(`.lane.${letter} canvas.wave`),
+          );
+        } else if (queries === 2) {
           window.confirmStatus =
             document.getElementById("guideStatus").textContent;
-          window.waitingRows = document.querySelector(".takebox");
           feed(activeRecordingLesson());
           receipt = original;
         }
@@ -687,11 +691,12 @@ const tone = require("./tone.cjs");
         () =>
           waitingRows?.isConnected &&
           waitingRows === document.querySelector(".takebox") &&
+          waitingWaves.every((c) => c?.isConnected) &&
           $("guideStatus").textContent === "等待新录音 · 手机和电脑" &&
           document.querySelector(".objective small").textContent ===
             guideStatus(),
       ),
-      "Confirming the phone should not replace the recording list",
+      "Preparing and confirming the phone should preserve the list and both tracks",
     );
     await p.evaluate(() => {
       window.holdUploads = false;
