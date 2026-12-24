@@ -19,6 +19,51 @@ struct Bridge {
 
 // One outstanding frame. Never replay a request after a partial write or a timeout.
 static BRIDGE: Mutex<Option<Bridge>> = Mutex::new(None);
+// A cancellation must not wait behind the blocking turn it is meant to interrupt.
+// A request id binds it to exactly one frame, even after switching teachers.
+struct Flight {
+    id: String,
+    writer: Option<mpsc::Sender<Vec<u8>>>,
+    cancelled: bool,
+}
+static FLIGHT: Mutex<Option<Flight>> = Mutex::new(None);
+pub struct Reservation;
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        if let Ok(mut slot) = FLIGHT.lock() {
+            *slot = None;
+        }
+    }
+}
+pub fn reserve(id: &str) -> Res<Reservation> {
+    let mut slot = FLIGHT.lock().map_err(err)?;
+    if slot.is_some() {
+        return Err("本机拦截：老师正在处理上一条消息".into());
+    }
+    *slot = Some(Flight {
+        id: id.to_string(),
+        writer: None,
+        cancelled: false,
+    });
+    Ok(Reservation)
+}
+#[tauri::command]
+pub fn coach_cancel(id: String) -> Res<bool> {
+    let mut slot = FLIGHT.lock().map_err(err)?;
+    let Some(f) = slot.as_mut().filter(|f| f.id == id) else {
+        return Ok(false);
+    };
+    if f.cancelled {
+        return Ok(true);
+    }
+    f.cancelled = true;
+    if let Some(tx) = &f.writer {
+        let mut frame = serde_json::to_vec(&serde_json::json!({"cancel":id})).map_err(err)?;
+        frame.push(b'\n');
+        tx.send(frame).map_err(|_| LOST)?;
+    }
+    Ok(true)
+}
 const LOST: &str = "课堂连接中断，请检查 WSL 和 Codex 后重新预览。";
 
 impl Bridge {
@@ -84,11 +129,21 @@ impl Bridge {
         let forget = packet.get("forget").is_some();
         let mut frame = serde_json::to_vec(&packet).map_err(err)?;
         frame.push(b'\n');
-        self.input
-            .as_ref()
-            .ok_or(LOST)?
-            .send(frame)
-            .map_err(|_| LOST)?;
+        let tx = self.input.as_ref().ok_or(LOST)?;
+        if packet["lesson"]["protocol"] == "studio.v2" {
+            let mut slot = FLIGHT.lock().map_err(err)?;
+            let f = slot
+                .as_mut()
+                .filter(|f| packet["lesson"]["requestId"] == f.id)
+                .ok_or(LOST)?;
+            if f.cancelled {
+                return Ok(serde_json::json!({"error":"本机拦截：本轮已取消。","ended":true}));
+            }
+            tx.send(frame).map_err(|_| LOST)?;
+            f.writer = Some(tx.clone());
+        } else {
+            tx.send(frame).map_err(|_| LOST)?;
+        }
         let result = self
             .replies
             .recv_timeout(Duration::from_secs(135))

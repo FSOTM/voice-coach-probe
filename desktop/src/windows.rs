@@ -196,6 +196,15 @@ async fn coach_ask(
         return Err("缺少教学请求".into());
     };
     let mut packet = voicelink_studio::coach_packet(bytes)?;
+    let reservation = if packet["lesson"]["protocol"] == "studio.v2" {
+        Some(crate::coach::reserve(
+            packet["lesson"]["requestId"]
+                .as_str()
+                .ok_or("课堂编号无效")?,
+        )?)
+    } else {
+        None
+    };
     if let Some(source) = packet
         .as_object_mut()
         .and_then(|obj| obj.remove("guidedSource"))
@@ -205,9 +214,12 @@ async fn coach_ask(
             .await
             .map_err(|e| format!("本机拦截：{e}"))?;
     }
-    tauri::async_runtime::spawn_blocking(move || crate::coach::run(packet))
-        .await
-        .map_err(err)?
+    tauri::async_runtime::spawn_blocking(move || {
+        let _flight = reservation;
+        crate::coach::run(packet)
+    })
+    .await
+    .map_err(err)?
 }
 #[tauri::command]
 fn measurement_cache(state: State<'_, Studio>) -> Res<Value> {
@@ -446,6 +458,7 @@ pub fn run() {
             coach_read,
             coach_save,
             coach_ask,
+            crate::coach::coach_cancel,
             guide_ready,
             coach_forget,
             measure_audio,

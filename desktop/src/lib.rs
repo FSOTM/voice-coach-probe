@@ -40,6 +40,58 @@ fn single_receipt(value: &str) -> bool {
         && digest.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+// Validate v2 scopes before encoding any audio. A tool sees only approved slots
+// in this frame. The duration is that of the selected PCM segment, not its file.
+fn validate_adaptive(lesson: &Value, sizes: &[usize], automatic: bool) -> Res<()> {
+    let invalid = "课堂资料、轨道或片段范围不一致";
+    let turn = &lesson["turn"];
+    let attached = turn["attached"].as_array().ok_or(invalid)?;
+    let tracks = lesson["resources"]["tracks"].as_array().ok_or(invalid)?;
+    if !lesson["requestId"]
+        .as_str()
+        .is_some_and(|s| s.len() == 36 && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
+        || !lesson["profile"].is_object()
+        || !turn["student"].is_string()
+        || !lesson["resources"]["pages"]
+            .as_array()
+            .is_some_and(|p| p.len() <= 32)
+        || tracks.len() > 2
+        || attached.len() != sizes.len()
+        || lesson.get("带练补充").is_some()
+        || (automatic && (attached.len() != 1 || attached[0] != "B"))
+    {
+        return Err(invalid.into());
+    }
+    for (i, item) in tracks.iter().enumerate() {
+        let slot = &item["slot"];
+        let duration = item["duration"].as_f64().ok_or(invalid)?;
+        if !matches!(slot.as_str(), Some("B" | "A"))
+            || tracks[..i].iter().any(|t| t["slot"] == *slot)
+            || !(0.1..=120.).contains(&duration)
+            || item.get("measurement").is_some_and(|m| {
+                !m["duration"]
+                    .as_f64()
+                    .is_some_and(|d| (d - duration).abs() < 0.001)
+            })
+        {
+            return Err(invalid.into());
+        }
+    }
+    for (i, slot) in attached.iter().enumerate() {
+        if attached[..i].contains(slot)
+            || !tracks.iter().any(|t| {
+                t["slot"] == *slot
+                    && t["duration"]
+                        .as_f64()
+                        .is_some_and(|d| (d * 48000. - sizes[i] as f64).abs() < 1.)
+            })
+        {
+            return Err(invalid.into());
+        }
+    }
+    Ok(())
+}
+
 // IPC carries a JSON envelope, then current audio and up to two approved historical takes.
 pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
     use base64::{engine::general_purpose::STANDARD, Engine};
@@ -78,6 +130,20 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
         return Err("课堂标识无效".into());
     }
     let history = header.history_count;
+    if header.lesson["protocol"] == "studio.v2" {
+        if history != 0
+            || (header.session.key.is_empty()
+                && (header.lesson["要求原会话"] == true
+                    || header.lesson.get("continuation").is_some()))
+        {
+            return Err("独立提问不附带旧会话或历史录音".into());
+        }
+        validate_adaptive(
+            &header.lesson,
+            &header.lengths,
+            header.guided_source.is_some(),
+        )?;
+    }
     if let Some(extra) = header.lesson.get("带练补充") {
         let rounds = extra["原音轮次"].as_array().ok_or("缺少历史轮次")?;
         let feedback = extra["反馈"].as_array().ok_or("缺少补充反馈范围")?;
@@ -520,6 +586,31 @@ fn is_audio(p: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn teacher_can_only_receive_the_selected_segment() {
+        let mut payload = json!({
+            "protocol":"studio.v2","profile":{"name":"test"},
+            "requestId":"11111111-2222-3333-4444-555555555555",
+            "resources":{"pages":[],"tracks":[{"slot":"B","duration":0.5,"measurement":{"duration":0.5}}]},
+            "turn":{"student":"check","attached":["B"]}
+        });
+        let frame = |data: &Value, size: usize| {
+            let meta = json!({"lesson":data,"session":{"teacher":"example","key":"key"},
+              "guidedSource":"mic","lengths":[size]})
+            .to_string();
+            let mut buf = (meta.len() as u32).to_le_bytes().to_vec();
+            buf.extend(meta.as_bytes());
+            buf.resize(buf.len() + size, 0);
+            buf
+        };
+        assert!(coach_packet(&frame(&payload, 24000)).is_ok());
+        assert!(coach_packet(&frame(&payload, 48000)).is_err());
+        payload["turn"]["attached"] = json!(["A"]);
+        assert!(coach_packet(&frame(&payload, 24000)).is_err());
+        payload["turn"]["attached"] = json!(["B"]);
+        payload["resources"]["tracks"][0]["measurement"]["duration"] = json!(2.);
+        assert!(coach_packet(&frame(&payload, 24000)).is_err());
+    }
     #[test]
     fn coach_reply_after_login_banner() {
         assert!(coach_result(b"welcome\r\n{}\r\n \r\n").is_ok());
