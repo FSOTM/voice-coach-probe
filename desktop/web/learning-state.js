@@ -293,14 +293,17 @@ const Learn = (() => {
           .slice(0, history.indexOf(task))
           .findLast((e) => e.clips.length);
         const local = L.initialPair({ ...c, teacher }, task);
-        // Do not let an inherited reference displace attempts made for
-        // this task after the earlier submission.
-        const practiced = local.some(
-          (t) =>
-            t.at > task.at &&
-            !history.some((e) => e.clips.some((clip) => clip.key === t.key)),
-        );
-        if (linked?.board && linked.clips.length) task.playbackFrom = linked.id;
+        // Text-only turns can follow local practice. Only the last
+        // actual audio turn can establish an older comparison.
+        const practiced =
+          previous &&
+          local.some(
+            (t) =>
+              t.at > previous.at &&
+              !history.some((e) => e.clips.some((clip) => clip.key === t.key)),
+          );
+        if (!practiced && linked?.board && linked.clips.length)
+          task.playbackFrom = linked.id;
         else if (!practiced && previous?.clips.some((t) => t.slot === "A"))
           task.playbackFrom = previous.id;
         // Freeze the teacher's local takes before a later side question

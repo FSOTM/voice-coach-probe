@@ -3519,10 +3519,12 @@ for (const withTake of [true, false])
         );
       }),
   );
-for (const newer of [false, true])
+for (const newer of ["", "direct", "record", "finish"])
   test(
     "upgrading a 2.0.1 cold text task retains " +
-      (newer ? "two newer local attempts" : "its two earlier learner attempts"),
+      (newer
+        ? "two newer local attempts via " + newer
+        : "its two earlier learner attempts"),
     opts,
     () =>
       lesson(async ({ p, check, click, wait, say, decide, idle }) => {
@@ -3559,6 +3561,16 @@ for (const newer of [false, true])
             render();
           });
           await click("remove", "B");
+          if (newer !== "direct") {
+            await decide({ action: newer, html: "" });
+            await say("刚才自己练了两遍");
+            await idle();
+            await check(
+              () =>
+                !Learn.task(Learn.here).clips.length &&
+                !calls.at(-1).lengths.length,
+            );
+          }
         }
         const original = await p.evaluate(async () => {
           const c = Learn.here,
