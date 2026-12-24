@@ -25,6 +25,10 @@ document.querySelector('#play').onclick=()=>VL.play('B',+input.value,1.5);
 document.querySelector('#answer').onclick=()=>VL.submit('选第二遍');
 VL.submit("must not send");
 VL.play("B");
+addEventListener("load", () => {
+  parent.postMessage(JSON.stringify({kind:"answer",text:"no click"}),"*");
+  parent.postMessage(JSON.stringify({kind:"play",slot:"B",start:0,end:1}),"*");
+});
 </script>`;
 
 test("lesson surface restores interaction state and never replays on open", async () => {
@@ -55,6 +59,7 @@ test("lesson surface restores interaction state and never replays on open", asyn
       const f = p.frameLocator("iframe");
       await f.locator("#play").waitFor({ timeout: 5000 });
       await waitFor(p, () => events.some((e) => e.kind === "ready"));
+      await waitFor(p, () => events.some((e) => e.kind === "alive"));
       assert.equal(await f.locator("#caption").textContent(), "B");
       assert.equal(
         await f.locator("#time").inputValue(),
@@ -82,6 +87,15 @@ test("lesson surface restores interaction state and never replays on open", asyn
       assert.deepEqual(
         messages.filter((e) => e.kind === "answer"),
         [{ kind: "answer", text: "选第二遍" }],
+      );
+      // Removing the inner document must stop the native watchdog heartbeat.
+      await p.evaluate(() => document.querySelector("iframe").remove());
+      await p.waitForTimeout(100);
+      await p.evaluate(() => (window.events = []));
+      await p.waitForTimeout(1100);
+      assert.equal(
+        await p.evaluate(() => events.some((e) => e.kind === "alive")),
+        false,
       );
       assert.deepEqual(network, []);
       await p.close();
