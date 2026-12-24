@@ -2879,3 +2879,27 @@ test(
       );
     }),
 );
+
+test(
+  "exploration explains online use and sends the same idea that was previewed",
+  opts,
+  () =>
+    lesson(async ({ p, click, check, idle }) => {
+      await p.fill("#learnGoal", "寻找一个入门的练法");
+      await click("homeScope");
+      await check(
+        () => modal.textContent.includes("寻找一个入门的练法") && !calls.length,
+      );
+      await p.keyboard.press("Escape");
+      const text = await p.locator(".vl-landing .vl-caption").textContent();
+      await click("explore");
+      await idle();
+      await check(
+        () =>
+          calls.length === 1 &&
+          calls[0].lesson.turn.student === "寻找一个入门的练法" &&
+          !calls[0].lengths.length,
+      );
+      assert.match(text, /开始练习.*还没想好.*Codex/);
+    }),
+);
