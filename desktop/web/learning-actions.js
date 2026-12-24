@@ -563,7 +563,12 @@
       case "inspect": {
         const b = clipList("B", c) || clipList("A", c),
           a = clipList("A", c);
-        L.inspected = { a: prefs.a, b: prefs.b, picked };
+        L.inspected = {
+          a: prefs.a,
+          b: prefs.b,
+          picked,
+          view: L.captureRoomView(c),
+        };
         picked = prefs.b = b.id;
         prefs.a = a?.id !== b.id ? a?.id || "" : "";
         return navigate("analysis");

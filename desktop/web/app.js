@@ -476,7 +476,7 @@ function settings() {
  <section class="card pad"><h2>本地工作区</h2><div class="setting"><p>原音和索引均保存在本机。关闭窗口后应用留在系统托盘，双击桌面快捷方式可再次打开。要完全退出，请使用托盘菜单。</p></div>
 <div class="legend">${esc(home)}</div><div class="row" style="margin-top:14px">${button("reveal", "打开录音文件夹", "FolderOpen", "outline")}${button("sync", "同步历史录音", "RefreshCw", "outline")}</div></section></div>`;
 }
-function render(reset = false) {
+function render(reset = false, lessonView = null) {
   // A full render already includes every recording received so far.
   // Don't replace a newly displayed control on the next empty phone scan.
   libraryRefreshPending = false;
@@ -485,7 +485,7 @@ function render(reset = false) {
     prefs.friend ? "friend" : "",
     prefs.dark ? "dark" : "",
   ].join(" ");
-  if (page === "learn") return Learn.render(reset);
+  if (page === "learn") return Learn.render(reset, lessonView);
   $("app").className = prefs.collapse ? "compact" : prefs.wide ? "wide" : "";
   $("app").innerHTML = shell();
   $("main").innerHTML = {
@@ -520,6 +520,7 @@ function endInspection() {
 }
 function navigate(name, selection) {
   if (!pages[name] && name !== "learn") return;
+  const lessonView = name === "learn" ? Learn.inspected?.view : null;
   if (page === "learn" && name !== "learn") Learn.leave();
   if (Learn.inspected && !["analysis", "growth"].includes(name)) {
     endInspection();
@@ -550,7 +551,7 @@ function navigate(name, selection) {
   search = "";
   filter = "全部";
   $("modal").close();
-  render(true);
+  render(true, lessonView);
 }
 function chooseLesson(key) {
   if (guide && guide.course === key && guide.id === school.active)

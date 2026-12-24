@@ -2863,6 +2863,180 @@ test(
     }),
 );
 test(
+  "return from analysis keeps the visible question, caret, details and submit button in a short window",
+  opts,
+  () =>
+    lesson(
+      async ({ p, click, wait, decide, say, idle, check }) => {
+        await decide({
+          message: "先用平时的语气说一遍，再给刚回家的朋友留一条语音。".repeat(
+            4,
+          ),
+          task: "只改一个地方，结尾多等一会儿，给对方回应的时间。",
+          evidence: "听最后半句和收尾。".repeat(6),
+        });
+        await say("想让朋友知道我是在关心他，而不是查岗", "#learnGoal");
+        await idle();
+        await click("mic");
+        await wait(() => !!recorder);
+        await p.click("[data-action=record]");
+        await idle();
+        await p.getByText("老师的判断依据", { exact: true }).click();
+        await p.fill("#studentText", "尾音变了吗？这次想只听收尾。");
+        await p.evaluate(() => {
+          $("studentText").setSelectionRange(2, 6);
+          $("main").scrollTop = $("main").scrollHeight;
+          window.beforeDetail = {
+            y: $("main").scrollTop,
+            id: Learn.current().id,
+            take: Learn.strand(Learn.here).tray[0].id,
+          };
+        });
+        await check(() => beforeDetail.y > 90);
+        await click("inspect");
+        await p.click('aside [data-id="growth"]');
+        await p.locator("main").getByText("返回练习室").click();
+        await check(() => {
+          const field = $("studentText"),
+            main = $("main");
+          const button = document.querySelector(
+            ".vl-controls [data-action=learn-send]",
+          );
+          const visible = (el) =>
+            el.getBoundingClientRect().top >=
+              main.getBoundingClientRect().top &&
+            el.getBoundingClientRect().bottom <= innerHeight + 1;
+          return (
+            field.value === "尾音变了吗？这次想只听收尾。" &&
+            field.selectionStart === 2 &&
+            field.selectionEnd === 6 &&
+            document.querySelector(".vl-teaching details").open &&
+            Math.abs(main.scrollTop - beforeDetail.y) < 2 &&
+            visible(field) &&
+            visible(button) &&
+            !Learn.inspected &&
+            Learn.current().id === beforeDetail.id &&
+            Learn.strand(Learn.here).tray[0].id === beforeDetail.take &&
+            calls.length === 1 &&
+            !Learn.enabled(Learn.here)
+          );
+        });
+      },
+      { w: 880, h: 600 },
+    ),
+);
+
+test(
+  "return from analysis after resizing reveals the pending controls with and without a draft",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, idle, wait, decide, check }) => {
+      await decide({
+        message: "说到最后一个字时稍微慢一点，再听一次。".repeat(6),
+        task: "想象朋友就在旁边。".repeat(4),
+      });
+      await say("上台汇报的结束语", "#learnGoal");
+      await idle();
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      for (const draft of ["", "第二遍有没有更稳？"]) {
+        await p.setViewportSize({ width: 1320, height: 1080 });
+        await p.fill("#studentText", draft);
+        await click("inspect");
+        await p.setViewportSize({ width: 880, height: 600 });
+        await p.locator("main").getByText("返回练习室").click();
+        await check(() => {
+          const button = document.querySelector(
+            ".vl-controls [data-action=learn-send]",
+          );
+          const editor = $("studentText");
+          return (
+            button.getBoundingClientRect().bottom <= innerHeight + 1 &&
+            (!editor.value ||
+              editor.getBoundingClientRect().bottom <= innerHeight + 1) &&
+            calls.length === 1 &&
+            !Learn.inspected
+          );
+        });
+        assert.equal(await p.locator("#studentText").inputValue(), draft);
+      }
+    }),
+);
+
+test(
+  "return from analysis does not center a board over the question",
+  opts,
+  () =>
+    lesson(
+      async ({ p, click, wait, decide, say, idle, check }) => {
+        await decide({
+          action: "interact",
+          html: "<button>练习一次</button>",
+          message: "先听，再对比。".repeat(12),
+        });
+        await say("停顿怎么练", "#learnGoal");
+        await idle();
+        await click("materials");
+        await click("browse");
+        await click("pick");
+        await click("take");
+        await p.fill("#studentText", "想问一下刚才的课件");
+        await click("inspect");
+        await p.click('aside [data-action="learn-return"]');
+        await wait(() => !!$("boardHost"));
+        await check(
+          () =>
+            $("studentText").getBoundingClientRect().bottom <=
+              innerHeight + 1 &&
+            $("studentText").value === "想问一下刚才的课件" &&
+            Learn.current().takes.length === 1 &&
+            !Learn.enabled(Learn.current()) &&
+            !Learn.inspected &&
+            calls.length === 1,
+        );
+      },
+      { w: 880, h: 600 },
+    ),
+);
+
+test(
+  "return from analysis leaves the phone grant paused and a new arrival unsubmitted",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, wait, idle, check }) => {
+      await say("我要练对话", "#learnGoal");
+      await idle();
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await click("send");
+      await idle();
+      await click("auto");
+      await click("enable", "phone");
+      await wait(() => Learn.armed(Learn.here));
+      await click("inspect");
+      await p.evaluate(async () => {
+        window.laterId = feed();
+        await sync();
+      });
+      await click("return");
+      await check(
+        () =>
+          page === "learn" &&
+          !Learn.enabled(Learn.here) &&
+          Learn.newest === laterId &&
+          !Learn.strand(Learn.here).tray.length &&
+          Learn.here.takes.length === 1 &&
+          calls.length === 2 &&
+          !Learn.busy,
+      );
+    }),
+);
+
+test(
   "analysis to trends retains the studio selection and restores classic tracks only on return",
   opts,
   () =>

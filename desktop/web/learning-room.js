@@ -337,7 +337,53 @@
      }
     </div>`;
   }
-  L.render = (reset) => {
+  // Only transient layout state crosses an analysis detour. The lesson
+  // remains the source of truth for the draft, recordings and teacher.
+  L.captureRoomView = (c) => {
+    const field = $("studentText");
+    return {
+      slot: L.slot(c),
+      group: c.group,
+      last: L.strand(c).last,
+      scroll: $("main").scrollTop,
+      expanded: !!document.querySelector(".vl-teaching details[open]"),
+      range: field && [
+        field.selectionStart,
+        field.selectionEnd,
+        field.selectionDirection,
+      ],
+      textScroll: field?.scrollTop,
+    };
+  };
+  function restoreRoomView(view) {
+    const c = L.current();
+    if (!view || !c || view.slot !== L.slot(c) || view.group !== c.group)
+      return false;
+    const main = $("main"),
+      field = $("studentText"),
+      s = L.strand(c);
+    if (s.last === view.last) {
+      if (view.expanded)
+        document
+          .querySelector(".vl-teaching details")
+          ?.setAttribute("open", "");
+      if (field && view.range) {
+        field.setSelectionRange(...view.range);
+        field.scrollTop = view.textScroll;
+      }
+    }
+    main.scrollTop = view.scroll;
+    // Keep the previous reading position when it still fits. If the window
+    // shrank, reveal the pending action without focusing or submitting it.
+    const target = field?.value.trim()
+      ? field.closest(".vl-chat")
+      : s.tray.length
+        ? main.querySelector(".vl-controls")
+        : main.querySelector(".vl-sound");
+    target?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    return true;
+  }
+  L.render = (reset, lessonView) => {
     const root = $("app"),
       y = reset ? 0 : $("main")?.scrollTop || 0;
     const editing = document.activeElement;
@@ -369,9 +415,15 @@
       $(id).setSelectionRange(i, j);
     }
     redraw();
+    const restored = restoreRoomView(lessonView);
     L.syncBoard();
     L.refreshPlayback();
-    if ($("boardHost") && reset && !document.querySelector(".vl-reminder"))
+    if (
+      !restored &&
+      $("boardHost") &&
+      reset &&
+      !document.querySelector(".vl-reminder")
+    )
       L.showBoard();
   };
 })(Learn);
