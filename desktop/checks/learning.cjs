@@ -3568,3 +3568,86 @@ for (const kind of ["append", "paste"]) {
       }),
   );
 }
+
+test(
+  "undo and redo restore the source of the text as well as the text itself",
+  opts,
+  () =>
+    lesson(async ({ p, click, check }) => {
+      await p.evaluate(() =>
+        Learn.create({
+          teacher: "actor",
+          goal: "原课",
+          material: "原文",
+          dedicated: true,
+        }),
+      );
+      await p.locator("[data-action=learn-edit]").first().click();
+      await p.fill("#vlText", "我写的新句子");
+      await p.press("#vlText", "Control+z");
+      assert.equal(await p.inputValue("#vlText"), "原文");
+      await p.press("#vlText", "Control+y");
+      assert.equal(await p.inputValue("#vlText"), "我写的新句子");
+      await click("retarget");
+      await click("mentors");
+      await click("select", "song");
+      await check(
+        () =>
+          Learn.material(Learn.here) === "我写的新句子" &&
+          !Learn.goal(Learn.here),
+      );
+    }),
+);
+for (const part of ["goal", "material"]) {
+  test(
+    "another teacher editing " +
+      part +
+      " cannot clear a hidden field on restart",
+    opts,
+    () =>
+      lesson(async ({ p, click, wait }) => {
+        const title = part === "goal";
+        await p.evaluate(() =>
+          Learn.create({
+            teacher: "actor",
+            goal: "原课题",
+            material: "原文内容",
+            dedicated: true,
+          }),
+        );
+        await p.locator("[data-action=learn-edit]").first().click();
+        const field = title ? "#vlGoal" : "#vlText";
+        await p.fill(field, "学生输入");
+        await click("retarget");
+        await click("mentors");
+        await click("select", "song");
+        if (title) await p.locator("[data-action=learn-edit]").first().click();
+        else {
+          await click("materials");
+          await click("text");
+        }
+        await p.fill(field, "学生修改");
+        await click("retarget");
+        await p.evaluate(async () => {
+          await Learn.store(Learn.here);
+        });
+        await p.reload();
+        await wait(() => window.report?.ready);
+        const visible = () =>
+          p.evaluate(() => [
+            Learn.goal(Learn.here),
+            Learn.material(Learn.here),
+          ]);
+        assert.deepEqual(
+          await visible(),
+          title ? ["学生修改", ""] : ["", "学生修改"],
+        );
+        await click("mentors");
+        await click("select", "actor");
+        assert.deepEqual(
+          await visible(),
+          title ? ["学生修改", "原文内容"] : ["原课题", "学生修改"],
+        );
+      }),
+  );
+}

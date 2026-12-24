@@ -232,6 +232,10 @@
   function trackTeacherText(input) {
     if (!input?.value) return;
     const original = input.value.trim();
+    // Native undo may restore either a teacher edit or a student replacement.
+    // Keep provenance only while this editor is open.
+    const sources = new Map([[input.value, true]]);
+    modal.addEventListener("close", () => sources.clear(), { once: true });
     let replacing = false;
     input.dataset.teacherText = "true";
     input.addEventListener("beforeinput", () => {
@@ -239,13 +243,14 @@
         input.selectionStart === 0 && input.selectionEnd === input.value.length;
     });
     input.addEventListener("input", (event) => {
-      if (
-        input.value.includes(original) ||
-        event.inputType?.startsWith("history")
-      )
-        input.dataset.teacherText = "true";
-      else if (replacing || !input.value.trim())
-        delete input.dataset.teacherText;
+      let privateText = !!input.dataset.teacherText;
+      if (event.inputType?.startsWith("history"))
+        privateText = sources.get(input.value) ?? true;
+      else if (input.value.includes(original)) privateText = true;
+      else if (replacing || !input.value.trim()) privateText = false;
+      sources.set(input.value, privateText);
+      if (privateText) input.dataset.teacherText = "true";
+      else delete input.dataset.teacherText;
       replacing = false;
     });
   }

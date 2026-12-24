@@ -328,17 +328,22 @@ const Learn = (() => {
     L.route("room", c);
   };
   L.retarget = (c, goal, material, retained = {}) => {
-    if (goal === L.goal(c) && material === L.material(c)) return;
+    const newGoal = goal !== L.goal(c),
+      newMaterial = material !== L.material(c);
+    if (!newGoal && !newMaterial) return;
     (c.pastGoals ??= {})[c.group] = { goal: c.goal, owner: c.goalOwner };
-    // A private goal and a private source can be replaced independently.
-    // Changed fields from a blank (other teacher's) view belong to the student.
-    if (!goal || (!retained.goal && goal !== L.goal(c))) delete c.goalOwner;
-    if (!material || (!retained.material && material !== L.material(c)))
-      delete c.materialOwner;
+    // Empty fields belonging to another teacher are hidden, not deletions.
+    // Only apply a change to the field the student actually edited.
+    if (newGoal) {
+      if (!goal || !retained.goal) delete c.goalOwner;
+      c.goal = goal;
+    }
+    if (newMaterial) {
+      if (!material || !retained.material) delete c.materialOwner;
+      c.material = material;
+    }
     c.rev++;
     c.group++;
-    c.goal = goal;
-    c.material = material;
     // The old takes, replies and versions stay in the log. Hot model rooms
     // remain usable, but a previous exercise is no longer a comparison baseline.
     for (const s of Object.values(c.threads)) {
