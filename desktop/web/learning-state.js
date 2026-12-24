@@ -76,6 +76,11 @@ const Learn = (() => {
       plans: [],
       memories: [],
     });
+  function rememberStyle(c) {
+    // Adopt the current classic preference once. Later classic edits must
+    // not change a running adaptive teacher's conversation signature.
+    if (c && c.teacher !== "free") L.profile(c.teacher);
+  }
   L.mentorName = (id) => L.getTeacher(id)?.name || "原老师";
   let loading = 0,
     writes = Promise.resolve();
@@ -213,6 +218,7 @@ const Learn = (() => {
     if (d.active && L.catalog.some((s) => s.id === d.active)) {
       try {
         L.here = await load(d.active);
+        rememberStyle(L.here);
         L.screen = L.here.closed ? "summary" : "room";
       } catch {
         L.resumeError =
@@ -236,6 +242,7 @@ const Learn = (() => {
     modal.close();
     L.screen = screen;
     L.here = c;
+    if (screen === "room") rememberStyle(c);
     L.desk.active = ["room", "summary"].includes(screen) && c ? c.id : "";
     L.store();
     if (page === "learn") render(true);
@@ -309,7 +316,9 @@ const Learn = (() => {
   L.retarget = (c, goal, material) => {
     if (goal === L.goal(c) && material === L.material(c)) return;
     (c.pastGoals ??= {})[c.group] = { goal: c.goal, owner: c.owner };
-    if (c.owner && c.owner !== c.teacher) c.owner = c.teacher;
+    // Another teacher or free practice sees blank inputs for a dedicated
+    // exercise. Their replacement text was provided by the student.
+    if (c.owner && c.owner !== c.teacher) delete c.owner;
     c.rev++;
     c.group++;
     c.goal = goal;

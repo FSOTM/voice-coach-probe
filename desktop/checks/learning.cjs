@@ -3121,3 +3121,88 @@ test(
       );
     }),
 );
+
+test(
+  "new student goals from free practice survive a change from dedicated material",
+  opts,
+  () =>
+    lesson(async ({ p, click, check, wait, idle, say }) => {
+      await click("mentors");
+      await click("profile", "actor");
+      await p.locator("dialog summary").first().click();
+      await click("usePage", "0");
+      await p.evaluate(() => (window.oldSource = Learn.here.material));
+      await click("mentors");
+      await click("select", "free");
+      await check(
+        () =>
+          oldSource && !Learn.goal(Learn.here) && !Learn.material(Learn.here),
+      );
+      await click("edit");
+      await p.fill("#vlGoal", "尝试轻轻的呼唤");
+      await p.fill("#vlText", "我自己的文字材料");
+      await click("retarget");
+      await click("join");
+      await p.fill("#studentText", "开始吧");
+      await click("preview");
+      await wait(() => modal.open);
+      const preview = await p.locator("dialog pre").textContent();
+      await click("send");
+      await idle();
+      await check(
+        () =>
+          calls.length === 1 &&
+          calls[0].lesson.turn.goal === "尝试轻轻的呼唤" &&
+          calls[0].lesson.turn.material === "我自己的文字材料" &&
+          !JSON.stringify(calls[0]).includes(oldSource),
+      );
+      assert(
+        preview.includes("尝试轻轻的呼唤") &&
+          preview.includes("我自己的文字材料"),
+      );
+      await click("mentors");
+      await click("select", "song");
+      await say("给点建议");
+      await idle();
+      await check(
+        () =>
+          calls[1].lesson.turn.material === "我自己的文字材料" &&
+          !JSON.stringify(calls[1]).includes(oldSource),
+      );
+    }),
+);
+test(
+  "classic tone changes do not invalidate the adaptive teacher signature",
+  opts,
+  () =>
+    lesson(async ({ p, click, check, wait, idle, say }) => {
+      await click("mentors");
+      await click("select", "actor");
+      await say("试试台词", "#learnGoal");
+      await idle();
+      await check(
+        () => calls[0].lesson.profile.tone === teacherStyles.gentle[1],
+      );
+      await click("menu");
+      await click("classic");
+      await wait(() => page === "studio");
+      await p.locator("[data-action=teacherMenu]").click();
+      await p.locator("[data-action=chooseStyle]").click();
+      await p.locator("[data-action=setStyle][data-id=direct]").click();
+      await check(() => room("actor").style === "direct");
+      await click("return");
+      await say("第二个问题");
+      await idle();
+      await check(
+        () =>
+          calls.length === 2 &&
+          calls[1].session.key === calls[0].session.key &&
+          calls[1].lesson.要求原会话 &&
+          JSON.stringify(calls[1].lesson.profile) ===
+            JSON.stringify(calls[0].lesson.profile),
+      );
+      await click("mentors");
+      await click("profile", "actor");
+      await check(() => $("voiceStyle").value === "gentle");
+    }),
+);
