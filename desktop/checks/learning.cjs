@@ -1116,3 +1116,46 @@ test(
       );
     }),
 );
+
+test(
+  "reflection after a blind answer keeps the controls with that goal only",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, idle, check, wait, decide }) => {
+      await decide({ action: "interact", html: '<input type="range">' });
+      await say("两个收尾听不出区别", "#learnGoal");
+      await idle();
+      await wait(() => !!window.board);
+      await p.evaluate(() =>
+        pendingBoards.push(
+          { kind: "save", state: { from: 0.5, order: [1, 0] } },
+          { kind: "answer", text: "分不出来" },
+        ),
+      );
+      await wait(() => $("studentText").value === "分不出来");
+      await decide({
+        action: "reflect",
+        message: "先听甲，把起点拖到 0.50 秒。",
+        task: "能听出人声在哪一刻消失吗？",
+      });
+      await click("send");
+      await idle();
+      await check(() => !!$("boardHost"));
+      await wait(() => window.board?.action.document.state?.from === 0.5);
+      await check(
+        () =>
+          calls.length === 2 &&
+          !JSON.stringify(calls[1]).includes('"order"') &&
+          Learn.task(Learn.here).advice.action === "reflect",
+      );
+      await decide({ action: "reply", message: "没关系，可以慢慢听。" });
+      await say("还是听不清");
+      await idle();
+      await check(() => Learn.boardTurn(Learn.here)?.board.revision === 1);
+      await p.reload();
+      await wait(() => window.report?.ready && !!window.board);
+      await check(() => window.board.action.document.state.order[0] === 1);
+      await p.evaluate(() => Learn.retarget(Learn.here, "不用台词练习", ""));
+      await check(() => !$("boardHost") && !Learn.boardTurn(Learn.here));
+    }),
+);

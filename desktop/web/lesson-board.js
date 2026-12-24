@@ -140,7 +140,9 @@
     if (L.solo || L.busy?.c === c) return null;
     const last = L.visible(c);
     const t = last?.advice?.action === "reply" ? L.task(c) : last;
-    return t?.board ? t : null;
+    if (t?.board) return t;
+    const prior = t?.useBoard && L.turn(c, t.useBoard);
+    return prior?.board && prior.group === c.group ? prior : null;
   };
   L.syncBoard = () => {
     const c = L.current(),

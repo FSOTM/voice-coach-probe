@@ -202,6 +202,7 @@
       L.busy.entry.group === c.group;
     const e = busy ? L.busy.entry : L.solo || L.visible(c),
       list = busy ? e.clips : L.localClips(c);
+    const interactive = !!L.boardTurn(c);
     const intro = free
       ? list.length
         ? "这遍已留在本机。可以回听、再录一遍，也可以请老师加入。"
@@ -226,11 +227,11 @@
       <div class="vl-teaching">
         ${portrait(g, true)}<div class="grow"><small>${esc(g?.name || "老师暂不可用")}${L.solo ? " · 独立提问" : ""}${L.attempts(c).length ? " · 本目标已录 " + L.attempts(c).length + " 遍" : ""}</small>
         ${e ? response(c, e) : `<p class="vl-copy">${busy ? "正在根据你的想法准备练习…" : intro}</p>`}
-        ${!busy && e?.advice?.action === "interact" ? "" : tracks(c, list, hasAudio)}
+        ${interactive ? "" : tracks(c, list, hasAudio)}
         ${!busy ? `<div class="vl-chips">${suggestions(c, e)}</div>` : ""}
         </div></div>
         ${board(c)}
-        ${!busy && e?.advice?.action === "interact" ? tracks(c, list, hasAudio) : ""}
+        ${interactive ? tracks(c, list, hasAudio) : ""}
       </section>
       <div class="vl-controls">${controls(c, e)}</div>
      </div>

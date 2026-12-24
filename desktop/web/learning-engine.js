@@ -230,6 +230,11 @@
           c.log.filter((e) => e.teacher === entry.teacher && e.board).length +
           1,
       };
+    else if (
+      job.board &&
+      ["reflect", "ask", "listen", "compare"].includes(a.action)
+    )
+      entry.useBoard = job.board;
     s.last = entry.id;
     if (lesson.turn.revise) delete s.editBoard;
     if (a.action !== "reply" || !s.task) s.task = entry.id;
@@ -280,6 +285,12 @@
       generated: !!job.generated,
     });
     job.origin = automatic?.origin;
+    // A listening follow-up can still refer to the sliders or randomized
+    // order in the previous exercise. Keep the link local, never its state.
+    if (mode !== "once" && !selected.length) {
+      const board = L.boardTurn(c);
+      if (board?.group === c.group) job.board = board.id;
+    }
     L.busy = job;
     L.solo = null;
     L.retrySingle = null;
@@ -343,7 +354,7 @@
       L.busy = null;
       if (page === "learn") render();
       if (L.showing(c)) {
-        if (entry.board) L.showBoard();
+        if (entry.board || entry.useBoard) L.showBoard();
         if (validAfter(c, entry)) L.arm();
       }
     }
