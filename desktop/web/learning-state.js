@@ -36,11 +36,16 @@ const Learn = (() => {
     teacher: (c) => L.getTeacher(c.teacher),
     logFor: (c) => c.log.filter((e) => e.teacher === c.teacher),
     slot: (c, id = c.teacher) => c.id + "/" + id,
-    attempts: (c) => c.takes.filter((t) => t.group === c.group && !t.ref),
+    attempts: (c) =>
+      c.takes.filter(
+        (t) =>
+          t.group === c.group &&
+          !t.ref &&
+          (!t.teacher || t.teacher === c.teacher),
+      ),
     turn: (c, id) => c.log.find((e) => e.id === id && e.teacher === c.teacher),
     visible: (c) => L.turn(c, L.strand(c).last),
     task: (c) => L.turn(c, L.strand(c).task),
-    key: (t) => [t.id, t.from, t.to].join("/"),
     goal: (c) => (c.owner && c.owner !== c.teacher ? "" : c.goal),
     goalAt: (c, group) => {
       if (group === (c.group || 1)) return L.goal(c);
@@ -290,8 +295,15 @@ const Learn = (() => {
     if (!L.getTeacher(id)) throw Error("请重新选择老师。");
     // Hand off pending takes exactly once. A second copy in free practice
     // would undo a later trim or reattach a take that was already sent.
-    if (c.teacher === "free" && id !== "free" && L.strand(c).tray.length)
-      L.strand(c, id).tray = L.strand(c).tray.splice(0);
+    if (c.teacher === "free" && id !== "free" && L.strand(c).tray.length) {
+      const pending = L.strand(c).tray.splice(0);
+      for (const t of pending) {
+        const take = c.takes.find((item) => item.key === t.key);
+        if (take) take.teacher = id;
+        t.teacher = id;
+      }
+      L.strand(c, id).tray = pending;
+    }
     c.rev++;
     c.intake = false;
     c.teacher = id;

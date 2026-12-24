@@ -2641,3 +2641,109 @@ test(
       );
     }),
 );
+
+test(
+  "selecting the unchanged full recording again reuses a single turn and one attempt",
+  opts,
+  () =>
+    lesson(async ({ p, click, check, wait, idle }) => {
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await click("join");
+      await click("send");
+      await idle();
+      await click("range", "B");
+      await click("setRange");
+      await click("send");
+      await idle();
+      await check(
+        () =>
+          calls.length === 2 &&
+          calls[1].session.key === calls[0].session.key &&
+          !calls[1].lengths.length &&
+          calls[1].lesson.turn.available.length === 1 &&
+          calls[1].lesson.turn.available[0].source.includes("第 1 轮") &&
+          Learn.attempts(Learn.here).length === 1,
+      );
+    }),
+);
+test(
+  "another teacher can trim a shared pending recording without changing the first teacher's replay",
+  opts,
+  () =>
+    lesson(async ({ p, click, check, wait, idle }) => {
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await click("join");
+      const trim = async (from, to) => {
+        await click("range", "B");
+        await p.fill("#vlFrom", from);
+        await p.fill("#vlTo", to);
+        await click("setRange");
+      };
+      await trim("0.2", "0.8");
+      const first = await p.evaluate(
+        () => Learn.strand(Learn.here).tray[0].key,
+      );
+      await click("mentors");
+      await click("select", "acting");
+      await click("log");
+      await click("reuse", first);
+      await trim("1", "2");
+      await check(() => Learn.strand(Learn.here).tray[0].from === 1);
+      await click("mentors");
+      await click("select", "general");
+      await click("send");
+      await idle();
+      await check(() => calls.length === 1 && calls[0].lengths[0] === 28800);
+      await click("finish");
+      await wait(() => Learn.screen === "summary");
+      assert.equal(
+        await p
+          .locator('[data-action="learn-listenTake"]')
+          .last()
+          .getAttribute("data-id"),
+        first,
+      );
+      await check(() => {
+        const list = Learn.attempts(Learn.here),
+          b = Learn.strand(Learn.here, "acting").tray[0];
+        return (
+          list.length === 1 &&
+          list[0].from === 0.2 &&
+          list[0].to === 0.8 &&
+          b.from === 1 &&
+          b.to === 2 &&
+          b.key !== list[0].key &&
+          b.id === list[0].id
+        );
+      });
+    }),
+);
+test(
+  "sample boundaries accept exact tenths but never widen a real sub-sample selection",
+  opts,
+  () =>
+    lesson(async ({ p, check }) => {
+      await check(
+        () =>
+          Learn.validRange(0.19, 0.29) &&
+          !Learn.validRange(0.190001, 0.29) &&
+          !Learn.validRange(0.19, 0.289999),
+      );
+      const bytes = await p.evaluate(async () => {
+        const t = Learn.clip(items.find((t) => !t.ref));
+        const a = await Learn.prepare({ ...t, from: 0.19, to: 0.29 }, true);
+        const b = await Learn.prepare(
+          { ...t, from: 0.190001, to: 0.300001 },
+          true,
+        );
+        return [a.pcm.length, b.pcm.length];
+      });
+      assert.deepEqual(bytes, [4800, 5278]);
+    }),
+);

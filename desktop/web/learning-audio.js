@@ -2,8 +2,19 @@
 // attempt so later edits in the recording library cannot widen this selection.
 ((L) => {
   const rate = 24000;
+  // Decimal times on sample boundaries may multiply to just below or above
+  // an integer. Only snap a time that round-trips to the exact same value.
+  function edge(seconds, round) {
+    const position = seconds * rate,
+      nearest = Math.round(position);
+    return nearest / rate === seconds ? nearest : round(position);
+  }
+  const startSample = (v) => edge(v, Math.ceil);
+  const endSample = (v) => edge(v, Math.floor);
+  L.key = (t) =>
+    [t.id, startSample(t.from), t.to == null ? "" : endSample(t.to)].join("/");
   L.validRange = (from, to) => {
-    const length = Math.floor(to * rate) - Math.ceil(from * rate);
+    const length = endSample(to) - startSample(from);
     return length >= 2400 && length <= 120 * rate;
   };
   L.clip = (t, ref = false) => ({
@@ -41,11 +52,11 @@
     const buffer = await ctx.decodeAudioData(
       await (await loadBlob(item)).arrayBuffer(),
     );
-    const first = Math.ceil(clip.from * rate),
+    const first = startSample(clip.from),
       end =
         clip.to == null
           ? buffer.length
-          : Math.min(buffer.length, Math.floor(clip.to * rate));
+          : Math.min(buffer.length, endSample(clip.to));
     if (
       !Number.isSafeInteger(first) ||
       !Number.isSafeInteger(end) ||
@@ -195,12 +206,18 @@
     next(0);
   };
   L.takeFor = (c, clip, origin) => {
+    // The library owns the audio. Selection and replay belong to one
+    // teacher, even when another teacher uses the very same recording.
     const existing = c.takes.find(
       (t) =>
-        t.group === c.group && t.slot === clip.slot && L.key(t) === L.key(clip),
+        t.group === c.group &&
+        t.teacher === c.teacher &&
+        t.slot === clip.slot &&
+        L.key(t) === L.key(clip),
     );
     const shot = existing || {
       ...clip,
+      teacher: c.teacher,
       ref: clip.slot === "A",
       key: L.uid(),
       group: c.group,
@@ -227,11 +244,15 @@
       !L.validRange(from, to)
     )
       throw Error("请选取 0.1 至 120 秒");
+    // The range dialog displays the decoded end time for a full recording.
+    // Confirming it unchanged must keep the original whole-track identity.
+    if (to === stats.get(shot.id)?.duration && (!from || shot.to == null))
+      to = null;
     const t = L.strand(c).tray.find((t) => t.key === shot.key);
     const recorded = c.log.some((e) =>
       e.clips.some((item) => item.key === shot.key),
     );
-    if (t && !recorded) {
+    if (t && t.teacher === c.teacher && !recorded) {
       t.from = from;
       t.to = to;
       const take = c.takes.find((item) => item.key === shot.key);
