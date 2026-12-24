@@ -163,16 +163,35 @@
   let audioContext,
     player,
     volume,
+    owner,
     sounding = "",
     serial = 0;
+  // Closing with Escape, replacing a picker and clicking × all remove the
+  // controls that started a preview. Invalidate its pending decode/next clip,
+  // but never stop a newer player that already belongs to the next view.
+  const dialog = document.getElementById("modal");
+  const playbackOwner = () =>
+    dialog.open ? dialog.firstElementChild : document.body;
+  new MutationObserver(() => {
+    if (owner && owner !== playbackOwner()) L.stopClip();
+  }).observe(dialog, { attributeFilter: ["open"], childList: true });
   L.refreshPlayback = () => {
     for (const el of document.querySelectorAll(
-      "[data-clip-key], [data-action=learn-listenTake]",
+      "[data-clip-key], [data-action=learn-listenTake], [data-action=learn-audition], [data-action=learn-pastAudio], [data-action=learn-blindPlay]",
     )) {
-      const on = (el.dataset.clipKey ?? el.dataset.id) === sounding;
+      const key =
+        el.dataset.action === "learn-blindPlay"
+          ? "blind" + el.dataset.id
+          : (el.dataset.clipKey ?? el.dataset.id);
+      const on = key === sounding || (key === "blindpair" && L.playing === key);
       el.setAttribute("aria-pressed", String(on));
       const glyph = el.querySelector(".play-icon");
       if (glyph) glyph.innerHTML = icon(on ? "Square" : "Play", 14, true);
+      if (el.classList.contains("icon")) {
+        el.dataset.label ??= el.title;
+        el.title = on ? "停止播放" : el.dataset.label;
+        el.innerHTML = icon(on ? "Square" : "Play", 18);
+      }
     }
     for (const compare of document.querySelectorAll(
       "[data-action=learn-compare], [data-action=learn-replay]",
@@ -190,6 +209,7 @@
   };
   L.stopClip = () => {
     serial++;
+    owner = null;
     if (player) {
       player.onended = null;
       player.stop();
@@ -210,6 +230,7 @@
     stop();
     if (same) return;
     const stamp = serial;
+    owner = playbackOwner();
     audioContext ??= new AudioContext();
     await audioContext.resume();
     const buffers = await Promise.all(list.map(decodeClip));
@@ -290,6 +311,7 @@
     strand.tray = [...keep, { ...shot }];
   };
   L.pickClip = (c, clip, origin = "已有录音") => {
+    L.stopClip();
     const s = L.strand(c);
     const shot = L.takeFor(c, clip, origin);
     L.addTake(c, shot);

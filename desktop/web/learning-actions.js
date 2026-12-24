@@ -67,7 +67,6 @@
     const c = L.materialTarget() || L.enterNew(roomForAudio(ref));
     if (page !== "learn") L.route("room", c);
     L.disarm();
-    L.stopClip();
     L.resolveInbox(t.id);
     L.pickClip(c, L.clip(t, ref));
     modal.close();
@@ -124,10 +123,7 @@
     modal.addEventListener(
       "close",
       () => {
-        if (L.rangeEditor === editor && !modal.open) {
-          L.rangeEditor = null;
-          if (editor.audition) L.stopClip();
-        }
+        if (L.rangeEditor === editor && !modal.open) L.rangeEditor = null;
       },
       { once: true },
     );
@@ -540,7 +536,6 @@
         return segment(c, clipList(id, c));
       case "testRange": {
         const t = selected(c, id);
-        L.rangeEditor.audition = true;
         return L.play([t], { key: "section" });
       }
       case "setRange": {
@@ -603,6 +598,7 @@
       case "blindPlay":
         return L.play(id === "pair" ? blind.clips : [blind.clips[Number(id)]], {
           key: "blind" + id,
+          cues: id === "pair" ? ["blind0", "blind1"] : undefined,
         });
       case "vote": {
         if (c !== blind?.c || c.rev !== blind.rev)

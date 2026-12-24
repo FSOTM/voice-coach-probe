@@ -1012,6 +1012,97 @@ test(
 );
 
 test(
+  "closing a blind audition by button or Escape cancels the entire queue without revealing A or B",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, check }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general" });
+        for (const t of recordings().slice(0, 2))
+          Learn.pickClip(c, { ...Learn.clip(t, !!c.takes.length), to: 1 });
+        render();
+        const start = AudioBufferSourceNode.prototype.start;
+        window.starts = 0;
+        AudioBufferSourceNode.prototype.start = function (...args) {
+          starts++;
+          return start.apply(this, args);
+        };
+      });
+      for (const close of ["button", "Escape"]) {
+        await click("blind");
+        await click("blindPlay", "pair");
+        await wait(() => Learn.playing === "blindpair");
+        await check(
+          () =>
+            modal.querySelector(
+              '[data-action=learn-blindPlay][data-id="0"][aria-pressed="true"]',
+            ) && !document.querySelector('.vl-track[aria-pressed="true"]'),
+        );
+        if (close === "button") await p.click("dialog [data-action=close]");
+        else await p.keyboard.press("Escape");
+        await p.waitForFunction(() => !modal.open);
+        await check(() => !Learn.playing);
+      }
+      await check(() => starts === 2 && calls.length === 0);
+    }),
+);
+
+test(
+  "dialog previews stop on selection, replacement and closing during decode",
+  opts,
+  () =>
+    lesson(async ({ p, click, check, wait }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general" });
+        for (const t of recordings().slice(0, 2))
+          Learn.pickClip(c, Learn.clip(t));
+        render();
+      });
+      await click("log");
+      await click("listenTake");
+      await wait(() => !!Learn.playing);
+      const fits = await p
+        .locator("dialog [data-action=learn-listenTake]")
+        .last()
+        .evaluate(
+          (el) =>
+            el.scrollWidth <= el.clientWidth &&
+            el.scrollHeight <= el.clientHeight,
+        );
+      await p.locator("[data-action=learn-reuse]").first().click();
+      await check(() => !Learn.playing && !modal.open);
+      assert(fits);
+      await click("materials");
+      await click("browse");
+      await click("audition");
+      await wait(() => !!Learn.playing);
+      await click("pick");
+      await check(() => !Learn.playing && modal.open);
+      await p.keyboard.press("Escape");
+      await click("log");
+      await p.evaluate(() => {
+        const play = Learn.play;
+        Learn.play = (...args) => (window.playFinished = play(...args));
+        const decode = OfflineAudioContext.prototype.decodeAudioData;
+        OfflineAudioContext.prototype.decodeAudioData = async function (
+          ...args
+        ) {
+          await new Promise((done) => (window.releaseDecode = done));
+          return decode.apply(this, args);
+        };
+      });
+      await click("listenTake");
+      await wait(() => !!window.releaseDecode);
+      await p.keyboard.press("Escape");
+      await check(async () => {
+        releaseDecode();
+        await playFinished;
+        return !modal.open && !Learn.playing;
+      });
+    }),
+);
+
+test(
   "track highlighting distinguishes equal selections, stops on demand and follows the summary pair",
   opts,
   () =>
