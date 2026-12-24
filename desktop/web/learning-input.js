@@ -352,10 +352,7 @@
     if (!incoming.length) return;
     L.queueInbox(incoming.map((t) => t.id));
     if (snap?.ticket?.marker && (await submitPhoneTake(incoming, snap))) return;
-    if (page === "learn") {
-      const strip = $("incomingLesson");
-      if (strip) strip.innerHTML = L.inbox();
-    }
+    L.refreshInbox();
   };
   // A teacher may ask for the next take while history or preview is open.
   // Closing it can only resume an existing live grant for this same room.

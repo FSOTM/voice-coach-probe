@@ -45,16 +45,16 @@
   function recordLive() {
     return `<div class="vl-live"><i></i>录音中 <b id="clock">0:00</b><canvas id="meter" width="210" height="40"></canvas>${button("record", "停止录音", "Square", "primary")}${link("discard", "取消")}</div>`;
   }
+  L.refreshInbox = () => {
+    const strip = $("incomingLesson");
+    if (page === "learn" && strip) strip.innerHTML = L.inbox();
+  };
   L.inbox = () => {
     if (L.reviewing()) return "";
     const latest = byId(L.newest);
-    if (
-      !latest ||
-      L.busy?.selected.some((t) => t.id === latest.id) ||
-      L.current()?.takes.some((t) => t.id === latest.id)
-    )
-      return "";
-    return `<div class="vl-inbox">${icon("Inbox")}<span>录音已入库 · ${fmt(latest.time)} · ${dur(latest)}</span>${L.desk.inbox.length > 1 ? link("showInbox", "共 " + L.desk.inbox.length + " 条") : ""}${b("useLatest", "用这遍继续", "ArrowRight", "pale", latest.id)}${ico("dismiss", "X", "收起提示")}</div>`;
+    if (!latest || L.busy?.selected.some((t) => t.id === latest.id)) return "";
+    const ref = L.inboxRef(latest.id);
+    return `<div class="vl-inbox">${icon("Inbox")}<span>${ref ? "参考音频" : "录音"}已入库 · ${fmt(latest.time)} · ${dur(latest)}</span>${L.desk.inbox.length > 1 ? link("showInbox", "共 " + L.desk.inbox.length + " 条") : ""}${b("useLatest", ref ? "用作参考 A" : "用这遍继续", "ArrowRight", "pale", latest.id)}${ico("dismiss", "X", "收起提示")}</div>`;
   };
   function home() {
     const d = L.desk,

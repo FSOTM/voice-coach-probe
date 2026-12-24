@@ -483,7 +483,9 @@
       case "audition":
         return L.play([L.clip(byId(id))], { key: id });
       case "useLatest":
-        return use(byId(id), false);
+        if (!L.desk.inbox?.includes(id))
+          throw Error("收件区已变化，请重新选择素材。");
+        return use(byId(id), L.inboxRef(id));
       case "showInbox":
         return show(
           "待选录音",
@@ -492,7 +494,7 @@
             .filter(Boolean)
             .map(
               (t) =>
-                `<div class="vl-file"><div class="grow">${brief(t.name)}<small>${fmt(t.time, true)} · ${dur(t)}</small></div>${ico("audition", "Play", "试听", t.id)}${b("useLatest", "选用", "", "pale", t.id)}</div>`,
+                `<div class="vl-file"><div class="grow">${brief(t.name)}<small>${fmt(t.time, true)} · ${dur(t)}</small></div>${ico("audition", "Play", "试听", t.id)}${b("useLatest", L.inboxRef(t.id) ? "用作参考 A" : "用作录音 B", "", "pale", t.id)}</div>`,
             )
             .join(""),
         );
@@ -801,8 +803,9 @@
           L.store(proposed);
         }
       }
-      L.queueInbox([...saved.keys()]);
-      notify("已导入，可从录音库加入当前练习。");
+      L.queueInbox([...saved.keys()], ref);
+      L.refreshInbox();
+      notify("已导入，可从收件区或录音库加入当前练习。");
     }
     if (errors.length)
       L.failed(

@@ -4053,3 +4053,81 @@ for (const dedicated of [false, true]) {
       }),
   );
 }
+
+test(
+  "a late reference stays in A when selected from the inbox after another take and restart",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, check }) => {
+      await p.evaluate(async () => {
+        const c = Learn.create({ teacher: "acting", goal: "比较两种声音" });
+        const original = window.__TAURI__.core.invoke;
+        window.__TAURI__.core.invoke = async (cmd, args) => {
+          if (cmd === "import_audio")
+            await new Promise((resolve) => (window.allowFile = resolve));
+          return original(cmd, args);
+        };
+        const file = new File(
+          [await (await fetch("/clip.wav")).blob()],
+          "ref.wav",
+        );
+        window.imported = Learn.importFiles([file], {
+          c,
+          rev: c.rev,
+          ref: true,
+        });
+      });
+      await wait(() => !!window.allowFile);
+      await click("mentors");
+      await click("select", "song");
+      await p.evaluate(async () => {
+        Learn.pickClip(
+          Learn.here,
+          Learn.clip(items.find((t) => t.source === "电脑")),
+        );
+        render();
+        allowFile();
+        await imported;
+      });
+      await check(
+        () =>
+          $("incomingLesson").textContent.includes("用作参考 A") &&
+          Learn.strand(Learn.here).tray.length === 1,
+      );
+      await p.evaluate(async () => {
+        feed();
+        await sync();
+        await Learn.store();
+      });
+      const refId = await p.evaluate(() =>
+        Learn.desk.inbox.find((id) => byId(id).source === "导入"),
+      );
+      assert(refId);
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await click("showInbox");
+      await click("useLatest", refId);
+      await check(() => {
+        const c = Learn.here,
+          { tray } = Learn.strand(c);
+        return (
+          tray.length === 2 &&
+          byId(tray.find((t) => t.slot === "A" && t.ref).id).source ===
+            "导入" &&
+          byId(tray.find((t) => t.slot === "B").id).source === "电脑" &&
+          Learn.attempts(c).length === 1 &&
+          Learn.desk.inbox.length === 1 &&
+          !calls.length
+        );
+      });
+      await click("useLatest");
+      await check(
+        () =>
+          Learn.strand(Learn.here).tray.some((t) => t.slot === "A" && t.ref) &&
+          Learn.strand(Learn.here).tray.some(
+            (t) => t.slot === "B" && byId(t.id).source === "手机",
+          ) &&
+          !Learn.newest,
+      );
+    }),
+);

@@ -132,16 +132,24 @@ const Learn = (() => {
     count: c.takes.length,
     updated: c.updated,
   });
-  L.queueInbox = (ids) => {
+  // Library files can be used in both roles. The inbox records the user's
+  // choice for this arrival, even if the library de-duplicated its content.
+  L.inboxRef = (id) => !!L.desk.inboxRefs?.includes(id);
+  L.queueInbox = (ids, ref = false) => {
     if (!ids.length) return;
     L.desk.inbox = [
       ...new Set([...ids.slice().reverse(), ...(L.desk.inbox || [])]),
     ].slice(0, 30);
+    L.desk.inboxRefs = L.desk.inbox.filter((id) =>
+      ids.includes(id) ? ref : L.inboxRef(id),
+    );
     L.store();
   };
   L.resolveInbox = (id) => {
     if (!L.desk.inbox?.includes(id)) return;
     L.desk.inbox = L.desk.inbox.filter((x) => x !== id);
+    if (L.inboxRef(id))
+      L.desk.inboxRefs = L.desk.inboxRefs.filter((x) => x !== id);
     L.store();
   };
   L.store = (c = null, change = null) => {
