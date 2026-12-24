@@ -294,6 +294,9 @@ const Learn = (() => {
         if (linked?.board && linked.clips.length) task.playbackFrom = linked.id;
         else if (previous?.clips.some((t) => t.slot === "A"))
           task.playbackFrom = previous.id;
+        // Freeze the teacher's local takes before a later side question
+        // can reuse one of their keys and change the inferred pair.
+        else task.localPair = L.initialPair({ ...c, teacher }, task);
       }
       // A task without attached audio can have two purely local takes.
       // Do not substitute a later question just because it has audio.

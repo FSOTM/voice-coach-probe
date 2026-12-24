@@ -3012,7 +3012,14 @@ for (const route of [
       }),
   );
 
-for (const question of ["reference", "B", "legacy B", "legacy reference"])
+for (const question of [
+  "reference",
+  "B",
+  "legacy B",
+  "legacy reference",
+  "legacy reused B",
+  "legacy inactive reused B",
+])
   test(
     "local attempts survive an intervening " +
       question +
@@ -3021,6 +3028,8 @@ for (const question of ["reference", "B", "legacy B", "legacy reference"])
     () =>
       lesson(async ({ p, click, decide, say, idle, wait, check }) => {
         const reference = question.endsWith("reference");
+        const reused = question.endsWith("reused B");
+        const inactive = question.includes("inactive");
         const pair = () =>
           p.evaluate(() =>
             Learn.localClips(Learn.here).map((t) => [t.slot, t.from, t.to]),
@@ -3048,25 +3057,33 @@ for (const question of ["reference", "B", "legacy B", "legacy reference"])
           ["B", 1, 2.25],
         ];
         assert.deepEqual(await pair(), original);
-        if (question === "legacy B") {
-          await p.evaluate(async () => {
+        if (question === "legacy B" || reused) {
+          const teacher = await p.evaluate(async (inactive) => {
             const c = Learn.here;
+            const id = c.teacher;
             delete Learn.task(c).localPair;
             delete Learn.strand(c).lastPlayback;
+            delete Learn.strand(c).lastBoard;
+            if (inactive) Learn.switchTo(c, "free");
             await Learn.store(c);
-          });
+            return id;
+          }, inactive);
           await p.reload();
           await wait(() => window.report?.ready);
+          if (inactive)
+            await p.evaluate((id) => Learn.switchTo(Learn.here, id), teacher);
           assert.deepEqual(await pair(), original);
         }
-        await p.evaluate((ref) => {
-          Learn.pickClip(Learn.here, {
-            ...Learn.clip(recordings()[0], ref),
-            from: 0.1,
-            to: 2.6,
-          });
-          render();
-        }, reference);
+        if (reused) await click("attach", "B");
+        else
+          await p.evaluate((ref) => {
+            Learn.pickClip(Learn.here, {
+              ...Learn.clip(recordings()[0], ref),
+              from: 0.1,
+              to: 2.6,
+            });
+            render();
+          }, reference);
         if (question === "B") {
           // Reconfirm the same pending B. Nothing has been set aside yet.
           await p.getByRole("button", { name: "录音库", exact: true }).click();
@@ -3076,9 +3093,11 @@ for (const question of ["reference", "B", "legacy B", "legacy reference"])
         await decide({ action: "reply", task: "" });
         await say("单独说说这一段");
         await idle();
-        if (question !== "legacy B")
+        if (question !== "legacy B" && !reused)
           await check(() => !calls[0].lengths.length);
-        await check(() => calls.at(-1).lengths.join() === "120000");
+        assert.deepEqual(await p.evaluate(() => calls.at(-1).lengths), [
+          reused ? 60000 : 120000,
+        ]);
         if (!reference) {
           await p.reload();
           await wait(() => window.report?.ready);
