@@ -532,7 +532,7 @@
         return;
       }
       case "useAnswer":
-        s.draft = [s.draft, s.comparison].filter(Boolean).join("\n");
+        L.setDraft(s, [s.draft, s.comparison].filter(Boolean).join("\n"));
         L.store(c);
         modal.close();
         render();
@@ -593,7 +593,7 @@
         L.arm();
         return;
       case "addAnswer":
-        s.draft = (s.draft + "\n" + s.suggestion).trim();
+        L.setDraft(s, (s.draft + "\n" + s.suggestion).trim());
         delete s.suggestion;
         L.store(c);
         render();
@@ -608,7 +608,7 @@
       case "editBoard":
         if (L.reviewing()) return;
         s.editBoard = L.boardTurn(c).id;
-        if (!s.draft) s.draft = L.editHint;
+        if (!s.draft) L.setDraft(s, L.editHint);
         L.store(c);
         render();
         $("studentText").focus();
@@ -747,10 +747,7 @@
           ? L.mentorName(L.match(value))
           : "自动匹配老师";
     } else if (id === "studentText" && c) {
-      const s = L.strand(c);
-      const changed = !!s.draft.trim() !== !!value.trim();
-      s.draft = value;
-      if (changed) L.draftChanged(c);
+      L.setDraft(L.strand(c), value);
     } else return;
     clearTimeout(timer);
     timer = setTimeout(() => L.store(id === "learnGoal" ? null : c), 220);

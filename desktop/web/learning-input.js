@@ -29,10 +29,14 @@
   L.phoneEnabled = (c) => live(c) && !!grant.marker;
   L.armed = (c) => live(c) && !!ticket && !L.strand(c).draft.trim();
   L.preparing = (c) => live(c) && !!arming;
-  L.draftChanged = (c) => {
-    if (!live(c)) return;
+  // Keyboard input, answers and restored questions all use this transition.
+  L.setDraft = (s, value) => {
+    const changed = !!s.draft.trim() !== !!value.trim();
+    s.draft = value;
+    const c = L.current();
+    if (!changed || !c || !live(c) || s !== L.strand(c)) return;
     // Keep the grant, but do not carry an in-flight receipt across editing.
-    if (L.strand(c).draft.trim()) L.suspendTicket();
+    if (value.trim()) L.suspendTicket();
     else void L.arm().catch(L.failed);
     L.refreshAuto(c);
   };

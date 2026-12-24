@@ -3349,3 +3349,61 @@ test(
       );
     }),
 );
+
+for (const source of ["blind", "suggestion", "history"]) {
+  test(
+    "automatic phone receipts restart after a draft from " + source,
+    opts,
+    () =>
+      lesson(async ({ p, click, wait, say, check, idle }) => {
+        await say("比较两个结尾", "#learnGoal");
+        await idle();
+        await p.evaluate(() => {
+          const [a, b] = items.filter((t) => !t.ref);
+          Learn.pickClip(Learn.here, Learn.clip(a, true));
+          Learn.pickClip(Learn.here, Learn.clip(b));
+          render();
+        });
+        await click("send");
+        await idle();
+        await click("auto");
+        await click("enable", "phone");
+        await wait(() => Learn.armed(Learn.here));
+        await p.evaluate((source) => {
+          window.firstCapture = Learn.capture().ticket;
+          if (source === "suggestion")
+            Learn.strand(Learn.here).suggestion = "我的答案";
+          if (source === "history") Learn.here.log[0].status = "interrupted";
+          render();
+        }, source);
+        if (source === "blind") {
+          await click("blind");
+          await click("vote", "same");
+          await click("useAnswer");
+        } else if (source === "history") {
+          await click("log");
+          await click("restoreQuestion");
+        } else await click("addAnswer");
+        await check(() => !!$("studentText").value && !Learn.armed(Learn.here));
+        await p.evaluate(async () => {
+          window.beforeClear = feed();
+          await sync();
+        });
+        await check(() => Learn.newest === beforeClear && calls.length === 2);
+        await p.fill("#studentText", "");
+        await wait(() => Learn.armed(Learn.here));
+        await check(() => Learn.capture().ticket !== firstCapture);
+        await p.waitForTimeout(30);
+        await p.evaluate(async () => {
+          window.afterClear = feed();
+          await sync();
+        });
+        await wait(() => calls.length === 3 && !Learn.busy);
+        await check(
+          () =>
+            Learn.visible(Learn.here).clips.find((t) => t.slot === "B").id ===
+              afterClear && Learn.desk.inbox.includes(beforeClear),
+        );
+      }),
+  );
+}

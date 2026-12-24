@@ -351,7 +351,7 @@
     if (mode !== "once") c.log.push(entry);
     const draft = s.draft;
     // A private retry owns its earlier snapshot, never the current composer.
-    if (!job.retry && draft.trim() === entry.student) s.draft = "";
+    if (!job.retry && draft.trim() === entry.student) L.setDraft(s, "");
     if (mode === "once" && !job.retry)
       s.tray = s.tray.filter((t) => !selected.some((v) => v.key === t.key));
     s.notice = "";
@@ -415,7 +415,7 @@
         ? abortMessage(job)
         : L.excerpt(String(error?.message || error), 400);
       if (mode !== "once" && c.rev === job.rev) {
-        if (!s.draft) s.draft = draft;
+        if (!s.draft) L.setDraft(s, draft);
         if (!automatic?.phone && !s.tray.length && selected.length)
           s.tray = selected;
         s.notice = entry.error;

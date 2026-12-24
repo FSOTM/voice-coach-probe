@@ -328,7 +328,7 @@
           material: p.body,
           dedicated: true,
         });
-        L.strand(lesson).draft = "请按照这篇资料带我练习。";
+        L.setDraft(L.strand(lesson), "请按照这篇资料带我练习。");
         L.store(lesson);
         render();
         return;
@@ -349,7 +349,7 @@
       case "restoreQuestion": {
         const text = L.turn(c, id).student;
         if (s.draft && s.draft !== text) s.suggestion = text;
-        else s.draft = text;
+        else L.setDraft(s, text);
         L.store(c);
         modal.close();
         render();

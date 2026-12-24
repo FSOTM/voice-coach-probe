@@ -33,7 +33,7 @@ const Learn = (() => {
         : null,
     editHint: "请修改当前课件，",
     clearEdit: (s) => {
-      if (s.editBoard && s.draft === L.editHint) s.draft = "";
+      if (s.editBoard && s.draft === L.editHint) L.setDraft(s, "");
       delete s.editBoard;
     },
     teacher: (c) => L.getTeacher(c.teacher),
