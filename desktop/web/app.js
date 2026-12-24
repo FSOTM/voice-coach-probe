@@ -783,15 +783,17 @@ async function processFiles(files, asRef) {
         file.name.replace(/\.[^.]+$/, "") || file.name,
         asRef,
       );
-      if (added) {
-        latest = id;
-        success++;
-      } else duplicate++;
+      // Native storage may return a matching row from an earlier exercise.
+      // Keep that row's ownership, but focus the file the user just chose.
+      latest = id;
+      if (added) success++;
+      else duplicate++;
     } catch (e) {
       reason = e.message;
     }
   }
   if (
+    latest &&
     course === activeRecordingLesson() &&
     fromPage === page &&
     !guide &&
@@ -799,17 +801,17 @@ async function processFiles(files, asRef) {
     !recorder &&
     !starting
   ) {
-    if (!asRef && latest && !playing) {
+    if (!inClassicWorkspace()) {
       endInspection();
+      stop();
       picked = latest;
-      if (inClassicWorkspace()) {
-        prefs.b = latest;
-        save();
-      }
+    } else if (!asRef && !playing) {
+      prefs.b = picked = latest;
+      save();
     }
-    if ((success || duplicate) && asRef) navigate("refs");
-    else if (success && page !== "studio") navigate("library", { picked });
-    else if (success) render();
+    if (asRef) navigate("refs", { picked });
+    else if (page !== "studio") navigate("library", { picked });
+    else render();
   }
   notify(
     "已导入 " +

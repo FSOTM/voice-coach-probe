@@ -1182,6 +1182,53 @@ test(
 );
 
 test(
+  "reimporting an existing recording from devices selects its original library row without retagging",
+  opts,
+  () =>
+    lesson(async ({ p, click, check }) => {
+      const kept = await p.evaluate(async () => {
+        const c = Learn.create({ teacher: "general", goal: "用旧录音" });
+        const [current, earlier] = recordings();
+        Learn.pickClip(c, Learn.clip(current));
+        prefs.b = picked = current.id;
+        navigate("devices");
+        const invoke = window.__TAURI__.core.invoke;
+        window.__TAURI__.core.invoke = (cmd, data) =>
+          cmd === "import_audio"
+            ? Promise.resolve({ item: { ...earlier }, added: false })
+            : invoke(cmd, data);
+        const audio = new File(
+          [await (await fetch("/clip.wav")).blob()],
+          "again.wav",
+        );
+        await processFiles([audio], false);
+        return { id: earlier.id, classic: current.id };
+      });
+      await check(
+        () =>
+          page === "library" &&
+          recordings().length === 2 &&
+          byId(picked).lesson === "free",
+      );
+      assert.equal(
+        await p
+          .locator("#sticky [data-action=learn-pick]")
+          .getAttribute("data-id"),
+        kept.id,
+      );
+      await p.locator("#sticky [data-action=learn-pick]").click();
+      await click("takeAsRef");
+      assert.deepEqual(
+        await p.evaluate(() => [
+          ...Learn.localClips(Learn.here).map((t) => t.id),
+          prefs.b,
+        ]),
+        [kept.id, kept.classic, kept.classic],
+      );
+    }),
+);
+
+test(
   "device imports select the new file without changing the classic comparison",
   opts,
   () =>
