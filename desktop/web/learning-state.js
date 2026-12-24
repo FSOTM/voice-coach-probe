@@ -425,15 +425,18 @@ const Learn = (() => {
     if (!L.getTeacher(id)) throw Error("请重新选择老师。");
     // Hand off pending takes exactly once. A second copy in free practice
     // would undo a later trim or reattach a take that was already sent.
-    if (c.teacher === "free" && id !== "free" && L.strand(c).tray.length) {
-      const pending = L.strand(c).tray.splice(0);
-      for (const t of pending)
-        L.placeInTray(L.strand(c, id), L.revisePending(c, t, id));
-    }
+    const carried =
+      c.teacher === "free" && id !== "free"
+        ? L.strand(c)
+            .tray.splice(0)
+            .map((t) => L.revisePending(c, t, id))
+        : [];
     c.rev++;
     c.intake = false;
     c.teacher = id;
     L.strand(c);
+    // Any displaced B belongs to the receiving teacher's current task.
+    for (const t of carried) L.placeInTray(c, t);
     L.store(c);
     L.route("room", c);
   };

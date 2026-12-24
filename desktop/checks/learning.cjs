@@ -6161,6 +6161,68 @@ for (const source of ["blind", "suggestion", "history"]) {
   );
 }
 
+test(
+  "a B carried from free practice preserves the teacher's displaced local take",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, decide, idle, wait, check }) => {
+      await decide({ action: "record" });
+      await say("我想先练两遍", "#learnGoal");
+      await idle();
+      const teacher = await p.evaluate(() => {
+        const c = Learn.here;
+        Learn.pickClip(c, {
+          ...Learn.clip(recordings()[0]),
+          from: 0.25,
+          to: 1.25,
+        });
+        render();
+        return c.teacher;
+      });
+      await click("mentors");
+      await click("select", "free");
+      await p.evaluate(() => {
+        Learn.pickClip(Learn.here, {
+          ...Learn.clip(recordings()[1]),
+          from: 0.5,
+          to: 2.5,
+        });
+        render();
+      });
+      await click("mentors");
+      await click("select", teacher);
+      await check(
+        () =>
+          Learn.strand(Learn.here).tray.length === 1 &&
+          Learn.strand(Learn.here).tray[0].from === 0.5,
+      );
+      await click("remove", "B");
+      const pair = () =>
+        p.evaluate(() =>
+          Learn.localClips(Learn.here).map((t) => [
+            t.teacher,
+            t.slot,
+            t.from,
+            t.to,
+          ]),
+        );
+      const original = [
+        [teacher, "A", 0.25, 1.25],
+        [teacher, "B", 0.5, 2.5],
+      ];
+      assert.deepEqual(await pair(), original);
+      await check(
+        () =>
+          calls.length === 1 &&
+          !calls[0].lengths.length &&
+          !Learn.strand(Learn.here, "free").tray.length,
+      );
+      await p.reload();
+      await wait(() => window.report?.ready);
+      assert.deepEqual(await pair(), original);
+      await check(() => !calls.length);
+    }),
+);
 for (const carry of ["A", "B"]) {
   test(
     "free handoff of " + carry + " preserves the teacher's other pending track",

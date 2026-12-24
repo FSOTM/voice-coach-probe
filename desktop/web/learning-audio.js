@@ -407,7 +407,11 @@
     };
     return shot;
   };
-  L.placeInTray = (strand, shot) => {
+  L.placeInTray = (c, shot) => {
+    const strand = L.strand(c);
+    const previous = strand.tray.find((t) => t.slot === shot.slot);
+    if (shot.slot === "B" && previous && previous.key !== shot.key)
+      L.keepLocalTake(c);
     // An old classroom can still have the same sample pending as B.
     // Re-selecting it as A must not send the example twice. A learner's
     // own file, including two different trims of one take, stays selectable.
@@ -422,14 +426,10 @@
     L.stopClip();
     // Correct a legacy assignment only when the learner selects it again.
     if (clip.key && L.bundled(clip)) clip = { ...clip, slot: "A" };
-    const s = L.strand(c);
     const shot = L.takeFor(c, clip, origin);
-    const previous = s.tray.find((t) => t.slot === shot.slot);
-    if (shot.slot === "B" && previous && previous.key !== shot.key)
-      L.keepLocalTake(c);
+    L.placeInTray(c, shot);
     L.addTake(c, shot);
-    L.placeInTray(s, shot);
-    s.notice = "";
+    L.strand(c).notice = "";
     c.rev++;
     L.store(c);
     return shot;
