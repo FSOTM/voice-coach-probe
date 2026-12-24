@@ -55,15 +55,19 @@
     // Staging B hides A in the composer (and vice versa). Keep its saved
     // bounds available in the picker without attaching it automatically.
     if (track || !staged.length || L.reviewing()) return track;
-    return L.playbackTurn(c)?.clips.find(inSlot);
+    return savedComparison(c).find(inSlot);
   };
   function localSelection(c) {
     const pending = L.pendingEntry(c);
     if (pending && L.busy.selected.length && !L.busy.detached)
       return pending.clips;
     if (L.solo) return L.solo.clips;
-    const s = L.strand(c);
-    if (s.tray.length) return s.tray;
+    const tray = L.strand(c).tray;
+    return tray.length ? tray : savedComparison(c);
+  }
+  // Before a teacher has heard anything the last two local takes are
+  // the comparison. Playback and re-selection must use the same bounds.
+  function savedComparison(c) {
     const prior = L.playbackTurn(c);
     if (prior) return prior.clips;
     return L.attempts(c)

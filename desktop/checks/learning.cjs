@@ -1211,30 +1211,55 @@ for (const [role, via] of [
       }),
   );
 
-for (const order of ["BA", "AB"])
+for (const [order, localOnly] of [
+  ["BA", false],
+  ["AB", false],
+  ["BA", true],
+  ["AB", true],
+])
   test(
     "reselecting both saved classroom excerpts from the library in order " +
-      order,
+      order +
+      (localOnly ? " before any audio was sent" : ""),
     opts,
     () =>
       lesson(async ({ p, click, wait, idle, decide }) => {
-        const id = await p.evaluate(() => {
+        const ids = await p.evaluate((local) => {
           const c = Learn.create({ teacher: "general" });
           const item = recordings()[0];
-          Learn.pickClip(c, { ...Learn.clip(item, true), from: 0.5, to: 2.5 });
-          Learn.pickClip(c, { ...Learn.clip(item), from: 1, to: 2.25 });
+          const other = local ? recordings()[1] : item;
+          Learn.pickClip(c, {
+            ...Learn.clip(item, !local),
+            from: 0.5,
+            to: 2.5,
+          });
+          Learn.pickClip(c, { ...Learn.clip(other), from: 1, to: 2.25 });
           render();
-          return item.id;
-        });
-        await decide({ action: "compare" });
-        await click("send");
-        await idle();
+          return { A: item.id, B: other.id };
+        }, localOnly);
+        if (localOnly) {
+          await click("remove", "B");
+          assert.equal(await p.evaluate(() => calls.length), 0);
+        } else {
+          await decide({ action: "compare" });
+          await click("send");
+          await idle();
+        }
         await p.reload();
         await wait(() => window.report?.ready);
+        assert.deepEqual(
+          await p.evaluate(() =>
+            Learn.localClips(Learn.here).map((t) => [t.slot, t.from, t.to]),
+          ),
+          [
+            ["A", 0.5, 2.5],
+            ["B", 1, 2.25],
+          ],
+        );
         for (const slot of order) {
           await p.getByRole("button", { name: "录音库", exact: true }).click();
           await p
-            .locator('.take[data-id="' + id + '"] [data-action=options]')
+            .locator('.take[data-id="' + ids[slot] + '"] [data-action=options]')
             .click();
           await p.locator("dialog [data-action=learn-pick]").click();
           await click(slot === "A" ? "takeAsRef" : "take");
