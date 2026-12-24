@@ -291,6 +291,7 @@ impl Library {
    CREATE TABLE IF NOT EXISTS recordings(id TEXT PRIMARY KEY,meta TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS origins(path TEXT PRIMARY KEY,stamp TEXT NOT NULL,id TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS acoustics(id TEXT PRIMARY KEY,version INTEGER NOT NULL,report TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS lessons(id TEXT PRIMARY KEY, updated INTEGER NOT NULL, summary TEXT NOT NULL, body TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )
         .map_err(err)?;
@@ -356,6 +357,47 @@ impl Library {
                 params![key, val],
             )
             .map_err(err)?;
+        Ok(())
+    }
+    // Store each classroom independently. The list only reads summaries, never
+    // generated documents. A failed update must not advance the displayed index.
+    pub fn lesson_catalog(&self) -> Res<Vec<String>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT summary FROM lessons ORDER BY updated DESC, rowid DESC")
+            .map_err(err)?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(err)?;
+        rows.map(|s| s.map_err(err)).collect()
+    }
+    pub fn lesson_read(&self, id: &str) -> Res<String> {
+        self.db
+            .query_row("SELECT body FROM lessons WHERE id=?1", [id], |r| r.get(0))
+            .map_err(err)
+    }
+    pub fn lesson_save(&self, data: &str) -> Res<()> {
+        if data.len() > 16_000_000 {
+            return Err("本课记录过长，请收课后开启新练习".into());
+        }
+        let body: Value = serde_json::from_str(data).map_err(err)?;
+        let invalid = "课堂记录不完整，原记录已保留";
+        let id = body["id"].as_str().ok_or(invalid)?;
+        let time = body["updated"].as_i64().ok_or(invalid)?;
+        if id.len() != 36
+            || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+            || body["version"] != 2
+            || !body["goal"].is_string()
+            || !body["teacher"].is_string()
+            || !body["threads"].is_object()
+            || !body["log"].is_array()
+            || !body["takes"].is_array()
+        {
+            return Err(invalid.into());
+        }
+        let summary = json!({"id":id,"goal":body["goal"],"updated":time,
+            "teacher":body["teacher"],"closed":body["closed"],"count":body["takes"].as_array().map(Vec::len)});
+        self.db.execute("INSERT INTO lessons(id,updated,summary,body) VALUES(?1,?2,?3,?4)
+            ON CONFLICT(id) DO UPDATE SET updated=excluded.updated,summary=excluded.summary,body=excluded.body",
+            params![id,time,summary.to_string(),data]).map_err(err)?;
         Ok(())
     }
     pub fn list(&self) -> Res<Vec<Entry>> {
@@ -586,6 +628,34 @@ fn is_audio(p: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn adaptive_classrooms_are_additive_and_independent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("studio");
+        fs::create_dir_all(&path).unwrap();
+        let old = Connection::open(path.join("studio.sqlite3")).unwrap();
+        old.execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL); INSERT INTO settings VALUES ('coach.v1','old lesson');").unwrap();
+        drop(old);
+        let db = Library::open(path.clone()).unwrap();
+        let one = "11111111-0000-1111-2222-333333333333";
+        let two = "22222222-0000-1111-2222-333333333333";
+        let mut body = json!({"version":2,"id":one,"updated":1,"goal":"unit","teacher":"local","threads":{},"log":[{"artifact":"private"}],"takes":[]});
+        db.lesson_save(&body.to_string()).unwrap();
+        body["id"] = json!(two);
+        body["updated"] = json!(2);
+        db.lesson_save(&body.to_string()).unwrap();
+        body["log"] = Value::Null;
+        assert!(db.lesson_save(&body.to_string()).is_err());
+        drop(db);
+        let db = Library::open(path).unwrap();
+        assert_eq!(db.get("coach.v1").unwrap().as_deref(), Some("old lesson"));
+        let summaries = db.lesson_catalog().unwrap();
+        assert_eq!(summaries.len(), 2);
+        assert!(summaries[0].contains(two));
+        assert!(!summaries.join("").contains("private"));
+        assert!(db.lesson_read(two).unwrap().contains("private"));
+        assert!(db.lesson_read(one).unwrap().contains(one));
+    }
     #[test]
     fn teacher_can_only_receive_the_selected_segment() {
         let mut payload = json!({
