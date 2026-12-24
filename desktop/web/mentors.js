@@ -259,10 +259,12 @@
     // new dialog no ID yet. Resolve its owner again against committed data.
     const entry = list.find((item) => {
       if (id) return item.id === id;
-      if (!source || item.classId !== c.id) return false;
+      if (!c.id || item.classId !== c.id) return false;
+      // A plan can start in the summary before any reply. Only classroom
+      // memory suggestions need a source turn to distinguish them from notes.
       return field === "plans"
         ? item.group === c.group
-        : item.source === source;
+        : !!source && item.source === source;
     });
     if (id && !entry) throw Error("该记录已删除，请重新查看。");
     if (!content) {

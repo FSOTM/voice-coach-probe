@@ -4413,3 +4413,44 @@ test(
       );
     }),
 );
+
+test(
+  "a manual plan before any reply belongs to one lesson group; manual memories stay separate",
+  opts,
+  () =>
+    lesson(async ({ p, click, check, wait }) => {
+      await click("mentors");
+      await click("profile", "actor");
+      await p.locator("dialog summary").first().click();
+      await click("usePage", "0");
+      await click("finish");
+      await click("plan");
+      await p.fill("#ideaText", "我制定的计划");
+      await holdDeskWrite(p, "我制定的计划");
+      await click("saveIdea");
+      await wait(() => !!window.finishSave);
+      await p.keyboard.press("Escape");
+      await click("plan");
+      await p.fill("#ideaText", "更改后的手动计划");
+      await p.evaluate(() => finishSave());
+      await wait(() => !Learn.savingIdea);
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      const plans = await p.evaluate(
+        () => JSON.parse(sessionStorage.desk).profiles.actor.plans,
+      );
+      assert.equal(plans.length, 1);
+      assert.equal(plans[0].text, "更改后的手动计划");
+      assert.equal(plans[0].source, "");
+      await click("home");
+      await click("mentors");
+      for (const memory of ["第一条资料", "第二条资料"]) {
+        await click("profile", "actor");
+        await click("newMemory");
+        await p.fill("#ideaText", memory);
+        await click("saveIdea");
+        await wait(() => !modal.open);
+      }
+      await check(() => Learn.getMemory("actor").length === 2 && !calls.length);
+    }),
+);
