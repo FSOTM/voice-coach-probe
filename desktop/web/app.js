@@ -523,22 +523,31 @@ function render(reset = false, lessonView = null) {
   updatePlayers();
   redraw();
 }
+function selectComparison(id) {
+  if (Learn.inspected) {
+    // A trend can include the reference itself. Show that full recording
+    // just once, but recover the reference when selecting another point.
+    const a = prefs.a || Learn.inspected.matchingReference || "";
+    Learn.inspected.matchingReference = a === id ? a : "";
+    prefs.a = a === id ? "" : a;
+  }
+  picked = prefs.b = id;
+}
 // All adaptive entrances to analysis and trends borrow the same temporary
 // pair. Switching files inside them must not replace the return snapshot.
 function inspectPractice(target, view) {
   if (target && Learn.inspected) {
     // A trend point replaces only the current comparison. The reference
     // may already have been adjusted in this temporary analysis session.
-    picked = prefs.b = target.id;
-    return;
+    return selectComparison(target.id);
   }
   Learn.inspected ??= { a: prefs.a, b: prefs.b, picked, view };
   const c = Learn.materialTarget();
   const clips = !target && c ? Learn.localClips(c) : [];
   const a = clips.find((t) => t.slot === "A");
   const b = target || clips.find((t) => t.slot === "B") || a;
-  prefs.a = a && a.id !== b.id ? a.id : "";
-  picked = prefs.b = b?.id || "";
+  prefs.a = a?.id || "";
+  selectComparison(b?.id || "");
 }
 function endInspection() {
   if (!Learn.inspected) return;
@@ -631,9 +640,9 @@ function selectTake(t) {
   if (!t) return;
   if (page === "studio" && receivingFeedback()) guide.keepSelection = true;
   if (t.id !== picked || Learn.libraryClip) stop();
-  picked = t.id;
-  if (!librarySlot()) {
-    prefs.b = t.id;
+  if (librarySlot()) picked = t.id;
+  else {
+    selectComparison(t.id);
     save();
   }
   if (page === "library" || page === "growth" || page === "refs") {
@@ -1238,7 +1247,7 @@ async function act(action, id = "", btn) {
       if (guide?.selection && page !== "analysis")
         guide.selection[a ? "a" : "b"] = id;
       if (a) prefs.a = id;
-      else prefs.b = picked = id;
+      else selectComparison(id);
       prefs.panel = true;
       save();
       modal.close();

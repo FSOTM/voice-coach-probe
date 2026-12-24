@@ -546,6 +546,42 @@ test(
 );
 
 test(
+  "reopening a lesson resumes the previous teacher's finish and courseware independently",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, say, idle, decide, check }) => {
+      await decide({ action: "interact", html: "<button>第一次</button>" });
+      await say("练关心朋友", "#learnGoal");
+      await idle();
+      const teacher = await p.evaluate(() => Learn.current().teacher);
+      assert.notEqual(teacher, "acting");
+      await decide({ action: "finish", message: "下次再听" });
+      await say("今天先这样");
+      await idle();
+      await click("mentors");
+      await click("select", "acting");
+      await click("finish");
+      await click("note");
+      await p.fill("#ideaText", "另一位老师的私有提醒");
+      await click("saveNote");
+      await click("home");
+      await click("open");
+      await wait(() => Learn.current()?.teacher === "acting");
+      await check(() => !$("main").innerText.includes("继续上次课件"));
+      await click("mentors");
+      await click("select", teacher);
+      await check(
+        () =>
+          !$("main").innerText.includes("收课并记下来") &&
+          !$("main").innerText.includes("另一位老师的私有提醒"),
+      );
+      await p.getByRole("button", { name: "继续上次课件" }).click();
+      await wait(() => !!$("boardHost"));
+      await check(() => calls.length === 2 && !Learn.enabled(Learn.here));
+    }),
+);
+
+test(
   "continued lessons show the local reminder and reopen the last exercise without sending or ending again",
   opts,
   () =>
@@ -896,6 +932,40 @@ for (const origin of ["refs", "growth"])
         assert.deepEqual(await p.evaluate(() => [prefs.a, prefs.b]), old);
       }),
   );
+
+test(
+  "choosing the reference on a trend avoids comparing a file with itself and preserves the reference for the next point",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, check }) => {
+      const pair = await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general" });
+        const [b, a] = recordings();
+        Learn.pickClip(c, Learn.clip(a, true));
+        Learn.pickClip(c, Learn.clip(b));
+        render();
+        return [a.id, b.id];
+      });
+      await click("inspect");
+      await p.click("aside [data-id=growth]");
+      await p.click('[data-action="sourceRange"]');
+      await wait(() => document.querySelectorAll(".trendDot").length === 2);
+      await p.locator(".trendDot:not(.current)").click();
+      assert.deepEqual(await p.evaluate(() => [prefs.a, prefs.b]), [
+        "",
+        pair[0],
+      ]);
+      await p.click("aside [data-id=growth]");
+      await p.locator(".trendDot:not(.current)").click();
+      assert.deepEqual(await p.evaluate(() => [prefs.a, prefs.b]), pair);
+      await click("return");
+      await check(() => !Learn.inspected && !calls.length);
+      assert.deepEqual(
+        await p.evaluate(() => Learn.localClips(Learn.here).map((t) => t.id)),
+        pair,
+      );
+    }),
+);
 
 test(
   "a trend point only replaces B and retains a manually changed analysis reference",

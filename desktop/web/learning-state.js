@@ -288,8 +288,9 @@ const Learn = (() => {
     if (!readOnly && c.closed) {
       c.closed = 0;
       c.rev++;
-      const s = L.strand(c);
-      s.resumedFrom = s.last;
+      // Closing ends the lesson for every teacher. Remember each teacher's
+      // own stopping point without sharing turns, notes or board state.
+      for (const s of Object.values(c.threads)) s.resumedFrom = s.last;
       L.store(c);
     }
     L.route(c.closed ? "summary" : "room", c);
