@@ -255,6 +255,49 @@ async function endMic() {
     render();
   }
 }
+async function verifyBoard() {
+  const token = crypto.randomUUID(),
+    bounds = { x: 10, y: 10, width: 300, height: 180 };
+  const act = (action) => invoke("courseware", { token, action });
+  await act({
+    kind: "open",
+    bounds,
+    document: {
+      source: `<canvas></canvas><script>
+      const canvas=document.querySelector("canvas");
+      const isolated = !window.__TAURI__ && !window.__TAURI_INTERNALS__;
+      canvas.getContext("2d").fillRect(0,0,8,8);
+      VL.save({isolated,drawn:canvas.getContext("2d").getImageData(0,0,1,1).data[3],restored:VL.state.value});
+      VL.submit("automatic response");
+    </script>`,
+      tracks: [],
+      state: { value: 42 },
+    },
+  });
+  try {
+    let ready = false;
+    for (let i = 0; i < 60; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const events = await act({ kind: "poll", bounds });
+      for (const e of events) {
+        if (e.kind === "ready") ready = true;
+        if (e.kind === "failed" || e.kind === "answer")
+          throw Error("Unexpected board event " + e.kind);
+        if (
+          e.kind === "save" &&
+          ready &&
+          e.state?.isolated &&
+          e.state.drawn === 255 &&
+          e.state.restored === 42
+        )
+          return true;
+      }
+    }
+    throw Error("No lesson view handshake");
+  } finally {
+    await act({ kind: "close" }).catch(() => {});
+  }
+}
 async function verifyNative(verifyCoach) {
   const bytes = new Uint8Array(96044),
     view = new DataView(bytes.buffer);
@@ -438,6 +481,7 @@ async function verifyNative(verifyCoach) {
     };
   }
   return {
+    courseware: await verifyBoard(),
     teachers: true,
     hiddenBlocked,
     coachAnswer,

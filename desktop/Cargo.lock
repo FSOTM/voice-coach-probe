@@ -4003,6 +4003,9 @@ dependencies = [
  "tempfile",
  "time",
  "ureq",
+ "webview2-com",
+ "windows-core 0.62.2",
+ "wry",
 ]
 
 [[package]]

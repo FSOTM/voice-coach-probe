@@ -1,0 +1,59 @@
+<!doctype html>
+<!-- Only opened in the separate, non-Tauri WebView2. The lesson document is
+     untrusted even when it came from the selected teacher or local history. -->
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-src 'self'">
+<meta name="referrer" content="no-referrer">
+<style>
+  html, body, iframe { width:100%; height:100%; margin:0; border:0; display:block; overflow:hidden; }
+</style>
+<iframe title="互动练习" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+<script>
+"use strict";
+const send = (data) => window.ipc.postMessage(JSON.stringify(data));
+const frame = document.querySelector("iframe");
+const payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob("BOARD_BASE64"), c => c.charCodeAt(0))));
+const encode = data => JSON.stringify(data).replaceAll("<", "\\u003c");
+function install(inputs) {
+  "use strict";
+  // Only descriptors and a copy of this revision's local state enter the frame.
+  // A proposed answer always goes to the student's editor, never to the network.
+  const emit = (data) => parent.postMessage(JSON.stringify(data), "*");
+  let timer;
+  window.VL = Object.freeze({
+    tracks: inputs.tracks,
+    state: inputs.state,
+    play(slot, start = 0, end) {
+      const item = inputs.tracks.find(t => t.slot === slot);
+      if (item) emit({kind:"play", slot, start, end:end ?? item.duration});
+    },
+    stop() { emit({kind:"stop"}); },
+    save(state) {
+      clearTimeout(timer);
+      timer = setTimeout(() => emit({kind:"save", state}), 100);
+    },
+    submit(text) { emit({kind:"answer", text:String(text)}); },
+  });
+  addEventListener("error", () => emit({kind:"failed"}));
+  addEventListener("unhandledrejection", () => emit({kind:"failed"}));
+  addEventListener("DOMContentLoaded", () => emit({kind:"ready"}), {once:true});
+}
+let budget = 32;
+addEventListener("message", (e) => {
+  if (e.origin !== "null" || e.source !== frame.contentWindow ||
+      typeof e.data !== "string" || e.data.length > 8192 || budget-- <= 0) return;
+  try {
+    const msg = JSON.parse(e.data);
+    if (!["play","stop","save","answer","failed","ready"].includes(msg.kind)) return;
+    // Re-opening an old exercise must not submit an answer or start playback.
+    if (["play","answer"].includes(msg.kind) && !navigator.userActivation.isActive) return;
+    send(msg);
+  } catch {}
+});
+setInterval(() => { budget = 32; send({kind:"alive"}); }, 800);
+const {source, tracks, state} = payload;
+frame.srcdoc = '<!doctype html><meta charset=utf-8>' +
+  '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\'; frame-src \'none\'">' +
+  '<style>*{box-sizing:border-box}body{font:15px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif;margin:12px;color:#29283e}button,input,select{font:inherit;max-width:100%}button{cursor:pointer;border:0;border-radius:10px;padding:7px 14px;color:#573dcc;background:#eeeaff}button:hover{background:#e3dcff}input{accent-color:#7155de}svg,canvas{max-width:100%}</style>' +
+  '<script>(' + install.toString() + ')(' + encode({tracks, state}) + ')<\/script>' + source;
+</script>

@@ -10,7 +10,7 @@ if (-not $test.WaitForExit(320000)) { throw "The isolated check did not exit. In
 if (Test-Path "$folder\startup-error.txt") { throw (Get-Content -Raw "$folder\startup-error.txt") }
 $report=Get-Content -Encoding UTF8 -Raw "$folder\startup.json" | ConvertFrom-Json
 $report.ui | ConvertTo-Json -Depth 5
-if ($test.ExitCode -ne 0 -or -not $report.verify -or $report.ui.error -or -not $report.ui.roundtrip -or -not $report.ui.playback -or $report.ui.screens.Count -ne 9 -or !$report.ui.teachers -or ($Coach -and !$report.ui.coachAnswer.observation) -or [Math]::Abs($report.ui.analysis - 200) -gt 1) {
+if ($test.ExitCode -ne 0 -or -not $report.verify -or $report.ui.error -or -not $report.ui.courseware -or -not $report.ui.roundtrip -or -not $report.ui.playback -or $report.ui.screens.Count -ne 9 -or !$report.ui.teachers -or ($Coach -and !$report.ui.coachAnswer.observation) -or [Math]::Abs($report.ui.analysis - 200) -gt 1) {
     throw "Native integration verification failed."
 }
 if ($Coach) {

@@ -17,9 +17,9 @@ use tauri::{
     Manager, State,
 };
 use voicelink_studio::{err, now, Entry, Library, Res};
-struct Studio {
+pub(crate) struct Studio {
     library: Mutex<Library>,
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     project: Option<PathBuf>,
     bin: PathBuf,
     verify: bool,
@@ -436,6 +436,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            crate::board::native::courseware,
             boot,
             save_settings,
             sync_library,
