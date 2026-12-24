@@ -4454,3 +4454,113 @@ test(
       await check(() => Learn.getMemory("actor").length === 2 && !calls.length);
     }),
 );
+
+for (const cancel of [false, true])
+  test(
+    "selecting an ordinary B while awaiting a private " +
+      (cancel ? "cancellation and retry" : "reply") +
+      " keeps both separate",
+    opts,
+    () =>
+      lesson(async ({ p, click, wait, say, idle, check, decide }) => {
+        await say("今天练表达", "#learnGoal");
+        await idle();
+        await decide({ action: "reply", message: "这是独立回答", task: "" });
+        await p.evaluate(() => {
+          window.hold = true;
+        });
+        await p.fill("#studentText", "只问这一次");
+        await click("preview");
+        await click("mode", "once");
+        await click("send");
+        await wait(() => !!window.finishMock);
+        await click("materials");
+        await click("browse");
+        await click("pick");
+        await click("take");
+        await p.fill("#studentText", "回原课再听");
+        await check(
+          () => Learn.strand(Learn.here).tray.length === 1 && Learn.busy.sent,
+        );
+        if (cancel) {
+          await click("cancel");
+          await idle();
+          await check(
+            () => Learn.retrySingle?.question === "只问这一次" && !Learn.solo,
+          );
+          await p.evaluate(() => {
+            window.cancelled = window.hold = false;
+          });
+          await click("retrySingle");
+        } else
+          await p.evaluate(() => {
+            window.hold = false;
+            finishMock();
+          });
+        await idle();
+        await check(
+          () =>
+            Learn.solo?.advice.message === "这是独立回答" &&
+            !calls.at(-1).lengths.length &&
+            !Learn.solo.clips.length &&
+            !calls.at(-1).session.key &&
+            $("main").innerText.includes("这是独立回答"),
+        );
+        await click("back");
+        await check(
+          () =>
+            $("studentText").value === "回原课再听" &&
+            Learn.strand(Learn.here).tray[0]?.slot === "B" &&
+            Learn.here.log.length === 1 &&
+            !sessionStorage
+              .getItem("c-" + Learn.here.id)
+              .includes("只问这一次"),
+        );
+        await click("send");
+        await idle();
+        await check(
+          () =>
+            calls.at(-1).session.key === calls[0].session.key &&
+            calls.at(-1).lengths.length === 1 &&
+            calls.at(-1).lesson.turn.student === "回原课再听",
+        );
+      }),
+  );
+
+test(
+  "returning while a private clip is still being prepared does not authorize its send",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, wait, idle, check }) => {
+      await say("听我念一句", "#learnGoal");
+      await idle();
+      await click("materials");
+      await click("browse");
+      await click("pick");
+      await click("take");
+      await p.evaluate(() => {
+        const prepare = Learn.prepare;
+        Learn.prepare = async (...args) => {
+          await new Promise((done) => (window.resumePrivate = done));
+          return prepare(...args);
+        };
+      });
+      await p.fill("#studentText", "这条临时提问");
+      await click("preview");
+      await click("mode", "once");
+      await click("send");
+      await wait(() => !!window.resumePrivate);
+      await click("home");
+      await click("open");
+      await wait(() => !!Learn.current());
+      await p.evaluate(() => resumePrivate());
+      await idle();
+      await check(
+        () =>
+          calls.length === 1 &&
+          !Learn.retrySingle &&
+          !Learn.solo &&
+          !JSON.stringify(Learn.here).includes("这条临时提问"),
+      );
+    }),
+);

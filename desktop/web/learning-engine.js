@@ -240,9 +240,20 @@
     const c = job.c;
     return (
       !job.cancelled &&
+      !job.detached &&
       c.teacher === job.teacher &&
       c.rev === job.rev &&
       !c.closed
+    );
+  }
+  // Only this temporary view owns the one-off result. A new attachment
+  // changes the classroom draft, not a private question already submitted.
+  function privateView(job) {
+    return (
+      !job.detached &&
+      L.showing(job.c) &&
+      job.c.teacher === job.teacher &&
+      job.c.group === job.entry.group
     );
   }
   function recordAnswer(job, result) {
@@ -250,8 +261,10 @@
     if (result.requestId !== lesson.requestId || !result.advice?.message)
       throw Error("本次回复无法匹配。");
     retain(job, result);
+    const current =
+      job.mode === "once" ? !job.cancelled && privateView(job) : valid(job);
     Object.assign(entry, {
-      status: valid(job) ? "done" : "late",
+      status: current ? "done" : "late",
       model: result.model,
       reused: result.reused,
       elapsedMs: result.elapsedMs,
@@ -272,7 +285,7 @@
                 .length + 1,
       };
     if (job.mode === "once") {
-      if (!job.detached && L.showing(c)) L.solo = entry;
+      L.solo = entry;
       return;
     }
     const proposed = lesson.turn.candidates?.find((t) => t.name === a.mentor);
@@ -440,13 +453,7 @@
         if (!c.takes.some((t) => t.key === take.key)) c.takes.push(take);
         L.resolveInbox(take.id);
       }
-      if (
-        mode === "once" &&
-        entry.status !== "done" &&
-        !job.detached &&
-        L.showing(c) &&
-        c.rev === job.rev
-      )
+      if (mode === "once" && entry.status !== "done" && privateView(job))
         L.retrySingle = {
           question: entry.student,
           selected,
