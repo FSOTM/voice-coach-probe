@@ -270,12 +270,11 @@ const Learn = (() => {
     // A reply can own audio while the board still belongs to its task.
     for (const [teacher, s] of Object.entries(c.threads)) {
       if (s.lastPlayback !== undefined && s.lastBoard !== undefined) continue;
-      const history = c.log.filter(
-        (e) =>
-          e.teacher === teacher &&
-          e.group === c.group &&
-          (e.status === "done" || e.adopted),
+      const entries = c.log.filter(
+        (e) => e.teacher === teacher && e.group === c.group,
       );
+      const accepted = (e) => e.status === "done" || e.adopted;
+      const history = entries.filter(accepted);
       // Unused teachers persist an empty string for both turn IDs.
       const turn = (id) => (id ? history.find((e) => e.id === id) : undefined);
       const last = turn(s.last),
@@ -288,9 +287,13 @@ const Learn = (() => {
       // Later tray changes must not decide what an older board replays.
       let previous, historicalPair;
       const room = { ...c, teacher };
-      for (const entry of history) {
+      for (const entry of entries) {
+        // A late board can be opened later. Bind only its own playback,
+        // without adopting it or making it a source for other turns.
+        if (!accepted(entry) && !(entry.status === "late" && entry.board))
+          continue;
         if (entry.clips.length) {
-          previous = entry;
+          if (accepted(entry)) previous = entry;
           continue;
         }
         if (
@@ -303,7 +306,7 @@ const Learn = (() => {
         const pair =
           entry === task
             ? L.initialPair(room, entry)
-            : (historicalPair ??= L.initialPair(room, entry));
+            : (historicalPair ??= L.historicalPair(room));
         // A new local take remains newer than the reference even if
         // the learner later asked about it.
         const practiced = previous && pair.some((t) => t.at > previous.at);

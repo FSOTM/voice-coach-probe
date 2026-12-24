@@ -3682,10 +3682,10 @@ for (const newer of [
         );
       }),
   );
-for (const reselect of [false, true])
+for (const reselect of ["", "older take", "late board"])
   test(
     "reopening a legacy text board keeps its last local take when staging a new one" +
-      (reselect ? " after reselecting an older take" : ""),
+      (reselect ? " with " + reselect : ""),
     opts,
     () =>
       lesson(async ({ p, say, decide, idle, click, wait }) => {
@@ -3711,7 +3711,7 @@ for (const reselect of [false, true])
             await idle();
           }
         }
-        await p.evaluate(async () => {
+        await p.evaluate(async (late) => {
           const c = Learn.here,
             s = Learn.strand(c);
           delete s.lastBoard;
@@ -3719,12 +3719,19 @@ for (const reselect of [false, true])
           for (const e of c.log) {
             delete e.localPair;
             delete e.playbackFrom;
+            if (late && e.board) e.status = "late";
           }
           await Learn.store(c);
-        });
+        }, reselect === "late board");
         await p.reload();
         await wait(() => window.report?.ready);
-        if (reselect) await pick(2);
+        if (reselect === "late board") {
+          assert.equal(
+            await p.evaluate(() => !!Learn.here.log[0].adopted),
+            false,
+          );
+          await pick(5);
+        } else if (reselect) await pick(2);
         await click("log");
         await click("restoreBoard", board);
         const pair = () =>
@@ -3738,13 +3745,16 @@ for (const reselect of [false, true])
           await wait(() => window.report?.ready);
         }
         assert.deepEqual(await pair(), [0.3, 0.4]);
-        await pick(5);
+        await pick(reselect === "late board" ? 6 : 5);
         assert.equal(
           await p.evaluate(() => Learn.materialTrack(Learn.here, "A")?.from),
           0.4,
         );
         await click("remove", "B");
-        assert.deepEqual(await pair(), [0.4, 0.5]);
+        assert.deepEqual(await pair(), [
+          0.4,
+          reselect === "late board" ? 0.6 : 0.5,
+        ]);
       }),
   );
 for (const legacy of ["", "text", "audio", "linked"])

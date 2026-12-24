@@ -117,6 +117,8 @@
     delete task.playbackFrom;
     if (!L.visible(c)?.clips.length) s.lastPlayback = task.id;
   };
+  // The tray belongs to the active task, never to a different board.
+  L.historicalPair = (c) => asPair(L.attempts(c));
   // A new lesson can start with local takes before the first reply.
   // For a 2.0.1 task without a snapshot, use its actual last-two view.
   // The order of submissions cannot tell us which takes were rehearsed.
@@ -126,8 +128,6 @@
     for (const t of L.pendingEntry(c)?.clips ?? []) pending.add(t.key);
     const attempts = L.attempts(c);
     if (task) {
-      // The tray belongs to the active task, never to a different board.
-      if (task.id !== L.strand(c).task) return asPair(attempts);
       // A reselected B retains the take immediately preceding it. Keep
       // the pending item separate until the learner sets it aside.
       const b = tray.find((t) => t.slot === "B");
