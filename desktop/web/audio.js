@@ -3,6 +3,7 @@ let progressFrame,
   recorder,
   audio = new Audio(),
   playing = "",
+  loadingLibraryTrack = "",
   playbackToken = 0,
   inCompare = false,
   pos = 0,
@@ -228,6 +229,7 @@ function stop(keep = false) {
   }
   inCompare = false;
   playing = "";
+  loadingLibraryTrack = "";
   updatePlayers();
   redraw();
 }
@@ -240,12 +242,17 @@ async function playList(ids, compare = false, start = 0) {
     notify("请先选择要播放的录音");
     return;
   }
+  if (librarySlot()) {
+    loadingLibraryTrack = items[0].id;
+    updatePlayers();
+  }
   try {
     const meta = await Promise.all(
       items.map((t) => stats.get(t.id) || decode(t)),
     );
     const sources = await Promise.all(items.map(source));
     if (token !== playbackToken) return;
+    loadingLibraryTrack = "";
     inCompare = compare;
     let i = 0;
     const next = () => {
@@ -305,7 +312,7 @@ function togglePlay(id) {
     notify("请先录音或选择一条音频");
     return;
   }
-  if (playing === id) {
+  if (playing === id || loadingLibraryTrack === id) {
     stop(true);
     return;
   }

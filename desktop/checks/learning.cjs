@@ -1575,6 +1575,46 @@ test(
     }),
 );
 
+for (const action of ["row", "space"])
+  test(
+    "cancel a full library shortcut while the opposite track is loading by " +
+      action,
+    opts,
+    () =>
+      lesson(async ({ p, check, wait }) => {
+        await p.evaluate(() => {
+          const c = Learn.create({ teacher: "general" });
+          Learn.pickClip(c, Learn.clip(recordings()[0]));
+          Learn.pickClip(c, Learn.clip(byId("ref-morning"), true));
+          navigate("library");
+          const load = source,
+            play = playList;
+          window.starts = 0;
+          HTMLMediaElement.prototype.play = async () => {
+            window.starts++;
+          };
+          source = async (t) => {
+            if (t.id === "ref-morning")
+              await new Promise((resolve) => (window.loaded = resolve));
+            return load(t);
+          };
+          playList = (...args) => (window.pendingPlayback = play(...args));
+        });
+        await p.keyboard.press("a");
+        await wait(() => !!window.loaded);
+        if (action === "row")
+          await p.locator(".take.selected .takename").click();
+        else await p.keyboard.press("Space");
+        await p.evaluate(async () => {
+          loaded();
+          await pendingPlayback;
+        });
+        await check(
+          () => !playing && !starts && !!$("when") && !Learn.libraryClip,
+        );
+      }),
+  );
+
 test(
   "a delayed classroom trim cannot resume over another library choice",
   opts,

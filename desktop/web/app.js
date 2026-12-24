@@ -401,9 +401,10 @@ function libraryCue() {
   // A shortcut can play the other classroom track without changing the
   // library selection. Show the sounding recording until playback stops.
   const slot = librarySlot();
-  if (!slot || !playing || playing === picked) return null;
+  const active = playing || loadingLibraryTrack;
+  if (!slot || !active || active === picked) return null;
   const other = practiceTrack(slot === "A" ? "B" : "A");
-  return other?.id === playing ? other : null;
+  return other?.id === active ? other : null;
 }
 function playerBar() {
   const clip = libraryCue();
@@ -1567,6 +1568,7 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
   if (k === " ") {
     if (Learn.libraryClip) Learn.stopClip();
+    else if (loadingLibraryTrack) stop();
     else togglePlay(playing || seekId || picked);
   }
   if (k === "a" || k === "b") {
