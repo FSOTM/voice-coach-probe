@@ -3078,6 +3078,7 @@ for (const question of [
   "legacy reference",
   "legacy reused B",
   "legacy inactive reused B",
+  "already asked reused B",
 ])
   test(
     "local attempts survive an intervening " +
@@ -3116,7 +3117,10 @@ for (const question of [
           ["B", 1, 2.25],
         ];
         assert.deepEqual(await pair(), original);
-        if (question === "legacy B" || reused) {
+        if (
+          question === "legacy B" ||
+          (reused && question.startsWith("legacy"))
+        ) {
           const teacher = await p.evaluate(async (inactive) => {
             const c = Learn.here;
             const id = c.teacher;
@@ -3163,7 +3167,10 @@ for (const question of [
         }
         await click("back");
         assert.deepEqual(await pair(), original);
-        if (question === "legacy reference") {
+        if (
+          question === "legacy reference" ||
+          question === "already asked reused B"
+        ) {
           // The side question and the return both happened in 2.0.1.
           await p.evaluate(async () => {
             const c = Learn.here,
@@ -6268,6 +6275,60 @@ for (const source of ["blind", "suggestion", "history"]) {
       }),
   );
 }
+
+test(
+  "a cold text task can replace the previous submission with two local takes",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, idle, say, decide, check }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general" });
+        Learn.pickClip(c, Learn.clip(recordings()[0]));
+        render();
+      });
+      await click("send");
+      await idle();
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await decide({ action: "record" });
+      await say("我想自己再练两次");
+      await idle();
+      await p.evaluate(() => {
+        const c = Learn.here;
+        Learn.pickClip(c, {
+          ...Learn.clip(recordings()[1]),
+          from: 0.25,
+          to: 1.25,
+        });
+        Learn.pickClip(c, {
+          ...Learn.clip(recordings()[0]),
+          from: 0.5,
+          to: 2.5,
+        });
+        render();
+      });
+      await click("remove", "B");
+      const pair = () =>
+        p.evaluate(() =>
+          Learn.localClips(Learn.here).map((t) => [t.slot, t.from, t.to]),
+        );
+      const expected = [
+        ["A", 0.25, 1.25],
+        ["B", 0.5, 2.5],
+      ];
+      assert.deepEqual(await pair(), expected);
+      await check(
+        () =>
+          calls.length === 1 &&
+          !calls[0].lengths.length &&
+          !Learn.here.log[0].clips[0].from,
+      );
+      await p.reload();
+      await wait(() => window.report?.ready);
+      assert.deepEqual(await pair(), expected);
+      await check(() => !calls.length);
+    }),
+);
 
 test(
   "a B carried from free practice preserves the teacher's displaced local take",

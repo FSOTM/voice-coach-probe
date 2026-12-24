@@ -105,8 +105,12 @@
     const task = L.task(c);
     if (!task || task.group !== c.group || task.clips.length) return;
     const prior = task.playbackFrom ? L.turn(c, task.playbackFrom) : task;
-    if (prior?.group !== c.group || prior.clips.length) return;
-    const saved = prior.localPair ?? L.initialPair(c, prior);
+    if (prior?.group !== c.group) return;
+    // A fresh text task may initially replay a past submission. Local
+    // attempts then belong to this task, leaving that submission intact.
+    const saved = prior.clips.length
+      ? L.ordered(prior.clips)
+      : (prior.localPair ?? L.initialPair(c, prior));
     const next = withPendingTake(saved, s);
     if (saved === next) return;
     task.localPair = next;
@@ -114,10 +118,12 @@
     if (!L.visible(c)?.clips.length) s.lastPlayback = task.id;
   };
   // A lesson can begin with local takes before the first teacher reply.
-  // Older tasks also lack a snapshot. Never infer the local pair from a
-  // pending selection or clips belonging to a later question.
+  // Older tasks lack a snapshot. Prefer a complete pair independent of
+  // later questions, but a question may have reused an existing take.
   L.initialPair = (c, task) => {
-    const used = new Set(L.strand(c).tray.map((t) => t.key));
+    const pending = new Set(L.strand(c).tray.map((t) => t.key));
+    const attempts = L.attempts(c).filter((t) => !pending.has(t.key));
+    const used = new Set();
     // In a 2.0.1 cold task the last two attempts can already have been
     // submitted. Exclude only material introduced after that task.
     const log = L.logFor(c).filter((e) => e.group === c.group);
@@ -127,7 +133,10 @@
     );
     for (const e of log.slice(boundary))
       for (const t of e.clips) if (!earlier.has(t.key)) used.add(t.key);
-    return asPair(L.attempts(c).filter((t) => !used.has(t.key)));
+    const prior = attempts.filter((t) => !used.has(t.key));
+    // 2.0.1 did not distinguish reattachment from a new recording. Where
+    // ambiguous keep its local last-two view; this grants no upload scope.
+    return asPair(task && prior.length < 2 ? attempts : prior);
   };
   L.playbackTurn = (c) => {
     const s = L.strand(c);
