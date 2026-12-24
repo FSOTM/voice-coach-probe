@@ -256,7 +256,7 @@ function shell() {
  <div class="section-label">训练</div>${["classroom", "plans", "growth"].map(nav).join("")}
  <div class="section-label">管理</div>${["devices", "settings"].map(nav).join("")}</nav>
  <div class="sidebottom"><button class="sidebtn" data-action="companion" aria-pressed="${prefs.friend}" title="切换日系陪伴模式">${icon("Flower2", 19)}<span>陪伴模式</span><em class="switch-art ${prefs.friend ? "yes" : ""}"></em></button>
- <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 2.0.1</small></div></div></div></aside>
+ <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 2.0.2</small></div></div></div></aside>
  <header class="spread ${guiding ? "guiding" : ""}"><div class="row">${ib("collapse", "PanelLeft", "折叠或展开导航")}<span class="divider"></span><h1>${pages[page][0]}</h1>
  ${
    page === "studio"
