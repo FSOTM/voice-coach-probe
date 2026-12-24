@@ -292,10 +292,10 @@ const Learn = (() => {
         const previous = history
           .slice(0, history.indexOf(task))
           .findLast((e) => e.clips.length);
-        const { pair, local } = L.recoverLocal({ ...c, teacher }, task);
-        // A later question may reuse a local take. Use the same evidence
-        // as playback when deciding whether it displaced an older reference.
-        const practiced = previous && local.some((t) => t.at > previous.at);
+        const pair = L.initialPair({ ...c, teacher }, task);
+        // A new local take remains newer than the reference even if
+        // the learner later asked about it.
+        const practiced = previous && pair.some((t) => t.at > previous.at);
         if (!practiced && linked?.board && linked.clips.length)
           task.playbackFrom = linked.id;
         // The previous learner take is also labelled A in an automatic

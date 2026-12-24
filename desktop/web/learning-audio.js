@@ -117,53 +117,32 @@
     delete task.playbackFrom;
     if (!L.visible(c)?.clips.length) s.lastPlayback = task.id;
   };
-  // A lesson can begin with local takes before the first teacher reply.
-  // Older tasks lack a snapshot. Prefer a complete pair independent of
-  // later questions, but a question may have reused an existing take.
-  L.initialPair = (c, task) => L.recoverLocal(c, task).pair;
-  L.recoverLocal = (c, task) => {
-    const pending = new Set(L.strand(c).tray.map((t) => t.key));
+  // A new lesson can start with local takes before the first reply.
+  // For a 2.0.1 task without a snapshot, use its actual last-two view.
+  // The order of submissions cannot tell us which takes were rehearsed.
+  L.initialPair = (c, task) => {
+    const tray = L.strand(c).tray;
+    const pending = new Set(tray.map((t) => t.key));
     for (const t of L.pendingEntry(c)?.clips ?? []) pending.add(t.key);
     const attempts = L.attempts(c);
-    const used = new Set();
-    // In a 2.0.1 cold task the last two attempts can already have been
-    // submitted. Exclude only material introduced after that task.
-    const log = L.logFor(c).filter((e) => e.group === c.group);
-    const boundary = log.indexOf(task) + 1;
-    const earlier = new Set(
-      log.slice(0, boundary).flatMap((e) => e.clips.map((t) => t.key)),
-    );
-    const recorded = new Map(attempts.map((t) => [t.key, t.at]));
-    let lastAudioQuestion;
-    for (let i = boundary; i < log.length; i++) {
-      const e = log[i];
-      if (e.status !== "done" && !e.adopted) continue;
-      // Every previous request, even a cancelled one, is a time boundary.
-      // A take that already existed then is being reused in this question.
-      const previous = log[i - 1];
-      for (const t of e.clips) {
-        if (used.has(t.key) || earlier.has(t.key)) continue;
-        if (task && recorded.get(t.key) <= previous?.at) continue;
-        used.add(t.key);
-        lastAudioQuestion = e;
-      }
+    if (task) {
+      // A reselected B retains the take immediately preceding it. Keep
+      // the pending item separate until the learner sets it aside.
+      const b = tray.find((t) => t.slot === "B");
+      const index = b ? attempts.findIndex((t) => t.key === b.key) : -1;
+      const history = index > 0 ? attempts.slice(0, index) : attempts;
+      return asPair(history.filter((t) => !pending.has(t.key)));
     }
-    // Reattaching an older take does not change when it was recorded.
-    // A pending recording made after the question cannot establish an
-    // earlier pair, even though it is already present in the library.
-    const prior = attempts.filter(
-      (t) =>
-        !used.has(t.key) &&
-        !(pending.has(t.key) && t.at > lastAudioQuestion?.at),
+    const submitted = new Set(
+      L.logFor(c)
+        .filter(
+          (e) => e.group === c.group && (e.status === "done" || e.adopted),
+        )
+        .flatMap((e) => e.clips.map((t) => t.key)),
     );
-    // With no staged learner take, 2.0.1 replayed the last two attempts
-    // in recording order. Restore that exact view: asking about one or
-    // both later does not establish a different pair. Only a staged B
-    // needs its previous partner inferred before it is overlaid.
-    const staged = attempts.some((t) => pending.has(t.key));
-    const pool = task && (!staged || prior.length < 2) ? attempts : prior;
-    const pair = asPair(pool.filter((t) => !pending.has(t.key)));
-    return { pair, local: pair.filter((t) => !used.has(t.key)) };
+    return asPair(
+      attempts.filter((t) => !pending.has(t.key) && !submitted.has(t.key)),
+    );
   };
   L.playbackTurn = (c) => {
     const s = L.strand(c);
