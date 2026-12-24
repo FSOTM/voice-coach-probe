@@ -32,8 +32,8 @@ try {
 if ((Get-Item $setup).VersionInfo.ProductVersion -ne $version) { throw 'Setup version mismatch.' }
 Write-Host "Installer $version SHA256 $((Get-FileHash $setup).Hash)"
 
-function Invoke-SilentSetup([string]$Path) {
-    $process = Start-Process -FilePath $Path -ArgumentList '/S' -Wait -PassThru
+function Invoke-SilentSetup([string]$Path, [string]$Arguments = '/S') {
+    $process = Start-Process -FilePath $Path -ArgumentList $Arguments -Wait -PassThru
     if ($process.ExitCode -ne 0) { throw "$Path failed with code $($process.ExitCode)." }
 }
 
@@ -69,7 +69,12 @@ Write-Host 'Per-user registration, version, shortcuts and packaged helpers verif
 & "$PSScriptRoot/verify.ps1" -Program $program
 Write-Host 'Installed application passed offline verification.'
 
-Invoke-SilentSetup $uninstaller
+# Wait for the actual NSIS worker and capture its exit code. The original
+# launcher can otherwise return success after spawning a temporary copy.
+# NSIS requires the unquoted install path to be the last part of the command.
+$worker = Join-Path $env:RUNNER_TEMP 'voicelink-uninstall.exe'
+Copy-Item -LiteralPath $uninstaller -Destination $worker
+Invoke-SilentSetup $worker "/S _?=$directory"
 foreach ($path in @($program, $uninstaller, $key, "$directory\analysis-bin", "$directory\receiver-bin") + $links) {
     if (Test-Path -LiteralPath $path) { throw "Uninstaller left a component: $path" }
 }
