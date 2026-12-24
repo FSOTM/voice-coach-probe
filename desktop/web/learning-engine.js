@@ -40,7 +40,7 @@
   function scope(c, ctx, clips, mode) {
     const list = clips.map((t) => ({ ...t })),
       previous = carry(c, ctx);
-    if (mode === "once") return list;
+    if (mode === "once" || mode === "metrics") return list;
     if (!list.length) return previous;
     // The last B may become A for a side-by-side comparison, but its bytes
     // never travel a second time. Do not re-use an old goal's reference.

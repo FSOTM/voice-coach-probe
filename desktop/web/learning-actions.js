@@ -147,29 +147,69 @@
         b("start", "开始练习", "ArrowRight", "primary"),
     );
   }
-  function details(c) {
+  function details(c, mode = "lesson") {
     const current = L.strand(c);
-    const job = L.outline(c, L.question(c, current.draft));
-    const { profile } = job.lesson;
+    const choices = {
+      lesson: "随堂请教",
+      text: "仅发送文字",
+      ...(current.tray.length ? { metrics: "只附测量" } : {}),
+      once: "独立提问",
+    };
+    if (!Object.hasOwn(choices, mode)) throw Error("请重新选择本轮范围。");
+    const solo = mode === "once";
+    const question = current.draft.trim();
+    if (solo && !question && !current.tray.length)
+      throw Error("请先输入独立问题，或选择一段音频。");
+    const student =
+      question ||
+      {
+        text: "请根据已有的文字继续，不附新录音。",
+        metrics: "请结合本轮测量指导我。",
+        once: "请独立听这次选择的素材，给我一个具体建议。",
+      }[mode] ||
+      L.question(c, "");
+    const job = L.outline(c, student, mode);
+    const { profile, turn } = job.lesson;
+    const context = solo
+      ? "只用这次问题、老师预设和选中的录音。独立会话会重新附上待发的原音，回答不存入课堂。"
+      : job.ctx
+        ? "老师仍能使用本会话已经收到的材料。取消后续发送不会撤回旧内容。"
+        : "新会话只用下方内容衔接，不会自动重传旧音频。";
     const list = job.available
       .map((t, i) => {
-        return `<p>${esc(t.slot)} · ${esc(L.fileName(t))} · ${esc(L.range(t))}<br>${esc(job.lesson.turn.available[i].source)}</p>`;
+        return `<p>${esc(t.slot)} · ${esc(L.fileName(t))} · ${esc(L.range(t))}<br><strong>${esc(turn.available[i].source)}</strong></p>`;
       })
+      .join("");
+    const local = (job.playback || [])
+      .filter((t) => !job.available.some((x) => x.slot === t.slot))
+      .map(
+        (t) =>
+          `<p>${esc(t.slot)} · ${esc(L.fileName(t))} · ${esc(L.range(t))}<br>只在本机课件中回听，不发送原音或测量。</p>`,
+      )
+      .join("");
+    const modes = Object.entries(choices)
+      .map(([id, name]) =>
+        b(
+          "mode",
+          name,
+          id === mode ? "Check" : "",
+          id === mode ? "pale" : "outline",
+          id,
+        ),
+      )
       .join("");
     show(
       "这次会交给老师什么？",
-      `<strong>${esc(profile.name)} · ${job.ctx ? "延续当前会话" : "新会话"}</strong>
-   <p>${job.ctx ? "老师仍能使用本会话中已经发送的材料。取消后续发送不会撤回旧内容。" : "只用下方列出的材料衔接。不会自动重传旧音频。"}</p>
-   ${list || "<p>没有选中新音频。</p>"}
+      `<strong>${esc(profile.name)} · ${solo ? "独立会话" : job.ctx ? "延续当前会话" : "新会话"}</strong>
+   <div class="vl-chips">${modes}</div>
+   <p>${context}</p>
+   <p>${esc(student)}</p>
+   ${list || "<p>本轮没有新附音频。</p>"}${local}
+   ${mode === "metrics" ? "<p>只查询所选片段的测量。不附新原音，测量不可用时不会发送。</p>" : ""}
    <details><summary>展开本轮文字与已选老师的资料</summary><pre>${scopeText(job.lesson)}</pre></details>
    <small>使用 WSL 中已登录的 Codex，可能消耗账户额度。原音发送范围与选区一致。测量由本机计算，老师可以按需查询。</small>
-    <div class="picklist">
-    ${pick("learn-mode", "text", "仅发送文字", "保留待发录音，继续当前老师的对话", "MessageSquareQuote")}
-    ${current.tray.length ? pick("learn-mode", "metrics", "只附测量", "不附新音频，老师可查询所选片段的测量", "Activity") : ""}
-    ${pick("learn-mode", "once", "独立提问", "只用老师预设、这条提问和待发录音，不读历史，不存进原课堂", "CircleDashed")}
-    ${job.ctx ? pick("learn-restart", "", "重新开始对话", "保持练习进度，下次开启新会话", "RotateCcw") : ""}
-   </div>`,
-      accept("send", "按当前范围发送"),
+    ${job.ctx ? link("restart", "重新开始对话", "RotateCcw") : ""}`,
+      accept("send", solo ? "发送独立提问" : "按当前范围发送"),
     );
     preview = {
       job,
@@ -397,24 +437,27 @@
         prefs.a = a?.id !== b.id ? a?.id || "" : "";
         return navigate("analysis");
       }
-      case "send":
-      case "mode": {
+      case "mode":
+        if (
+          !modal.open ||
+          !preview?.button?.isConnected ||
+          preview.job.c !== c ||
+          L.busy
+        )
+          throw Error("预览已变化，请重新查看。");
+        return details(c, id);
+      case "send": {
         if (!c || L.busy) return;
-        if (op === "send" && modal.open) {
+        if (modal.open) {
           if (!preview?.button?.isConnected || preview.job.c !== c)
             throw Error("预览已变化，请重新查看。");
-          return L.submit(preview.job);
+          const job = preview.job;
+          preview = null;
+          return L.submit(job);
         }
         const q = s.draft.trim();
-        if (!q && id === "text")
-          return L.say(c, "请根据已有的文字继续，不附新录音。", "text");
-        if (!q && id === "once" && !s.tray.length)
-          throw Error("请先输入独立问题，或选择一段音频。");
-        if (!q && !s.tray.length && !modal.open && e)
-          return $("studentText")?.focus();
-        if (!q && id === "metrics")
-          return L.say(c, "请结合本轮测量指导我。", id);
-        return L.say(c, q, id || "lesson");
+        if (!q && !s.tray.length && e) return $("studentText")?.focus();
+        return L.say(c, q);
       }
       case "answer":
         return L.say(c, e.advice.choices[Number(id)], "aside");

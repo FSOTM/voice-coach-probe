@@ -137,6 +137,8 @@ test(
       await check(() => Learn.strand(Learn.here).tray.length === 1);
       await click("preview");
       await click("mode", "metrics");
+      await check(() => modal.open);
+      await click("send");
       await idle();
       await check(
         () =>
@@ -149,6 +151,8 @@ test(
       await p.fill("#studentText", "an independent thought");
       await click("preview");
       await click("mode", "once");
+      await check(() => modal.open);
+      await click("send");
       await idle();
       await check(
         () =>
@@ -592,6 +596,8 @@ test("one-off answer cannot surface after leaving a classroom", opts, () =>
     await p.fill("#studentText", "private prompt");
     await click("preview");
     await click("mode", "once");
+    await check(() => modal.open);
+    await click("send");
     await wait(() => !!window.finishMock);
     await click("home");
     await p.evaluate(() => {
@@ -960,6 +966,8 @@ test(
       await p.waitForTimeout(300);
       await click("preview");
       await click("mode", "once");
+      await check(() => modal.open);
+      await click("send");
       await wait(() => !!window.finishMock);
       await check(
         () =>
@@ -1257,6 +1265,8 @@ test(
         await p.fill("#studentText", "请调整位置");
         await click("preview");
         await click("mode", mode);
+        await check(() => modal.open);
+        await click("send");
         await idle();
         await check(
           () =>
@@ -1336,6 +1346,8 @@ test(
       await p.evaluate(() => (window.hold = true));
       await click("preview");
       await click("mode", "metrics");
+      await check(() => modal.open);
+      await click("send");
       await wait(() => !!window.finishMock);
       await click("cancel");
       await idle();
@@ -1400,6 +1412,8 @@ test(
       await p.evaluate(() => (window.hold = true));
       await click("preview");
       await click("mode", "once");
+      await check(() => modal.open);
+      await click("send");
       await wait(() => !!window.finishMock);
       await p.evaluate(() => document.activeElement.blur());
       await p.keyboard.press("r");
@@ -1483,6 +1497,8 @@ test(
       await p.fill("#studentText", "独立问题");
       await click("preview");
       await click("mode", "once");
+      await check(() => modal.open);
+      await click("send");
       await idle();
       await check(
         () =>
@@ -1539,6 +1555,8 @@ test(
       await decide({ action: "compare", task: "听两个结尾" });
       await click("preview");
       await click("mode", "once");
+      await check(() => modal.open);
+      await click("send");
       await idle();
       await check(
         () =>
@@ -1763,6 +1781,122 @@ test(
         () =>
           !calls[0].lengths.length &&
           calls[0].lesson.resources.tracks[0].measurement?.duration === 0.7,
+      );
+    }),
+);
+
+test(
+  "previewing an isolated question reveals reattached audio and sends its exact snapshot only on submit",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, idle, check, shot }) => {
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await click("join");
+      await click("send");
+      await idle();
+      await click("attach", "B");
+      await p.fill("#studentText", "独立听一次");
+      await p.evaluate(
+        () =>
+          (Learn.materials = () => [{ title: "展示过的资料", body: "专题" }]),
+      );
+      await click("preview");
+      await check(() => modal.textContent.includes("沿用本会话第 1 轮的 B"));
+      await click("mode", "once");
+      await check(
+        () =>
+          modal.open &&
+          calls.length === 1 &&
+          modal.textContent.includes("本轮新附音频") &&
+          modal.textContent.includes("展示过的资料") &&
+          !modal.textContent.includes("沿用本会话第"),
+      );
+      await shot("preview-once");
+      await p.evaluate(
+        () =>
+          (Learn.materials = () => [{ title: "other", body: "not previewed" }]),
+      );
+      await click("send");
+      await idle();
+      await check(
+        () =>
+          calls.length === 2 &&
+          calls[1].lengths.length === 1 &&
+          !calls[1].session.key &&
+          calls[1].lesson.resources.pages[0].title === "展示过的资料",
+      );
+    }),
+);
+test(
+  "changing preview modes reselects text and metrics without implicit sends",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, idle, check }) => {
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await click("join");
+      await click("preview");
+      await click("mode", "metrics");
+      await check(
+        () =>
+          modal.open &&
+          !calls.length &&
+          modal.textContent.includes("请结合本轮测量指导我。") &&
+          !modal.textContent.includes("本轮新附音频"),
+      );
+      await click("mode", "text");
+      await check(
+        () =>
+          modal.open &&
+          !calls.length &&
+          modal.textContent.includes("请根据已有的文字继续，不附新录音。"),
+      );
+      await click("send");
+      await idle();
+      await check(
+        () =>
+          calls.length === 1 &&
+          !calls[0].lengths.length &&
+          !calls[0].lesson.resources.tracks.length &&
+          Learn.strand(Learn.here).tray.length === 1,
+      );
+    }),
+);
+
+test(
+  "metrics preview never adds an unselected comparison from the last round",
+  opts,
+  () =>
+    lesson(async ({ p, click, check, idle }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "listen", goal: "听收尾" });
+        const a = items.find((t) => !t.ref);
+        Learn.pickClip(c, Learn.clip(a));
+        render();
+      });
+      await click("send");
+      await idle();
+      await p.evaluate(() => {
+        const b = items.filter((t) => !t.ref)[1];
+        Learn.pickClip(Learn.here, Learn.clip(b));
+        render();
+      });
+      await click("preview");
+      await click("mode", "metrics");
+      await check(() => !modal.textContent.includes("第 1 轮的 B"));
+      await click("send");
+      await idle();
+      await check(
+        () =>
+          calls
+            .at(-1)
+            .lesson.resources.tracks.map((t) => t.slot)
+            .join() === "B" && !calls.at(-1).lengths.length,
       );
     }),
 );
