@@ -3519,7 +3519,7 @@ for (const withTake of [true, false])
         );
       }),
   );
-for (const newer of ["", "direct", "record", "finish"])
+for (const newer of ["", "direct", "record", "finish", "cancelled"])
   test(
     "upgrading a 2.0.1 cold text task retains " +
       (newer
@@ -3560,8 +3560,18 @@ for (const newer of ["", "direct", "record", "finish"])
             });
             render();
           });
+          if (newer === "cancelled") {
+            await p.evaluate(() => {
+              window.beforeSend = window.hold = true;
+            });
+            await click("send");
+            await wait(() => !!window.finishMock);
+            await click("cancel");
+            await idle();
+            await check(() => Learn.here.log.at(-1).uploaded.length === 0);
+          }
           await click("remove", "B");
-          if (newer !== "direct") {
+          if (newer !== "direct" && newer !== "cancelled") {
             await decide({ action: newer, html: "" });
             await say("刚才自己练了两遍");
             await idle();
@@ -3587,14 +3597,16 @@ for (const newer of ["", "direct", "record", "finish"])
             .map((t) => [t.id, t.from, t.to]);
         });
         assert.equal(original.length, 2);
-        await p.reload();
-        await wait(() => window.report?.ready);
-        assert.deepEqual(
-          await p.evaluate(() =>
-            Learn.localClips(Learn.here).map((t) => [t.id, t.from, t.to]),
-          ),
-          original,
-        );
+        for (let reload = 0; reload < 2; reload++) {
+          await p.reload();
+          await wait(() => window.report?.ready);
+          assert.deepEqual(
+            await p.evaluate(() =>
+              Learn.localClips(Learn.here).map((t) => [t.id, t.from, t.to]),
+            ),
+            original,
+          );
+        }
         await check(
           () => !calls.length && Learn.here.log[1].clips[0].from === 0,
         );

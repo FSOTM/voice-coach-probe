@@ -126,7 +126,9 @@
     const used = new Set();
     // In a 2.0.1 cold task the last two attempts can already have been
     // submitted. Exclude only material introduced after that task.
-    const log = L.logFor(c).filter((e) => e.group === c.group);
+    const log = L.logFor(c).filter(
+      (e) => e.group === c.group && (e.status === "done" || e.adopted),
+    );
     const boundary = log.indexOf(task) + 1;
     const earlier = new Set(
       log.slice(0, boundary).flatMap((e) => e.clips.map((t) => t.key)),
