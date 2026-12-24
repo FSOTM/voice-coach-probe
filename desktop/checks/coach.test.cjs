@@ -15,7 +15,7 @@ function fixture(t) {
     `#!/usr/bin/env node
 const fs=require("fs");
 const send=x=>console.log(JSON.stringify(x));
-let n=0,closed=[],tool,interrupted;
+let n=0,closed=[],tool,interrupted,delayed;
 require("readline").createInterface({input:process.stdin}).on("line",line=>{
  const {id,method,params:p,result}=JSON.parse(line);
  if(result&&tool){const resume=tool;tool=null;return resume(result)}
@@ -25,7 +25,12 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
    if(p.dynamicTools&&p.dynamicTools.map(x=>x.name).join(",")!=="voice_index,voice_measure,voice_material")throw Error("bad tool set");
    return reply({thread:{id:"thread"+(++n)},model:"fixture"})
  }
- if(method==="turn/interrupt"){reply({}); interrupted?.();return}
+ if(method==="turn/interrupt"){
+   if(delayed){const sendAck=delayed;delayed=null;sendAck({});}
+   if(interrupted?.slow)delayed=reply;
+   else reply({});
+   interrupted?.();return
+ }
  if(method==="thread/unsubscribe"){closed.push(p.threadId);return reply({status:"unsubscribed"})}
  if(method!=="turn/start")return;
  const {threadId,input}=p,turnId="turn"+id;
@@ -42,8 +47,13 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
       emit("item/completed",{item:{type:"agentMessage",text:JSON.stringify(advice)}});
       emit("turn/completed",{turn:{id:turnId,status:"completed"}})
     }
-    if(question==="cancel"){
-      interrupted=()=>emit("turn/completed",{turn:{id:turnId,status:"interrupted"}});
+    if(question==="cancel"||question==="cancel-late"){
+      const timer=setTimeout(()=>complete("not cancelled"),1000);
+      interrupted=()=>{
+        clearTimeout(timer);
+        emit("turn/completed",{turn:{id:turnId,status:"interrupted"}})
+      };
+      interrupted.slow=question==="cancel-late";
       return
     }
     if(!question.startsWith("tool"))return complete("");
@@ -96,7 +106,14 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
     fs.rmSync(dir, { recursive: true, force: true });
   });
   const lines = createInterface({ input: proc.stdout })[Symbol.asyncIterator]();
-  async function ask(teacher, question, key = "k", audio = [], extra = {}) {
+  async function ask(
+    teacher,
+    question,
+    key = "k",
+    audio = [],
+    extra = {},
+    cancelId,
+  ) {
     proc.stdin.write(
       JSON.stringify(
         question === "forget"
@@ -107,7 +124,9 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
               audio,
               ...extra,
             },
-      ) + "\n",
+      ) +
+        "\n" +
+        (cancelId ? JSON.stringify({ cancel: cancelId }) + "\n" : ""),
     );
     for (;;) {
       const { value, done } = await lines.next();
@@ -118,11 +137,14 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
   return {
     ask,
     setTime,
-    async interrupt(id) {
+    async interrupt(id, count = 1) {
       for (let i = 0; i < 150; i++) {
         if (
           fs.existsSync(report) &&
-          fs.readFileSync(report, "utf8").includes("cancel")
+          fs
+            .readFileSync(report, "utf8")
+            .split("\n")
+            .filter((row) => row.includes("cancel")).length >= count
         ) {
           proc.stdin.write(JSON.stringify({ cancel: id }) + "\n");
           return;
@@ -202,6 +224,47 @@ test(
     assert((await turn).cancelled);
     assert((await run("keep", "3")).reused);
     assert.equal((await close()).length, 3);
+  },
+);
+test(
+  "cancelling a queued request in the same read prevents submission",
+  opts,
+  async (t) => {
+    const { ask, close } = fixture(t);
+    await ask("adaptive", "first", "room", [], adaptive("first", "q1"));
+    const result = await ask(
+      "adaptive",
+      "queued",
+      "room",
+      [],
+      adaptive("queued", "q2"),
+      "q2",
+    );
+    assert.match(result.error || "", /^本机拦截/);
+    assert(
+      (await ask("adaptive", "follow", "room", [], adaptive("follow", "q3")))
+        .reused,
+    );
+    const rows = await close();
+    assert.equal(rows.length, 2);
+    assert(!JSON.stringify(rows).includes("queued"));
+  },
+);
+test(
+  "a slow interrupt acknowledgement does not block the next cancellation",
+  opts,
+  async (t) => {
+    const { ask, interrupt, close } = fixture(t);
+    const run = (q, id) => ask("adaptive", q, "room", [], adaptive(q, id));
+    await run("first", "1");
+    const slow = run("cancel-late", "2");
+    await interrupt("2");
+    assert((await slow).cancelled);
+    const second = run("cancel", "3");
+    await interrupt("3", 2);
+    assert((await second).cancelled);
+    assert((await run("follow", "4")).reused);
+    assert.equal((await close()).length, 4);
   },
 );
 test("unexpected tool request fails closed", opts, async (t) => {

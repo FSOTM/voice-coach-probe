@@ -334,6 +334,10 @@
       } else recordAnswer(job, result);
     } catch (error) {
       const local = !job.sent || String(error).startsWith("本机拦截");
+      if (local) {
+        job.sent = false;
+        entry.uploaded = [];
+      }
       if (!local && mode !== "once") L.live.delete(job.slot);
       entry.status = job.cancelled ? "cancelled" : "failed";
       entry.error = job.cancelled

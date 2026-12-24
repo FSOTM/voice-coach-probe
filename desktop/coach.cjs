@@ -185,20 +185,16 @@ let child,
   pending,
   current,
   activeRequest,
-  interrupt,
   serial = 0,
   closing = false;
 const seen = new Set();
+const waiting = new Map();
+const interrupts = new Set();
 function interruptTurn() {
-  if (
-    !current?.turnId ||
-    !current.adaptive ||
-    interrupt != null ||
-    current.cancelled
-  )
-    return;
+  if (!current?.turnId || !current.adaptive || current.cancelled) return;
   current.cancelled = true;
-  interrupt = ++serial;
+  const interrupt = ++serial;
+  interrupts.add(interrupt);
   child.stdin.write(
     JSON.stringify({
       id: interrupt,
@@ -249,10 +245,7 @@ function receive(line) {
       child.stdin.write(JSON.stringify({ id: msg.id, result }) + "\n");
       return;
     }
-    if (!msg.method && msg.id != null && msg.id === interrupt) {
-      interrupt = null;
-      return;
-    }
+    if (!msg.method && interrupts.delete(msg.id)) return;
     if (
       msg.error &&
       pending &&
@@ -356,15 +349,18 @@ function nearCapacity(usage) {
 async function ask({ session, lesson, audio, historyCount = 0 }) {
   const { teacher, key } = session;
   const adaptive = lesson.protocol === "studio.v2";
+  const stopped = { error: "本机拦截：本轮已取消，未发给模型。", ended: true };
   if (adaptive) {
     if (!lesson.requestId || seen.has(lesson.requestId))
       return { error: "本次提交已处理，未重复发送。", ended: true };
     seen.add(lesson.requestId);
     if (seen.size > 1024) seen.delete(seen.values().next().value);
+    if (activeRequest?.cancelled) return stopped;
   }
   const started = Date.now();
   if (!child) await connect();
   await sweep();
+  if (adaptive && activeRequest?.cancelled) return stopped;
   // An empty key is reserved for an isolated request, never the parked session.
   const slot = JSON.stringify([teacher, key]);
   let s = rooms.get(slot);
@@ -434,7 +430,7 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
     delta.学员笔记 = 学员笔记;
   if (adaptive && activeRequest?.cancelled) {
     if (!reused) await discard(slot);
-    return { error: "已取消，本轮未发送。", ended: true };
+    return stopped;
   }
   const request = adaptive
     ? {
@@ -501,7 +497,7 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
   if (turn && turn.id !== startedTurn.turn.id) throw Error();
   if (adaptive && turn?.status === "interrupted" && current.cancelled) {
     current = null;
-    if (!key) await discard(slot);
+    if (!key || !reused) await discard(slot);
     return {
       advice: {},
       cancelled: true,
@@ -591,12 +587,17 @@ lines.on("line", (line) => {
     return shutdown(rejectMessage);
   }
   if (data.cancel) {
-    if (activeRequest?.id === data.cancel) {
-      activeRequest.cancelled = true;
-      interruptTurn();
+    const request = waiting.get(data.cancel);
+    if (request) {
+      request.cancelled = true;
+      if (request === activeRequest) interruptTurn();
     }
     return;
   }
+  // readline can deliver both frames before the promise queue gets a turn.
+  // Only accept stops for requests already received, never for a future id.
+  const request = { id: data.lesson?.requestId, cancelled: false };
+  if (request.id && !waiting.has(request.id)) waiting.set(request.id, request);
   enqueue(async () => {
     if (data.forget) {
       for (const [slot, s] of rooms)
@@ -607,10 +608,11 @@ lines.on("line", (line) => {
           await discard(slot);
       reply({ ok: true });
     } else {
-      activeRequest = { id: data.lesson?.requestId, cancelled: false };
+      activeRequest = request;
       try {
         reply(await ask(data));
       } finally {
+        if (waiting.get(request.id) === request) waiting.delete(request.id);
         activeRequest = null;
       }
     }
