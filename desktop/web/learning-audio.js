@@ -1,0 +1,312 @@
+// A clip always names the part the student chose. Persist the extent with the
+// attempt so later edits in the recording library cannot widen this selection.
+((L) => {
+  const rate = 24000;
+  // Decimal times on sample boundaries may multiply to just below or above
+  // an integer. Only snap a time that round-trips to the exact same value.
+  function edge(seconds, round) {
+    const position = seconds * rate,
+      nearest = Math.round(position);
+    return nearest / rate === seconds ? nearest : round(position);
+  }
+  const startSample = (v) => edge(v, Math.ceil);
+  const endSample = (v) => edge(v, Math.floor);
+  const decodedEnds = new Map();
+  L.key = (t, decodedEnd = null) => {
+    const end =
+      t.to == null ? decodedEnd : Math.min(t.to, decodedEnd ?? Infinity);
+    return [t.id, startSample(t.from), end == null ? "" : endSample(end)].join(
+      "/",
+    );
+  };
+  // The same immutable recording can change slots or come from the classic
+  // library. Use its measured PCM extent for reuse, never a rounded label.
+  L.audioKey = (t) => L.key(t, decodedEnds.get(t.id));
+  L.validRange = (from, to) => {
+    const length = endSample(to) - startSample(from);
+    return length >= 2400 && length <= 120 * rate;
+  };
+  L.clip = (t, ref = false) => ({
+    id: t.id,
+    slot: ref ? "A" : "B",
+    from: t.from ?? 0,
+    // The classic library persists {from:0,to:0} for "restore full audio".
+    to: !t.from && t.to === 0 ? null : (t.to ?? null),
+  });
+  L.range = (clip) =>
+    clip.from === 0 && clip.to == null
+      ? "整段"
+      : Number(clip.from.toFixed(6)) +
+        " – " +
+        (clip.to == null ? "结尾" : Number(clip.to.toFixed(6)) + " 秒");
+  L.fileName = (clip) => byId(clip.id)?.name || "原音不在录音库";
+  L.localClips = (c) => {
+    const pending = L.pendingEntry(c);
+    if (pending) return pending.clips;
+    if (L.solo) return L.solo.clips;
+    const s = L.strand(c),
+      last = L.visible(c),
+      task = L.task(c);
+    if (s.tray.length) return s.tray;
+    const source = last?.clips.length ? last : task;
+    if (source?.group === c.group && source.clips.length) return source.clips;
+    return L.attempts(c)
+      .slice(-2)
+      .map((t, i, list) => ({ ...t, slot: i === list.length - 1 ? "B" : "A" }));
+  };
+  async function decodeClip(clip) {
+    const item = byId(clip.id);
+    if (!item) throw Error("找不到原音。可以改用其他录音或只发文字。");
+    const ctx = new OfflineAudioContext(1, 1, rate);
+    const buffer = await ctx.decodeAudioData(
+      await (await loadBlob(item)).arrayBuffer(),
+    );
+    decodedEnds.set(item.id, buffer.length / rate);
+    const first = startSample(clip.from),
+      end =
+        clip.to == null
+          ? buffer.length
+          : Math.min(buffer.length, endSample(clip.to));
+    if (
+      !Number.isSafeInteger(first) ||
+      !Number.isSafeInteger(end) ||
+      first < 0 ||
+      end - first < 2400 ||
+      end - first > rate * 120
+    )
+      throw Error("请选取 0.1 到 120 秒的录音片段");
+    const selected = new Float32Array(end - first);
+    for (let i = 0; i < buffer.numberOfChannels; i++) {
+      const channel = buffer.getChannelData(i);
+      for (let j = 0; j < selected.length; j++)
+        selected[j] += channel[first + j] / buffer.numberOfChannels;
+    }
+    return selected;
+  }
+  function meter(samples) {
+    const wave = [];
+    for (let i = 0; i < 128; i++) {
+      let peak = 0;
+      for (
+        let k = Math.floor((i * samples.length) / 128);
+        k < Math.floor(((i + 1) * samples.length) / 128);
+        k++
+      )
+        peak = Math.max(peak, Math.abs(samples[k]));
+      wave.push(Math.min(255, Math.round(255 * Math.sqrt(peak))));
+    }
+    return wave;
+  }
+  L.describe = async (clip) => {
+    const samples = await decodeClip(clip);
+    return {
+      slot: clip.slot,
+      duration: samples.length / rate,
+      wave: meter(samples),
+    };
+  };
+  L.prepare = async (clip, includeAudio) => {
+    const samples = await decodeClip(clip);
+    const track = { slot: clip.slot, duration: samples.length / rate };
+    let measurement;
+    try {
+      // Only whole original recordings may be looked up in the shared cache.
+      if (!clip.from && clip.to == null)
+        measurement = measurements.get(clip.id);
+      if (
+        !measurement ||
+        Math.abs(measurement.duration - track.duration) >= 0.001
+      ) {
+        const msg = new Uint8Array(64 + samples.byteLength);
+        msg.fill(32, 0, 64);
+        new Float32Array(msg.buffer, 64).set(samples);
+        measurement = await invoke("measure_audio", msg);
+      }
+      const { curve = [], pauses = [], ...stats } = measurement;
+      if (Math.abs(track.duration - stats.duration) < 0.001) {
+        track.measurement = {
+          ...stats,
+          pauses: pauses.slice(0, 40),
+          curve: curve.filter(
+            (_, i) => i % Math.max(1, Math.ceil(curve.length / 80)) === 0,
+          ),
+        };
+      }
+    } catch {
+      /* An unavailable measurement never becomes a fabricated number. */
+    }
+    let pcm;
+    if (includeAudio) {
+      const ints = Int16Array.from(samples, (v) =>
+        Math.round(32767 * Math.max(-1, Math.min(1, v))),
+      );
+      pcm = new Uint8Array(ints.buffer);
+    }
+    return { track, pcm };
+  };
+  let audioContext,
+    player,
+    volume,
+    serial = 0;
+  function updateButtons() {
+    for (const el of document.querySelectorAll("[data-clip-key]")) {
+      const on = el.dataset.clipKey === L.playing;
+      el.setAttribute("aria-pressed", String(on));
+      const glyph = el.querySelector(".play-icon");
+      if (glyph) glyph.innerHTML = icon(on ? "Pause" : "Play", 14, true);
+    }
+  }
+  L.stopClip = () => {
+    serial++;
+    if (player) {
+      player.onended = null;
+      player.stop();
+      player.disconnect();
+      player = null;
+    }
+    if (volume) {
+      volume.disconnect();
+      volume = null;
+    }
+    L.playing = "";
+    updateButtons();
+  };
+  L.play = async (list, opts = {}) => {
+    if (!list.length || recorder || starting) return;
+    const same = L.playing === opts.key && opts.key;
+    L.stopClip();
+    stop();
+    if (same) return;
+    const stamp = serial;
+    audioContext ??= new AudioContext();
+    await audioContext.resume();
+    const buffers = await Promise.all(list.map(decodeClip));
+    if (serial !== stamp) return;
+    const gain = (volume = audioContext.createGain());
+    gain.gain.value = prefs.volume;
+    gain.connect(audioContext.destination);
+    const next = (i) => {
+      if (serial !== stamp) return;
+      if (i >= list.length) {
+        gain.disconnect();
+        return L.stopClip();
+      }
+      const samples = buffers[i];
+      const start = Math.max(0, opts.start ?? 0);
+      const end = Math.min(
+        opts.end ?? samples.length / rate,
+        samples.length / rate,
+      );
+      if (!(end > start)) return L.stopClip();
+      const buffer = audioContext.createBuffer(1, samples.length, rate);
+      buffer.copyToChannel(samples, 0);
+      player = audioContext.createBufferSource();
+      player.buffer = buffer;
+      player.connect(gain);
+      player.onended = () => {
+        if (serial !== stamp) return;
+        player.disconnect();
+        player = null;
+        setTimeout(() => next(i + 1), i + 1 < list.length ? 300 : 0);
+      };
+      L.playing = opts.key || L.key(list[i]);
+      updateButtons();
+      player.start(0, start, end - start);
+    };
+    next(0);
+  };
+  // An authorized phone take reserves its identity and place in the lesson.
+  // It counts only on a valid reply or when the student selects it manually.
+  const reservation = (c) => (L.busy?.c === c ? L.busy.phoneTake : null);
+  L.addTake = (c, take) => {
+    if (c.takes.some((t) => t.key === take.key)) return;
+    const pending = reservation(c);
+    if (pending?.take.key === take.key) c.takes.splice(pending.index, 0, take);
+    else c.takes.push(take);
+  };
+  L.takeFor = (c, clip, origin, teacher = c.teacher) => {
+    // The library owns the audio. Selection and replay belong to one
+    // teacher, even when another teacher uses the very same recording.
+    // A prior selection may store an explicit end. Compare against the real
+    // decoded duration here, keeping the original key stable in live sessions.
+    const duration = decodedEnds.get(clip.id) ?? stats.get(clip.id)?.duration;
+    const matches = (t) =>
+      t.group === c.group &&
+      t.teacher === teacher &&
+      t.slot === clip.slot &&
+      t.id === clip.id &&
+      L.key(t, duration) === L.key(clip, duration);
+    const pending = reservation(c)?.take;
+    const existing =
+      c.takes.find(matches) || (pending && matches(pending) ? pending : null);
+    const shot = existing || {
+      ...clip,
+      teacher,
+      ref: clip.slot === "A",
+      key: L.uid(),
+      group: c.group,
+      at: Date.now(),
+      origin,
+    };
+    return shot;
+  };
+  L.placeInTray = (strand, shot) => {
+    const keep = strand.tray.filter((t) => t.slot !== shot.slot);
+    strand.tray = [...keep, { ...shot }];
+  };
+  L.pickClip = (c, clip, origin = "已有录音") => {
+    const s = L.strand(c);
+    const shot = L.takeFor(c, clip, origin);
+    L.addTake(c, shot);
+    L.placeInTray(s, shot);
+    s.notice = "";
+    c.rev++;
+    L.store(c);
+    return shot;
+  };
+  // Moving a pending clip to another teacher and changing its range are
+  // both edits of a local selection. Never mutate a prior turn or a favorite.
+  L.revisePending = (c, shot, teacher, from = shot.from, to = shot.to) => {
+    const prior = c.takes.find((t) => t.key === shot.key);
+    const next = L.takeFor(c, { ...shot, from, to }, shot.origin, teacher);
+    if (prior === next) return { ...prior };
+    const shared =
+      c.log.some((e) => e.clips.some((v) => v.key === shot.key)) ||
+      Object.entries(c.threads).some(
+        ([id, s]) =>
+          s.favorite === shot.key ||
+          (id !== c.teacher && s.tray.some((v) => v.key === shot.key)),
+      );
+    const reuse = c.takes.includes(next);
+    if (prior?.teacher === c.teacher && !shared) {
+      const pending = reservation(c);
+      if (!reuse && next !== pending?.take) {
+        Object.assign(prior, { teacher, from, to });
+        return { ...prior };
+      }
+      // Only the redundant pending selection goes away, never library audio.
+      const index = c.takes.indexOf(prior);
+      c.takes.splice(index, 1);
+      if (pending && index < pending.index) pending.index--;
+    }
+    if (!reuse) L.addTake(c, next);
+    return { ...next };
+  };
+  L.adjust = (c, shot, from, to) => {
+    if (
+      !Number.isFinite(from) ||
+      !Number.isFinite(to) ||
+      from < 0 ||
+      !L.validRange(from, to)
+    )
+      throw Error("请选取 0.1 至 120 秒");
+    // All selections reaching the actual end use the same representation.
+    if (to === stats.get(shot.id)?.duration) to = null;
+    const t = L.strand(c).tray.find((t) => t.key === shot.key);
+    L.disarm();
+    if (!t) return L.pickClip(c, { ...shot, from, to }, shot.origin);
+    Object.assign(t, L.revisePending(c, t, c.teacher, from, to));
+    c.rev++;
+    L.store(c);
+  };
+})(Learn);

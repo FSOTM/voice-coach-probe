@@ -17,13 +17,14 @@ use tauri::{
     Manager, State,
 };
 use voicelink_studio::{err, now, Entry, Library, Res};
-struct Studio {
+pub(crate) struct Studio {
     library: Mutex<Library>,
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     project: Option<PathBuf>,
     bin: PathBuf,
     verify: bool,
     verify_coach: bool,
+    verify_lesson: bool,
     mic: Mutex<Option<mic::Recording>>,
     owned: AtomicBool,
     receiver: Mutex<()>,
@@ -94,7 +95,7 @@ async fn boot(state: State<'_, Studio>) -> Res<Value> {
         }
     }
     Ok(
-        json!({"prefs":prefs,"rows":rows,"samples":available,"verify":state.verify,"verifyCoach":state.verify_coach,"root":state.root}),
+        json!({"prefs":prefs,"rows":rows,"samples":available,"verify":state.verify,"verifyCoach":state.verify_coach,"verifyLesson":state.verify_lesson,"root":state.root}),
     )
 }
 #[tauri::command]
@@ -147,6 +148,28 @@ fn coach_read(state: State<'_, Studio>) -> Res<Option<String>> {
     state.db()?.get("coach.v1")
 }
 #[tauri::command]
+fn learning_start(state: State<'_, Studio>) -> Res<Value> {
+    let db = state.db()?;
+    Ok(json!({"catalog":db.lesson_catalog()?, "desk":db.get("teaching.v2")?}))
+}
+#[tauri::command]
+fn learning_read(state: State<'_, Studio>, id: String) -> Res<String> {
+    state.db()?.lesson_read(&id)
+}
+#[tauri::command]
+fn learning_save(state: State<'_, Studio>, data: String, desk: bool) -> Res<()> {
+    if !desk {
+        return state.db()?.lesson_save(&data);
+    }
+    if data.len() > 16_000_000
+        || !serde_json::from_str::<Value>(&data)
+            .is_ok_and(|v| v["version"] == 2 && v["custom"].is_array() && v["profiles"].is_object())
+    {
+        return Err("学习档案过大或格式不正确，原记录已保留".into());
+    }
+    state.db()?.put("teaching.v2", &data)
+}
+#[tauri::command]
 fn coach_save(state: State<'_, Studio>, data: String) -> Res<()> {
     if data.len() > 16_000_000 || !serde_json::from_str::<Value>(&data).is_ok_and(|v| v.is_object())
     {
@@ -189,13 +212,17 @@ async fn coach_ask(
     state: State<'_, Studio>,
     request: Request<'_>,
 ) -> Res<Value> {
-    if state.verify && !state.verify_coach {
+    if state.verify && !state.verify_coach && !state.verify_lesson {
         return Err("验证模式不发送请求".into());
     }
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("缺少教学请求".into());
     };
-    let mut packet = voicelink_studio::coach_packet(bytes)?;
+    let voicelink_studio::CoachFrame::Ready(mut packet, reservation) =
+        voicelink_studio::reserve_and_pack(bytes, crate::coach::reserve)?
+    else {
+        return Ok(crate::coach::stopped_before_submission());
+    };
     if let Some(source) = packet
         .as_object_mut()
         .and_then(|obj| obj.remove("guidedSource"))
@@ -205,9 +232,12 @@ async fn coach_ask(
             .await
             .map_err(|e| format!("本机拦截：{e}"))?;
     }
-    tauri::async_runtime::spawn_blocking(move || crate::coach::run(packet))
-        .await
-        .map_err(err)?
+    tauri::async_runtime::spawn_blocking(move || {
+        let _flight = reservation;
+        crate::coach::run(packet)
+    })
+    .await
+    .map_err(err)?
 }
 #[tauri::command]
 fn measurement_cache(state: State<'_, Studio>) -> Res<Value> {
@@ -278,6 +308,12 @@ fn record_level(state: State<'_, Studio>) -> Res<(f32, f64)> {
         .as_ref()
         .ok_or("没有录音")?
         .meter())
+}
+#[tauri::command]
+fn record_cancel(state: State<'_, Studio>) -> Res<()> {
+    let recording = state.mic.lock().map_err(err)?.take().ok_or("没有录音")?;
+    drop(recording);
+    Ok(())
 }
 #[tauri::command]
 async fn record_finish(state: State<'_, Studio>, lesson: String) -> Res<Entry> {
@@ -383,6 +419,7 @@ pub fn run() {
                 bin: app.path().resource_dir()?,
                 verify,
                 verify_coach: verify && args.iter().any(|s| s == "--verify-coach"),
+                verify_lesson: verify && args.iter().any(|s| s == "--verify-lesson"),
                 mic: Mutex::new(None),
                 owned: AtomicBool::new(false),
                 receiver: Mutex::new(()),
@@ -427,7 +464,7 @@ pub fn run() {
                 api.prevent_close();
                 if let Some(view) = w.get_webview_window("main") {
                     let _ = view.eval(
-                        "if(typeof pauseGuide==='function')pauseGuide('窗口已关闭，已暂停送审。')",
+                        "if(typeof pauseGuide==='function')pauseGuide('窗口已关闭，已暂停送审。');if(typeof Learn==='object')Learn.pause('窗口已关闭，自动提交已暂停。')",
                     );
                 }
                 if w.state::<Studio>().mic.lock().unwrap().is_none() {
@@ -436,6 +473,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            crate::board::native::courseware,
             boot,
             save_settings,
             sync_library,
@@ -443,8 +481,12 @@ pub fn run() {
             audio_data,
             measurement_cache,
             coach_read,
+            learning_start,
+            learning_read,
+            learning_save,
             coach_save,
             coach_ask,
+            crate::coach::coach_cancel,
             guide_ready,
             coach_forget,
             measure_audio,
@@ -452,6 +494,7 @@ pub fn run() {
             record_start,
             record_level,
             record_finish,
+            record_cancel,
             device,
             reveal,
             diagnostics,

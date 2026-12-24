@@ -90,7 +90,14 @@ function drawWave(canvas, fraction = 0, live = null) {
             ? "#797f9f"
             : "#a4a9c4"
           : color;
-  const wave = live || info?.bins;
+  let wave = live || info?.bins;
+  if (wave && info?.duration && canvas.dataset.local) {
+    const scale = wave.length / info.duration;
+    wave = wave.subarray(
+      Math.floor(scale * Number(canvas.dataset.from)),
+      Math.ceil(scale * (Number(canvas.dataset.to) || info.duration)),
+    );
+  }
   const bars = Math.floor(width / (big ? 4.25 : 3)),
     stride = width / bars,
     mid = height / 2;

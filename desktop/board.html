@@ -1,0 +1,92 @@
+<!doctype html>
+<!-- Only opened in the separate, non-Tauri WebView2. The lesson document is
+     untrusted even when it came from the selected teacher or local history. -->
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-src 'self'">
+<meta name="referrer" content="no-referrer">
+<style>
+  html, body, iframe { width:100%; height:100%; margin:0; border:0; display:block; overflow:hidden; }
+</style>
+<iframe title="互动练习" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+<script>
+"use strict";
+const send = (data) => window.ipc.postMessage(JSON.stringify(data));
+const frame = document.querySelector("iframe");
+const payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob("BOARD_BASE64"), c => c.charCodeAt(0))));
+const encode = data => JSON.stringify(data).replaceAll("<", "\\u003c");
+function install(inputs) {
+  "use strict";
+  // Only descriptors and a copy of this revision's local state enter the frame.
+  // A proposed answer always goes to the student's editor, never to the network.
+  const {port1, port2} = new MessageChannel();
+  const post = port1.postMessage.bind(port1), encodeMessage = JSON.stringify;
+  const plain = Object.setPrototypeOf;
+  const activity = navigator.userActivation;
+  const interacted = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(activity), "hasBeenActive"
+  ).get.bind(activity);
+  // Transfer once, before the lesson script runs. Never treat ambient window
+  // messages as playback or answer requests, even if the parent has focus.
+  parent.postMessage("lesson-port", "*", [port2]);
+  const emit = (data) => {
+    if ((data.kind === "play" || data.kind === "answer") && !interacted()) return;
+    post(encodeMessage(plain(data, null)));
+  };
+  const later = window.setTimeout.bind(window), cancel = window.clearTimeout.bind(window);
+  let timer;
+  window.VL = Object.freeze({
+    tracks: inputs.tracks,
+    state: inputs.state,
+    play(slot, start = 0, end) {
+      const item = inputs.tracks.find(t => t.slot === slot);
+      if (item) emit({kind:"play", slot, start, end:end ?? item.duration});
+    },
+    stop() { emit({kind:"stop"}); },
+    save(state) {
+      cancel(timer);
+      timer = later(() => emit({kind:"save", state}), 100);
+    },
+    submit(text) { emit({kind:"answer", text:String(text)}); },
+  });
+  addEventListener("error", () => emit({kind:"failed"}));
+  addEventListener("unhandledrejection", () => emit({kind:"failed"}));
+  addEventListener("DOMContentLoaded", () => emit({kind:"ready"}), {once:true});
+  // A sandboxed document may run on a different event loop from its host.
+  // Only the lesson itself can tell the watchdog it is still responsive.
+  setInterval(() => post('{"kind":"alive"}'), 800);
+}
+let budget = 18, answerBudget = 4, saveBudget = 8;
+let ready = false, failed = false, channel;
+addEventListener("message", (e) => {
+  if (channel || e.origin !== "null" || e.source !== frame.contentWindow ||
+      e.data !== "lesson-port" || e.ports.length !== 1) return;
+  channel = e.ports[0];
+  channel.onmessage = receive;
+});
+function receive(e) {
+  if (failed || typeof e.data !== "string" || e.data.length > 8192) return;
+  // Dragging a slider may exhaust the playback budget. The heartbeat,
+  // lifecycle and saved answers must still be delivered.
+  if (e.data === '{"kind":"alive"}') return send({kind:"alive"});
+  try {
+    const msg = JSON.parse(e.data);
+    if (!["play","stop","save","answer","failed","ready"].includes(msg.kind)) return;
+    if (["play","stop"].includes(msg.kind) && budget-- <= 0) return;
+    if (msg.kind === "answer" && !answerBudget) return;
+    if (msg.kind === "save" && saveBudget-- <= 0) return;
+    if (msg.kind === "failed") failed = true;
+    // Re-opening an old exercise must not submit an answer or start playback.
+    if (msg.kind === "ready" && ready) return;
+    if (msg.kind === "ready") ready = true;
+    if (["play","answer"].includes(msg.kind) && (!ready || !navigator.userActivation.isActive)) return;
+    if (msg.kind === "answer") answerBudget--;
+    send(msg);
+  } catch {}
+}
+setInterval(() => { budget = 18; answerBudget = 4; saveBudget = 8; }, 800);
+const {source, tracks, state} = payload;
+frame.srcdoc = '<!doctype html><meta charset=utf-8>' +
+  '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\'; frame-src \'none\'">' +
+  '<style>*{box-sizing:border-box}body{font:15px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif;margin:12px;color:#29283e}button,input,select{font:inherit;max-width:100%}button{cursor:pointer;border:0;border-radius:10px;padding:7px 14px;color:#573dcc;background:#eeeaff}button:hover{background:#e3dcff}input{accent-color:#7155de}svg,canvas{max-width:100%}</style>' +
+  '<script>(' + install.toString() + ')(' + encode({tracks, state}) + ')<\/script>' + source;
+</script>

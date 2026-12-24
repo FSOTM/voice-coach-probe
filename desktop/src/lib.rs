@@ -40,8 +40,79 @@ fn single_receipt(value: &str) -> bool {
         && digest.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+// Validate v2 scopes before encoding any audio. A tool sees only approved slots
+// in this frame. The duration is that of the selected PCM segment, not its file.
+fn validate_adaptive(lesson: &Value, sizes: &[usize], automatic: bool) -> Res<()> {
+    let invalid = "课堂资料、轨道或片段范围不一致";
+    let turn = &lesson["turn"];
+    let attached = turn["attached"].as_array().ok_or(invalid)?;
+    let tracks = lesson["resources"]["tracks"].as_array().ok_or(invalid)?;
+    if !lesson["requestId"]
+        .as_str()
+        .is_some_and(|s| s.len() == 36 && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
+        || !lesson["profile"].is_object()
+        || !turn["student"].is_string()
+        || !lesson["resources"]["pages"]
+            .as_array()
+            .is_some_and(|p| p.len() <= 32)
+        || tracks.len() > 2
+        || attached.len() != sizes.len()
+        || lesson.get("带练补充").is_some()
+        || (automatic && (attached.len() != 1 || attached[0] != "B"))
+    {
+        return Err(invalid.into());
+    }
+    for (i, item) in tracks.iter().enumerate() {
+        let slot = &item["slot"];
+        let duration = item["duration"].as_f64().ok_or(invalid)?;
+        if !matches!(slot.as_str(), Some("B" | "A"))
+            || tracks[..i].iter().any(|t| t["slot"] == *slot)
+            || !(0.1..=120.).contains(&duration)
+            || item.get("measurement").is_some_and(|m| {
+                !m["duration"]
+                    .as_f64()
+                    .is_some_and(|d| (d - duration).abs() < 0.001)
+            })
+        {
+            return Err(invalid.into());
+        }
+    }
+    for (i, slot) in attached.iter().enumerate() {
+        if attached[..i].contains(slot)
+            || !tracks.iter().any(|t| {
+                t["slot"] == *slot
+                    && t["duration"]
+                        .as_f64()
+                        .is_some_and(|d| (d * 48000. - sizes[i] as f64).abs() < 1.)
+            })
+        {
+            return Err(invalid.into());
+        }
+    }
+    Ok(())
+}
+
 // IPC carries a JSON envelope, then current audio and up to two approved historical takes.
 pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
+    match reserve_and_pack(bytes, |_| Ok(Some(())))? {
+        CoachFrame::Ready(packet, _) => Ok(packet),
+        CoachFrame::Stopped => Err("请求已取消".into()),
+    }
+}
+
+#[derive(Debug)]
+pub enum CoachFrame<T> {
+    Ready(Value, Option<T>),
+    Stopped,
+}
+
+/// Register a validated request before allocating or converting audio.
+/// None means the student stopped this request before registration.
+/// The guard lives through sending; every early return releases it.
+pub fn reserve_and_pack<T>(
+    bytes: &[u8],
+    reserve: impl FnOnce(&str) -> Res<Option<T>>,
+) -> Res<CoachFrame<T>> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -78,6 +149,27 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
         return Err("课堂标识无效".into());
     }
     let history = header.history_count;
+    let guard = if header.lesson["protocol"] == "studio.v2" {
+        if history != 0
+            || (header.session.key.is_empty()
+                && (header.lesson["要求原会话"] == true
+                    || header.lesson.get("continuation").is_some()))
+        {
+            return Err("独立提问不附带旧会话或历史录音".into());
+        }
+        validate_adaptive(
+            &header.lesson,
+            &header.lengths,
+            header.guided_source.is_some(),
+        )?;
+        let id = header.lesson["requestId"].as_str().ok_or("课堂编号无效")?;
+        let Some(guard) = reserve(id)? else {
+            return Ok(CoachFrame::Stopped);
+        };
+        Some(guard)
+    } else {
+        None
+    };
     if let Some(extra) = header.lesson.get("带练补充") {
         let rounds = extra["原音轮次"].as_array().ok_or("缺少历史轮次")?;
         let feedback = extra["反馈"].as_array().ok_or("缺少补充反馈范围")?;
@@ -132,7 +224,7 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
             packet["historyCount"] = json!(history);
         }
     }
-    Ok(packet)
+    Ok(CoachFrame::Ready(packet, guard))
 }
 pub fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -225,6 +317,7 @@ impl Library {
    CREATE TABLE IF NOT EXISTS recordings(id TEXT PRIMARY KEY,meta TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS origins(path TEXT PRIMARY KEY,stamp TEXT NOT NULL,id TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS acoustics(id TEXT PRIMARY KEY,version INTEGER NOT NULL,report TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS lessons(id TEXT PRIMARY KEY, updated INTEGER NOT NULL, summary TEXT NOT NULL, body TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )
         .map_err(err)?;
@@ -290,6 +383,75 @@ impl Library {
                 params![key, val],
             )
             .map_err(err)?;
+        Ok(())
+    }
+    // Store each classroom independently. The list only reads summaries, never
+    // generated documents. A failed update must not advance the displayed index.
+    pub fn lesson_catalog(&self) -> Res<Vec<String>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT summary FROM lessons ORDER BY updated DESC, rowid DESC")
+            .map_err(err)?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(err)?;
+        rows.map(|s| s.map_err(err)).collect()
+    }
+    pub fn lesson_read(&self, id: &str) -> Res<String> {
+        self.db
+            .query_row("SELECT body FROM lessons WHERE id=?1", [id], |r| r.get(0))
+            .map_err(err)
+    }
+    pub fn lesson_save(&self, data: &str) -> Res<()> {
+        if data.len() > 16_000_000 {
+            return Err("本课记录过长，请收课后开启新练习".into());
+        }
+        let body: Value = serde_json::from_str(data).map_err(err)?;
+        let invalid = "课堂记录不完整，原记录已保留";
+        let id = body["id"].as_str().ok_or(invalid)?;
+        let time = body["updated"].as_i64().ok_or(invalid)?;
+        if id.len() != 36
+            || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+            || body["version"] != 2
+            || !body["goal"].is_string()
+            || !body["teacher"].is_string()
+            || !body["threads"].is_object()
+            || !body["log"].is_array()
+            || !body["takes"].is_array()
+        {
+            return Err(invalid.into());
+        }
+        // Early v2 rooms used one owner for both fields. A new student title
+        // may be shared even if the original material remains teacher-only.
+        let owner = if body["owner"].is_null() {
+            &body["goalOwner"]
+        } else {
+            &body["owner"]
+        };
+        let shared = owner.is_null() || owner == &body["teacher"];
+        let goal = if shared {
+            body["goal"].as_str().unwrap_or_default()
+        } else {
+            ""
+        };
+        // The recording list needs historical goal labels, never prior materials,
+        // lesson HTML or a different teacher's private heading.
+        let mut past = serde_json::Map::new();
+        if let Some(groups) = body["pastGoals"].as_object() {
+            for (key, value) in groups {
+                if key.parse::<u64>().is_ok()
+                    && (value["owner"].is_null() || value["owner"] == body["teacher"])
+                {
+                    if let Some(title) = value["goal"].as_str() {
+                        past.insert(key.clone(), json!({"goal":title}));
+                    }
+                }
+            }
+        }
+        let summary = json!({"id":id,"goal":goal,"updated":time,
+            "group":body["group"].as_u64().unwrap_or(1),"pastGoals":past,
+            "teacher":body["teacher"],"closed":body["closed"],"count":body["takes"].as_array().map(Vec::len)});
+        self.db.execute("INSERT INTO lessons(id,updated,summary,body) VALUES(?1,?2,?3,?4)
+            ON CONFLICT(id) DO UPDATE SET updated=excluded.updated,summary=excluded.summary,body=excluded.body",
+            params![id,time,summary.to_string(),data]).map_err(err)?;
         Ok(())
     }
     pub fn list(&self) -> Res<Vec<Entry>> {
@@ -520,6 +682,105 @@ fn is_audio(p: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn adaptive_classrooms_are_additive_and_independent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("studio");
+        fs::create_dir_all(&path).unwrap();
+        let old = Connection::open(path.join("studio.sqlite3")).unwrap();
+        old.execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL); INSERT INTO settings VALUES ('coach.v1','old lesson');").unwrap();
+        drop(old);
+        let db = Library::open(path.clone()).unwrap();
+        let one = "11111111-0000-1111-2222-333333333333";
+        let two = "22222222-0000-1111-2222-333333333333";
+        let mut body = json!({"version":2,"id":one,"updated":1,"goal":"unit","teacher":"local","threads":{},"log":[{"artifact":"private"}],"takes":[]});
+        db.lesson_save(&body.to_string()).unwrap();
+        body["id"] = json!(two);
+        body["updated"] = json!(2);
+        body["group"] = json!(3);
+        body["pastGoals"] = json!({
+            "1":{"goal":"old title","material":"private"},
+            "2":{"goal":"private goal","owner":"other"}
+        });
+        db.lesson_save(&body.to_string()).unwrap();
+        body["log"] = Value::Null;
+        assert!(db.lesson_save(&body.to_string()).is_err());
+        drop(db);
+        let db = Library::open(path).unwrap();
+        assert_eq!(db.get("coach.v1").unwrap().as_deref(), Some("old lesson"));
+        let summaries = db.lesson_catalog().unwrap();
+        assert_eq!(summaries.len(), 2);
+        assert!(summaries[0].contains(two));
+        assert!(summaries[0].contains("old title"));
+        assert!(!summaries.join("").contains("private"));
+        assert!(db.lesson_read(two).unwrap().contains("private"));
+        assert!(db.lesson_read(one).unwrap().contains(one));
+    }
+    #[test]
+    fn lesson_catalog_shares_only_student_or_current_teacher_goals() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Library::open(dir.path().join("studio")).unwrap();
+        let mut body = json!({
+            "version":2, "id":"11111111-0000-1111-2222-333333333333", "updated":1,
+            "teacher":"local", "goal":"student goal", "materialOwner":"other",
+            "material":"private page", "threads":{}, "log":[], "takes":[]
+        });
+        for (field, owner, visible) in [
+            ("owner", "other", false),
+            ("goalOwner", "other", false),
+            ("goalOwner", "local", true),
+            ("materialOwner", "other", true),
+        ] {
+            body[field] = json!(owner);
+            db.lesson_save(&body.to_string()).unwrap();
+            let summary = db.lesson_catalog().unwrap().pop().unwrap();
+            assert_eq!(
+                summary.contains("student goal"),
+                visible,
+                "{field}: {owner}"
+            );
+            assert!(!summary.contains("private page"));
+            body.as_object_mut().unwrap().remove(field);
+        }
+    }
+    #[test]
+    fn teacher_can_only_receive_the_selected_segment() {
+        let mut payload = json!({
+            "protocol":"studio.v2","profile":{"name":"test"},
+            "requestId":"11111111-2222-3333-4444-555555555555",
+            "resources":{"pages":[],"tracks":[{"slot":"B","duration":0.5,"measurement":{"duration":0.5}}]},
+            "turn":{"student":"check","attached":["B"]}
+        });
+        let frame = |data: &Value, size: usize| {
+            let meta = json!({"lesson":data,"session":{"teacher":"example","key":"key"},
+              "guidedSource":"mic","lengths":[size]})
+            .to_string();
+            let mut buf = (meta.len() as u32).to_le_bytes().to_vec();
+            buf.extend(meta.as_bytes());
+            buf.resize(buf.len() + size, 0);
+            buf
+        };
+        assert!(coach_packet(&frame(&payload, 24000)).is_ok());
+        let mut incomplete = frame(&payload, 24000);
+        incomplete.pop();
+        let denied: Res<CoachFrame<()>> = reserve_and_pack(&incomplete, |id| {
+            assert_eq!(id, payload["requestId"]);
+            Err("registration failed".into())
+        });
+        assert_eq!(denied.unwrap_err(), "registration failed");
+        assert!(matches!(
+            reserve_and_pack(&incomplete, |_| Ok(None::<()>)),
+            Ok(CoachFrame::Stopped)
+        ));
+        let result = reserve_and_pack(&frame(&payload, 24000), |id| Ok(Some(id.to_owned())));
+        assert!(matches!(result, Ok(CoachFrame::Ready(_, Some(id))) if id == payload["requestId"]));
+        assert!(coach_packet(&frame(&payload, 48000)).is_err());
+        payload["turn"]["attached"] = json!(["A"]);
+        assert!(coach_packet(&frame(&payload, 24000)).is_err());
+        payload["turn"]["attached"] = json!(["B"]);
+        payload["resources"]["tracks"][0]["measurement"]["duration"] = json!(2.);
+        assert!(coach_packet(&frame(&payload, 24000)).is_err());
+    }
     #[test]
     fn coach_reply_after_login_banner() {
         assert!(coach_result(b"welcome\r\n{}\r\n \r\n").is_ok());

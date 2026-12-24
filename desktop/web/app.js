@@ -149,6 +149,7 @@ function save() {
   if (!settingsReady) return;
   const data = JSON.stringify({
     ...prefs,
+    ...(Learn.inspected ? { a: Learn.inspected.a, b: Learn.inspected.b } : {}),
     ...guide?.selection,
     ...unavailableSelection,
   });
@@ -162,7 +163,7 @@ const lesson = () =>
     ? courseLine()
     : lessons.find((x) => x[0] === prefs.lesson) || lessons[0];
 const pages = {
-  studio: ["练习室", "AudioLines"],
+  studio: ["经典练习", "AudioLines"],
   library: ["录音库", "LibraryBig"],
   refs: ["参考库", "Headphones"],
   plans: ["训练计划", "ListChecks"],
@@ -251,11 +252,11 @@ const phoneText = () =>
 function shell() {
   const guiding = page === "studio" && guide && guide.state !== "done";
   return `<aside><div class="brand"><img src="logo.svg" alt=""><span>VoiceLink</span></div>
- <nav><div class="section-label">工作区</div>${["studio", "library", "refs", "analysis"].map(nav).join("")}
+ <nav><div class="section-label">工作区</div><button data-action="learn-return" title="返回练习室">${icon("ArrowLeft", 19)}<span>返回练习室</span></button>${["studio", "library", "refs", "analysis"].map(nav).join("")}
  <div class="section-label">训练</div>${["classroom", "plans", "growth"].map(nav).join("")}
  <div class="section-label">管理</div>${["devices", "settings"].map(nav).join("")}</nav>
  <div class="sidebottom"><button class="sidebtn" data-action="companion" aria-pressed="${prefs.friend}" title="切换日系陪伴模式">${icon("Flower2", 19)}<span>陪伴模式</span><em class="switch-art ${prefs.friend ? "yes" : ""}"></em></button>
- <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 1.8.0</small></div></div></div></aside>
+ <div class="local"><div class="avatar">${prefs.friend ? '<img src="coach.png" alt="">' : icon("Headphones", 20)}</div><div><b>本地工作区</b><small>桌面版 · 2.0.0</small></div></div></div></aside>
  <header class="spread ${guiding ? "guiding" : ""}"><div class="row">${ib("collapse", "PanelLeft", "折叠或展开导航")}<span class="divider"></span><h1>${pages[page][0]}</h1>
  ${
    page === "studio"
@@ -471,11 +472,15 @@ function settings() {
 <div class="legend">${esc(home)}</div><div class="row" style="margin-top:14px">${button("reveal", "打开录音文件夹", "FolderOpen", "outline")}${button("sync", "同步历史录音", "RefreshCw", "outline")}</div></section></div>`;
 }
 function render(reset = false) {
+  // A full render already includes every recording received so far.
+  // Don't replace a newly displayed control on the next empty phone scan.
+  libraryRefreshPending = false;
   const y = reset ? 0 : $("main")?.scrollTop || 0;
   document.documentElement.className = [
     prefs.friend ? "friend" : "",
     prefs.dark ? "dark" : "",
   ].join(" ");
+  if (page === "learn") return Learn.render(reset);
   $("app").className = prefs.collapse ? "compact" : prefs.wide ? "wide" : "";
   $("app").innerHTML = shell();
   $("main").innerHTML = {
@@ -503,8 +508,22 @@ function render(reset = false) {
   updatePlayers();
   redraw();
 }
+function endInspection() {
+  if (!Learn.inspected) return;
+  ({ a: prefs.a, b: prefs.b, picked } = Learn.inspected);
+  Learn.inspected = null;
+}
 function navigate(name, selection) {
-  if (!pages[name]) return;
+  if (!pages[name] && name !== "learn") return;
+  if (page === "learn" && name !== "learn") Learn.leave();
+  if (Learn.inspected && !["analysis", "growth"].includes(name)) {
+    endInspection();
+    if (name !== "learn") stop();
+  }
+  if (name === "learn") {
+    stop();
+    if (guide) stopGuide();
+  }
   if (name !== "studio" && page === "studio" && guide) {
     guide.selection = selection ?? { a: prefs.a, b: prefs.b };
     suspendForPage();
@@ -554,7 +573,10 @@ function selectTake(t) {
 const modal = $("modal");
 function showModal(title, body, footer = "") {
   modal.innerHTML = `<div class="dhead"><h2>${title}</h2>${ib("close", "X", "关闭")}</div><div class="dbody">${body}<div class="small accent" id="error"></div></div>${footer ? '<div class="dfoot">' + footer + "</div>" : ""}`;
-  if (!modal.open) modal.showModal();
+  if (!modal.open) {
+    if (page === "learn") Learn.suspendTicket();
+    modal.showModal();
+  }
   modal.scrollTop = 0;
   modal.querySelector("[autofocus]")?.focus();
 }
@@ -612,6 +634,7 @@ function actionsDialog(t) {
   showModal(
     esc(t.name),
     `<div class="legend">${esc(t.source)}　·　${dur(t)}　·　${t.time ? fmt(t.time, true) : "本地合成示范"}</div><div class="picklist">
+ ${pick("learn-pick", t.id, "带入练习室", "选作自己的录音或参考素材", "AudioLines")}
  ${pick("inspectTake", t.id, "查看声学分析", "用这条录音作为 B", "Activity")}
  ${pick("setA", t.id, "设为参考 A", "", "Headphones")}${pick("setB", t.id, "设为对比 B", "", "AudioLines")}
  ${!t.ref ? pick("markRef", t.id, t.asRef ? "从参考库移除" : "同时显示在参考库", "保留原录音", "BookMarked") : ""}
@@ -632,6 +655,13 @@ function importFiles(ref = false) {
   modal.close();
   $("files").value = "";
   $("files").click();
+}
+function rememberImport(item, ref, lesson, info) {
+  const t = remember(item);
+  stats.set(t.id, info);
+  if (ref && !t.ref) commit(t, { asRef: true });
+  if (!ref && t.ref) commit(t, { ref: false, asRef: true, lesson });
+  return t;
 }
 async function addAudio(
   blob,
@@ -656,10 +686,7 @@ async function addAudio(
     time: stamp,
     duration: info.duration,
   });
-  const t = remember(item);
-  stats.set(t.id, info);
-  if (ref && !t.ref) commit(t, { asRef: true });
-  if (!ref && t.ref) commit(t, { ref: false, asRef: true, lesson: key });
+  const t = rememberImport(item, ref, key, info);
   if (
     !ref &&
     key === prefs.lesson &&
@@ -762,6 +789,8 @@ async function act(action, id = "", btn) {
       "pauseGuide",
       "finishGuide",
       "record",
+      "learn-discard",
+      "learn-pause",
       "theme",
       "mute",
       "collapse",
@@ -770,6 +799,13 @@ async function act(action, id = "", btn) {
     ].includes(action)
   )
     return notify("录音中，请先停止录音");
+  if (action === "learn-return") {
+    prefs.classic = false;
+    save();
+    return navigate("learn");
+  }
+  if (action.startsWith("learn-"))
+    return Learn.run(action.slice(6), id).catch(Learn.failed);
   switch (action) {
     case "openProgress":
       return openProgress(id);
@@ -1098,6 +1134,9 @@ async function act(action, id = "", btn) {
     case "setA":
     case "setB": {
       if (!t) return;
+      // A deliberate assignment in trends opens the classic workspace.
+      // Restore its other track before applying and saving this choice.
+      if (page === "growth") endInspection();
       stop();
       const a = action.endsWith("A");
       if (receivingFeedback() && page !== "analysis")
@@ -1246,6 +1285,7 @@ async function act(action, id = "", btn) {
     case "compareLast": {
       const list = recordings().filter((t) => !t.demo);
       if (list.length < 2) return notify("需要至少两条自己的录音");
+      endInspection();
       stop();
       if (guide) {
         delete guide.selection;
@@ -1273,7 +1313,7 @@ document.addEventListener("click", (e) => {
     return;
   }
   const canvas = e.target.closest("[data-wave]");
-  if (canvas) {
+  if (canvas && !canvas.dataset.local) {
     if (
       canvas.closest(".take") &&
       canvas.dataset.wave !== picked &&
@@ -1354,8 +1394,13 @@ document.addEventListener("dragleave", (e) => {
 document.addEventListener("drop", (e) => {
   e.preventDefault();
   $("drop").classList.remove("show");
-  if (settingsReady && !modal.open)
-    processFiles([...e.dataTransfer.files], page === "refs");
+  if (!settingsReady || modal.open) return;
+  if (page === "learn" && Learn.reviewing())
+    return notify("请先回到当前练习，再添加素材。");
+  if (recorder || starting) return notify("请先停止录音");
+  if (page === "learn")
+    return Learn.importFiles([...e.dataTransfer.files]).catch(Learn.failed);
+  processFiles([...e.dataTransfer.files], page === "refs");
 });
 document.addEventListener("keydown", (e) => {
   if (
@@ -1375,7 +1420,9 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey) {
     if (k === "i") {
       e.preventDefault();
-      act("import");
+      if (page === "learn" && Learn.reviewing()) return;
+      if (page === "learn") act("learn-import", "take");
+      else act("import");
     }
     return;
   }
@@ -1421,6 +1468,12 @@ async function init() {
     } catch {
       schoolLoadError = true;
     }
+    try {
+      await Learn.init();
+    } catch {
+      Learn.error = true;
+    }
+    if (!prefs.classic && !verifying) page = "learn";
     lessons.push(...prefs.custom);
     if (schoolLoadError) {
       const { lesson, a, b, mode } = prefs;
@@ -1459,6 +1512,9 @@ async function init() {
       full: true,
     });
     for (const t of initial.fresh) items.push(enrich(t));
+    Learn.queueInbox(
+      initial.fresh.filter((t) => t.source === "手机").map((t) => t.id),
+    );
     data.imported = initial.fresh.length;
     data.skipped = initial.skipped;
     picked = byId(prefs.b)?.id || inSession()[0]?.id || "";
@@ -1484,8 +1540,10 @@ async function init() {
       phone: phone.state,
       samples: data.samples.length,
     };
-    if (verifying) Object.assign(report, await verifyNative(data.verifyCoach));
-    else {
+    if (verifying) {
+      Object.assign(report, await verifyNative(data.verifyCoach));
+      report.lesson = await Learn.verify(data.verifyLesson);
+    } else {
       // A damaged preview must not disable phone discovery or inbox polling.
       setInterval(checkPhone, 7000);
       setInterval(() => {

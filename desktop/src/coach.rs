@@ -19,6 +19,72 @@ struct Bridge {
 
 // One outstanding frame. Never replay a request after a partial write or a timeout.
 static BRIDGE: Mutex<Option<Bridge>> = Mutex::new(None);
+// A cancellation must not wait behind the blocking turn it is meant to interrupt.
+// A request id binds it to exactly one frame, even after switching teachers.
+struct Flight {
+    id: String,
+    writer: Option<mpsc::Sender<Vec<u8>>>,
+    cancelled: bool,
+}
+struct FlightState {
+    current: Option<Flight>,
+    // A small stop command may overtake the audio IPC before header decoding.
+    early_stop: Option<String>,
+}
+static FLIGHT: Mutex<FlightState> = Mutex::new(FlightState {
+    current: None,
+    early_stop: None,
+});
+pub struct Reservation;
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        if let Ok(mut slot) = FLIGHT.lock() {
+            slot.current = None;
+        }
+    }
+}
+pub fn stopped_before_submission() -> Value {
+    serde_json::json!({"advice":{},"cancelled":true,"submitted":false})
+}
+pub fn reserve(id: &str) -> Res<Option<Reservation>> {
+    let mut slot = FLIGHT.lock().map_err(err)?;
+    if slot.current.is_some() {
+        return Err("本机拦截：老师正在处理上一条消息".into());
+    }
+    if slot.early_stop.take().as_deref() == Some(id) {
+        return Ok(None);
+    }
+    slot.current = Some(Flight {
+        id: id.to_string(),
+        writer: None,
+        cancelled: false,
+    });
+    Ok(Some(Reservation))
+}
+#[tauri::command]
+pub fn coach_cancel(id: String) -> Res<bool> {
+    let mut slot = FLIGHT.lock().map_err(err)?;
+    let Some(f) = slot.current.as_mut() else {
+        if id.len() != 36 {
+            return Ok(false);
+        }
+        slot.early_stop = Some(id);
+        return Ok(true);
+    };
+    if f.id != id {
+        return Ok(false);
+    }
+    if f.cancelled {
+        return Ok(true);
+    }
+    f.cancelled = true;
+    if let Some(tx) = &f.writer {
+        let mut frame = serde_json::to_vec(&serde_json::json!({"cancel":id})).map_err(err)?;
+        frame.push(b'\n');
+        tx.send(frame).map_err(|_| LOST)?;
+    }
+    Ok(true)
+}
 const LOST: &str = "课堂连接中断，请检查 WSL 和 Codex 后重新预览。";
 
 impl Bridge {
@@ -84,16 +150,27 @@ impl Bridge {
         let forget = packet.get("forget").is_some();
         let mut frame = serde_json::to_vec(&packet).map_err(err)?;
         frame.push(b'\n');
-        self.input
-            .as_ref()
-            .ok_or(LOST)?
-            .send(frame)
-            .map_err(|_| LOST)?;
+        let tx = self.input.as_ref().ok_or(LOST)?;
+        if packet["lesson"]["protocol"] == "studio.v2" {
+            let mut slot = FLIGHT.lock().map_err(err)?;
+            let f = slot
+                .current
+                .as_mut()
+                .filter(|f| packet["lesson"]["requestId"] == f.id)
+                .ok_or(LOST)?;
+            if f.cancelled {
+                return Ok(stopped_before_submission());
+            }
+            tx.send(frame).map_err(|_| LOST)?;
+            f.writer = Some(tx.clone());
+        } else {
+            tx.send(frame).map_err(|_| LOST)?;
+        }
         let result = self
             .replies
             .recv_timeout(Duration::from_secs(135))
             .map_err(|_| LOST)??;
-        if result["ended"] == true && result["error"].is_string() {
+        if result["ended"].is_boolean() && result["error"].is_string() {
             return Ok(result);
         }
         if let Some(message) = result["error"].as_str() {
@@ -117,6 +194,22 @@ impl Drop for Bridge {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+#[test]
+fn cancellation_before_and_during_packaging_is_request_scoped() {
+    let id = "00000000-0000-0000-0000-000000000001";
+    let other = "00000000-0000-0000-0000-000000000002";
+    assert!(coach_cancel(id.to_owned()).unwrap());
+    assert!(reserve(id).unwrap().is_none());
+    assert_eq!(stopped_before_submission()["submitted"], false);
+    let guard = reserve(other).unwrap().unwrap();
+    assert!(!coach_cancel(id.to_owned()).unwrap());
+    assert!(!FLIGHT.lock().unwrap().current.as_ref().unwrap().cancelled);
+    assert!(coach_cancel(other.to_owned()).unwrap());
+    assert!(FLIGHT.lock().unwrap().current.as_ref().unwrap().cancelled);
+    drop(guard);
+    assert!(FLIGHT.lock().unwrap().current.is_none());
 }
 
 #[test]

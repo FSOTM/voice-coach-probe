@@ -45,6 +45,7 @@ let libraryRefreshPending = false;
 async function sync(full = false) {
   if (pendingPhone || verifying) return;
   const lesson = activeRecordingLesson();
+  const snapshot = full ? null : Learn.capture();
   let finish;
   pendingPhone = {
     lesson,
@@ -57,6 +58,8 @@ async function sync(full = false) {
     const { fresh, skipped } = await invoke("sync_library", { lesson, full });
     const incoming = fresh.filter((t) => t.source === "手机" && !byId(t.id));
     for (const t of fresh) remember(t);
+    if (incoming.length)
+      void Learn.incoming(incoming, snapshot).catch(Learn.failed);
     const canRefresh =
       !document.activeElement?.matches("input,textarea,select") && !modal.open;
 
@@ -65,6 +68,8 @@ async function sync(full = false) {
       const latest = fresh.at(-1);
       // Keep the displayed label and the selected audio in sync during editing and consent.
       if (
+        page !== "learn" &&
+        !Learn.inspected &&
         canRefresh &&
         !receivingFeedback() &&
         guide?.state !== "done" &&
@@ -110,10 +115,7 @@ async function sync(full = false) {
           ? "未能读取 " + skipped + " 个文件，原音未变"
           : "已同步，未发现新录音",
       );
-    if (libraryRefreshPending && canRefresh) {
-      render();
-      libraryRefreshPending = false;
-    }
+    if (libraryRefreshPending && canRefresh) render();
   } catch (e) {
     notify("同步失败 · " + e);
   } finally {
@@ -191,10 +193,12 @@ async function startMic() {
   }
   starting = true;
   const ticket = guideTicket();
+  const classroom = Learn.capture();
+  const lesson = activeRecordingLesson();
   stop();
   try {
     await invoke("record_start", { device: prefs.mic });
-    recorder = { lesson: activeRecordingLesson(), ticket };
+    recorder = { lesson, ticket, classroom };
     render();
     const signal = new Float32Array(220);
     recorder.timer = setInterval(async () => {
@@ -239,10 +243,21 @@ async function endMic() {
   recorder.ending = true;
   clearInterval(recorder.timer);
   clearTimeout(recorder.limit);
+  const session = recorder.classroom;
+  let taken;
   try {
+    if (recorder.discard) {
+      await invoke("record_cancel");
+      notify("已取消录音");
+      return;
+    }
     const raw = await invoke("record_finish", { lesson: recorder.lesson });
     const fresh = !byId(raw.id);
     const t = remember(raw);
+    if (session) {
+      taken = t;
+      return;
+    }
     const ticket = recorder.ticket;
     if (fresh && ticket) setTimeout(() => guideTake(t, ticket, false), 0);
     picked = prefs.b = t.id;
@@ -252,7 +267,56 @@ async function endMic() {
     notify("录音未保存 · " + e);
   } finally {
     recorder = null;
-    render();
+    if (taken) await Learn.recorded(taken, session);
+    else {
+      render();
+      // A draft or dialog can suspend waiting during a take. Only after
+      // releasing the recorder can an existing grant wait for a new one.
+      if (session && Learn.showing(session.c)) await Learn.arm();
+    }
+  }
+}
+async function verifyBoard() {
+  const token = crypto.randomUUID(),
+    bounds = { x: 10, y: 10, width: 300, height: 180 };
+  const act = (action) => invoke("courseware", { token, action });
+  await act({
+    kind: "open",
+    bounds,
+    document: {
+      source: `<canvas></canvas><script>
+      const canvas=document.querySelector("canvas");
+      const isolated = !window.__TAURI__ && !window.__TAURI_INTERNALS__;
+      canvas.getContext("2d").fillRect(0,0,8,8);
+      VL.save({isolated,drawn:canvas.getContext("2d").getImageData(0,0,1,1).data[3],restored:VL.state.value});
+      VL.submit("automatic response");
+    </script>`,
+      tracks: [],
+      state: { value: 42 },
+    },
+  });
+  try {
+    let ready = false;
+    for (let i = 0; i < 60; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const events = await act({ kind: "poll", bounds });
+      for (const e of events) {
+        if (e.kind === "ready") ready = true;
+        if (e.kind === "failed" || e.kind === "answer")
+          throw Error("Unexpected board event " + e.kind);
+        if (
+          e.kind === "save" &&
+          ready &&
+          e.state?.isolated &&
+          e.state.drawn === 255 &&
+          e.state.restored === 42
+        )
+          return true;
+      }
+    }
+    throw Error("No lesson view handshake");
+  } finally {
+    await act({ kind: "close" }).catch(() => {});
   }
 }
 async function verifyNative(verifyCoach) {
@@ -438,6 +502,7 @@ async function verifyNative(verifyCoach) {
     };
   }
   return {
+    courseware: await verifyBoard(),
     teachers: true,
     hiddenBlocked,
     coachAnswer,
