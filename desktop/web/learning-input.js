@@ -304,30 +304,40 @@
     notify("录音已保存。可以从录音库加入当前练习。");
     render();
   };
+  async function submitPhoneTake(incoming, snap) {
+    const token = snap?.ticket;
+    if (!token?.marker || token !== ticket) return false;
+    const now = await receipt().catch(() => null);
+    if (ticket !== token) return false;
+    const prior = token.marker;
+    if (!now || now.generation !== prior.generation) {
+      L.pause("无法确认原来的手机配对，录音已保存在本机。");
+      return false;
+    }
+    // A scan may include any number of earlier files. Only the first new
+    // receipt and its exact library item can identify this attempt.
+    if (now.raw === prior.raw) return false;
+    if (now.started === prior.started + 1) {
+      if (
+        now.number === prior.number &&
+        now.digest === prior.digest &&
+        now.at === prior.at
+      )
+        return false; // upload still in progress
+      if (now.number === now.started && now.digest) {
+        const next = incoming.find((t) => t.id === now.digest);
+        if (!next) return false; // the scan ran before the file arrived
+        if (await deliver(next, snap, true, now)) return true;
+      }
+    }
+    if (ticket === token)
+      L.pause("手机录音已入库，未自动发送。可选择这遍继续。");
+    return false;
+  }
   L.incoming = async (incoming, snap) => {
     if (!incoming.length) return;
     L.queueInbox(incoming.map((t) => t.id));
-    const token = snap?.ticket;
-    if (token?.marker && token === ticket) {
-      const now = await receipt().catch(() => null);
-      const baseline = token.marker;
-      if (token === ticket) {
-        if (!now || now.generation !== baseline.generation) {
-          L.pause("无法确认原来的手机配对，录音已保存在本机。");
-        } else if (now.raw !== baseline.raw) {
-          // An upload can finish before the ticket is issued but only reach
-          // this scan afterwards. It is already included in the baseline.
-          const candidates = incoming.filter((t) => t.id !== baseline.digest);
-          if (
-            candidates.length === 1 &&
-            (await deliver(candidates[0], snap, true, now))
-          )
-            return;
-          if (candidates.length && ticket === token)
-            L.pause("手机录音已入库，未自动发送。可选择这遍继续。");
-        }
-      }
-    }
+    if (snap?.ticket?.marker && (await submitPhoneTake(incoming, snap))) return;
     if (page === "learn") {
       const strip = $("incomingLesson");
       if (strip) strip.innerHTML = L.inbox();

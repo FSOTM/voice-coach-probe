@@ -3696,7 +3696,15 @@ test(
       );
     }),
 );
-for (const scenario of ["draft", "history", "multiple", "combined"]) {
+for (const scenario of [
+  "draft",
+  "history",
+  "multiple",
+  "combined",
+  "multiple combined",
+  "next started",
+  "next completed",
+]) {
   test(
     "an upload already complete when waiting resumes does not cancel phone practice: " +
       scenario,
@@ -3715,21 +3723,40 @@ for (const scenario of ["draft", "history", "multiple", "combined"]) {
           (count) => {
             window.earlier = Array.from({ length: count }, () => feed());
           },
-          scenario === "multiple" ? 2 : 1,
+          scenario.startsWith("multiple") || scenario.startsWith("next")
+            ? 2
+            : 1,
         );
         if (scenario === "history") await p.keyboard.press("Escape");
         else await p.fill("#studentText", "");
         await wait(() => Learn.armed(Learn.here));
         await p.waitForTimeout(40);
-        if (scenario !== "combined") {
-          await p.evaluate(() => sync());
+        if (!scenario.includes("combined")) {
+          if (scenario.startsWith("next")) {
+            // The scan already took its snapshot before the latest transfer.
+            await p.evaluate(() => {
+              window.delayScan = true;
+              void sync();
+            });
+            await wait(() => !!window.endScan);
+            await p.evaluate((started) => {
+              if (started) {
+                const fields = mark.split(":");
+                fields[1] = String(Number(fields[1]) + 1);
+                window.mark = fields.join(":");
+              } else window.latestId = feed();
+              window.delayScan = false;
+              endScan();
+            }, scenario === "next started");
+            await wait(() => !pendingPhone);
+          } else await p.evaluate(() => sync());
           await wait(() =>
             earlier.every((id) => Learn.desk.inbox.includes(id)),
           );
           await check(() => calls.length === 1 && Learn.armed(Learn.here));
         }
         await p.evaluate(async () => {
-          window.latestId = feed();
+          window.latestId ??= feed();
           await sync();
         });
         await wait(() => calls.length === 2 || !Learn.enabled(Learn.here));
