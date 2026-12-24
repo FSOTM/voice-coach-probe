@@ -529,6 +529,16 @@ function endInspection() {
   ({ a: prefs.a, b: prefs.b, picked } = Learn.inspected);
   Learn.inspected = null;
 }
+function practiceTrackId(slot) {
+  const c = Learn.materialTarget();
+  return (c && Learn.localClips(c).find((t) => t.slot === slot)?.id) || "";
+}
+// In shared libraries the selected file is local. The opposite shortcut
+// plays the other classroom slot. Classic controls keep their saved pair.
+function librarySlot(name = page) {
+  if (inClassicWorkspace()) return "";
+  return name === "refs" ? "A" : name === "library" ? "B" : "";
+}
 function navigate(name, selection) {
   if (!pages[name] && name !== "learn") return;
   const lessonView = name === "learn" ? Learn.inspected?.view : null;
@@ -543,6 +553,11 @@ function navigate(name, selection) {
   if (name === "learn") {
     stop();
     if (guide) stopGuide();
+  }
+  const slot = librarySlot(name);
+  if (slot && page !== name) {
+    if (playing || seekId) stop();
+    picked = selection?.picked ?? practiceTrackId(slot);
   }
   if (name !== "studio" && page === "studio" && guide) {
     guide.selection = selection ?? { a: prefs.a, b: prefs.b };
@@ -591,11 +606,11 @@ function selectTake(t) {
   if (page === "studio" && receivingFeedback()) guide.keepSelection = true;
   if (t.id !== picked) stop();
   picked = t.id;
-  if (page !== "library" || inClassicWorkspace()) {
+  if (!librarySlot()) {
     prefs.b = t.id;
     save();
   }
-  if (page === "library" || page === "growth") {
+  if (page === "library" || page === "growth" || page === "refs") {
     document
       .querySelectorAll(".take")
       .forEach((r) => r.classList.toggle("selected", r.dataset.id === picked));
@@ -767,7 +782,7 @@ async function processFiles(files, asRef) {
       }
     }
     if ((success || duplicate) && asRef) navigate("refs");
-    else if (success && page !== "studio") navigate("library");
+    else if (success && page !== "studio") navigate("library", { picked });
     else if (success) render();
   }
   notify(
@@ -799,13 +814,20 @@ function showLines() {
   );
 }
 function helpKeys() {
+  const slot = librarySlot();
+  const audioKey = (track, classic) =>
+    !slot
+      ? classic
+      : slot === track
+        ? "播放当前选中项"
+        : "播放当前课堂的 " + track;
   showModal(
     "键盘快捷键",
     [
       ["播放 / 暂停", "Space"],
       ["开始 / 停止电脑录音", "R"],
-      ["播放参考音轨", "A"],
-      ["播放对比音轨", "B"],
+      [audioKey("A", "播放参考音轨"), "A"],
+      [audioKey("B", "播放对比音轨"), "B"],
       ["收藏选中录音", "F"],
       ["上一条 / 下一条尝试", "←　→"],
       ["导入音频", "Ctrl + I"],
@@ -1137,7 +1159,13 @@ async function act(action, id = "", btn) {
       selectTake(t);
       break;
     case "toggle":
-      if (btn?.closest(".take") && t && t.id !== picked) selectTake(t);
+      if (
+        t &&
+        t.id !== picked &&
+        (btn?.closest(".take") ||
+          (btn?.closest(".ref") && !inClassicWorkspace()))
+      )
+        selectTake(t);
       togglePlay(id);
       break;
     case "compareCourse":
@@ -1352,6 +1380,8 @@ document.addEventListener("click", (e) => {
   }
   const canvas = e.target.closest("[data-wave]");
   if (canvas && !canvas.dataset.local) {
+    if (librarySlot() && canvas.dataset.wave !== picked)
+      selectTake(byId(canvas.dataset.wave));
     if (
       canvas.closest(".take") &&
       canvas.dataset.wave !== picked &&
@@ -1478,10 +1508,33 @@ document.addEventListener("keydown", (e) => {
   if (k === " " && e.target.matches(".coachActions button")) return;
   if (["a", "b", " ", "f", "arrowleft", "arrowright"].includes(k))
     e.preventDefault();
-  if (k === " " || k === "a" || k === "b")
-    togglePlay(k === " " ? playing || seekId || picked : prefs[k]);
+  if (k === " ") togglePlay(playing || seekId || picked);
+  if (k === "a" || k === "b") {
+    const slot = k.toUpperCase();
+    togglePlay(
+      inClassicWorkspace()
+        ? prefs[k]
+        : slot === librarySlot()
+          ? picked
+          : practiceTrackId(slot),
+    );
+  }
   if (k === "f") act("like", picked);
   if (k === "arrowleft" || k === "arrowright") {
+    if (!inClassicWorkspace()) {
+      // Walk the displayed rows, respecting the user's search, sort and filter.
+      const list = Array.from(
+        document.querySelectorAll(
+          "#results .take, #results .ref [data-action=toggle]",
+        ),
+        (el) => el.dataset.id,
+      );
+      if (!list.length) return;
+      const index = list.indexOf(picked);
+      const next = k === "arrowleft" ? (index < 0 ? -1 : index - 1) : index + 1;
+      selectTake(byId(list[(next + list.length) % list.length]));
+      return;
+    }
     const list =
       page === "studio" ? inSession() : page === "refs" ? refs() : recordings();
     selectTake(

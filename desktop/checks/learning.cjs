@@ -856,11 +856,22 @@ for (const origin of ["refs", "growth"])
           save();
           navigate("library");
         });
-        const old = await p.evaluate(() => [prefs.a, prefs.b, picked]);
+        const old = await p.evaluate(() => [prefs.a, prefs.b]);
+        let previous = await p.evaluate(() => picked);
         await p.click('aside [data-id="' + origin + '"]');
         if (origin === "growth") {
           assert.match(await p.locator("#trend").innerText(), /仅电脑/);
           await p.locator(".takename").filter({ hasText: "手机录音" }).click();
+        } else {
+          // There is no classroom reference. Choose one in this shelf before
+          // inspecting the other, then verify both the shelf and classic pair.
+          await check(() => !picked);
+          await p.keyboard.press("ArrowLeft");
+          previous = await p
+            .locator(".ref [data-action=toggle]")
+            .last()
+            .getAttribute("data-id");
+          assert.equal(await p.evaluate(() => picked), previous);
         }
         const row = p.locator(origin === "refs" ? ".ref" : ".take").first();
         const menu = row.locator('[data-action="options"]');
@@ -876,16 +887,66 @@ for (const origin of ["refs", "growth"])
         await check(
           () => page === "learn" && Learn.current().goal === "聊近况",
         );
-        assert.deepEqual(
-          await p.evaluate(() => [prefs.a, prefs.b, picked]),
-          old,
-        );
+        assert.deepEqual(await p.evaluate(() => [prefs.a, prefs.b, picked]), [
+          ...old,
+          previous,
+        ]);
         await p.reload();
         await p.waitForSelector("#studentText");
-        assert.deepEqual(
-          await p.evaluate(() => [prefs.a, prefs.b]),
-          old.slice(0, 2),
-        );
+        assert.deepEqual(await p.evaluate(() => [prefs.a, prefs.b]), old);
+      }),
+  );
+
+for (const shelf of ["library", "refs"])
+  test(
+    "shared keyboard playback and selection stay local to " + shelf,
+    opts,
+    () =>
+      lesson(async ({ p, wait, check }) => {
+        await p.evaluate(() => {
+          const c = Learn.create({ teacher: "general", goal: "复听" });
+          prefs.b = picked = items.find((t) => t.source === "手机").id;
+          prefs.a = "ref-night";
+          Learn.pickClip(c, Learn.clip(items.find((t) => t.source === "电脑")));
+          Learn.pickClip(c, Learn.clip(byId("ref-morning"), true));
+          save();
+          navigate("library");
+        });
+        const original = await p.evaluate(() => [prefs.a, prefs.b]);
+        if (shelf === "library") {
+          await check(() => byId(picked).source === "电脑");
+          await p.locator(".takename").filter({ hasText: "电脑录音" }).click();
+          await p.keyboard.press("b");
+          await wait(() => !!playing);
+          await check(
+            () => playing === picked && byId(playing).source === "电脑",
+          );
+          await p.keyboard.press("a");
+          await wait(() => !!playing);
+          await check(() => playing === "ref-morning");
+          await p.click('[data-action="filter"][data-id="电脑"]');
+          await p.keyboard.press("ArrowRight");
+          await check(() => byId(picked).source === "电脑");
+        } else {
+          await p.click('aside [data-id="refs"]');
+          await check(() => picked === "ref-morning");
+          await p.keyboard.press("ArrowRight");
+          assert.deepEqual(
+            await p.evaluate(() => [prefs.a, prefs.b]),
+            original,
+          );
+          await p.keyboard.press("a");
+          await wait(() => !!playing);
+          await check(() => playing === picked && byId(picked).ref);
+          await p.keyboard.press("b");
+          await wait(() => !!playing);
+          await check(() => byId(playing).source === "电脑");
+        }
+        await p.click('aside [data-action="learn-return"]');
+        await check(() => !playing && !calls.length);
+        await p.reload();
+        await wait(() => window.report?.ready);
+        assert.deepEqual(await p.evaluate(() => [prefs.a, prefs.b]), original);
       }),
   );
 
