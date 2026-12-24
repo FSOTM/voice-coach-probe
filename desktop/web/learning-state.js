@@ -25,8 +25,7 @@ const Learn = (() => {
     current: () => (L.screen === "room" && !L.here?.closed ? L.here : null),
     // Shared tools can be opened while browsing teachers or the lesson log.
     // Only an unfinished lesson can receive a choice made in those tools.
-    materialTarget: () =>
-      page === "learn" ? L.current() : L.here?.closed ? null : L.here,
+    materialTarget: () => (L.here?.closed ? null : L.here),
     showing: (c) => page === "learn" && L.current() === c,
     reviewing: () => !!(L.solo || L.pastBoard),
     pendingEntry: (c) =>

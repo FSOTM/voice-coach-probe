@@ -397,7 +397,7 @@ function playerBar() {
   return `<div class="card stickyplay">${playButton(t.id, "miniplay", 15)}<b class="clip">${esc(t.name)}</b>${waveform(t.id)}<small class="num" id="when">${clock(seekId === t.id ? pos : 0)}</small>${Learn.button("pick", "带入练习室", "ArrowRight", "pale", t.id)}</div>`;
 }
 function plans() {
-  return `<div class="page plans"><div class="pagetop"><div><h2>练习清单</h2><p>选择一个场景开始练习。每个场景单独保存录音和笔记。</p></div>${button("custom", "新建练习", "Plus", "primary")}</div>
+  return `<div class="page plans"><div class="pagetop"><div><h2>经典练习清单</h2><p>选择一个场景进入经典练习。每个场景单独保存录音和笔记。</p></div>${button("custom", "新建经典练习", "Plus", "primary")}</div>
  ${professionalPlans()}
  ${lessons
    .map(
@@ -407,7 +407,7 @@ function plans() {
      ) => `<section class="card plan ${key === prefs.lesson ? "done" : ""}"><b class="num">${String(i + 1).padStart(2, "0")}</b>
  <div class="grow"><div class="row"><h3>${esc(name)}</h3><span class="pill">${esc(lang)}</span></div><p class="clip">${esc(line)}</p></div>
  <small>${recordings().filter((t) => t.lesson === key).length} 条录音</small>
- ${button("lesson", key === prefs.lesson ? "继续练习" : "开始练习", "Play", key === prefs.lesson ? "primary" : "outline", key)}</section>`,
+ ${button("lesson", key === prefs.lesson ? "继续经典练习" : "进入经典练习", "Play", key === prefs.lesson ? "primary" : "outline", key)}</section>`,
    )
    .join("")}</div>`;
 }
@@ -513,6 +513,17 @@ function render(reset = false, lessonView = null) {
   updatePlayers();
   redraw();
 }
+// All adaptive entrances to analysis and trends borrow the same temporary
+// pair. Switching files inside them must not replace the return snapshot.
+function inspectPractice(target, view) {
+  Learn.inspected ??= { a: prefs.a, b: prefs.b, picked, view };
+  const c = Learn.materialTarget();
+  const clips = !target && c ? Learn.localClips(c) : [];
+  const a = clips.find((t) => t.slot === "A");
+  const b = target || clips.find((t) => t.slot === "B") || a;
+  prefs.a = a && a.id !== b.id ? a.id : "";
+  picked = prefs.b = b?.id || "";
+}
 function endInspection() {
   if (!Learn.inspected) return;
   ({ a: prefs.a, b: prefs.b, picked } = Learn.inspected);
@@ -521,8 +532,11 @@ function endInspection() {
 function navigate(name, selection) {
   if (!pages[name] && name !== "learn") return;
   const lessonView = name === "learn" ? Learn.inspected?.view : null;
+  const inspecting = name === "analysis" || name === "growth";
+  if (inspecting && !Learn.inspected && !inClassicWorkspace())
+    inspectPractice();
   if (page === "learn" && name !== "learn") Learn.leave();
-  if (Learn.inspected && !["analysis", "growth"].includes(name)) {
+  if (Learn.inspected && !inspecting) {
     endInspection();
     if (name !== "learn") stop();
   }
@@ -641,12 +655,12 @@ function pickTrack(letter) {
 function editLine(fresh) {
   const [, name, , text, trans] = lesson();
   showModal(
-    fresh ? "新建练习" : "以当前台词创建练习",
+    fresh ? "新建经典练习" : "以当前台词创建经典练习",
     `<label>练习名称<input id="title" maxlength="32" autocomplete="off" autofocus value="${fresh ? "" : esc(name) + " · 变体"}" placeholder="例如  咖啡店的问候"></label>
  <label>练习台词<textarea id="text" rows="3" maxlength="180" placeholder="可以使用普通话、方言、日语或其他语言">${fresh ? "" : esc(text)}</textarea></label>
  <label>场景或翻译<input id="trans" maxlength="120" value="${fresh ? "" : esc(trans)}"></label>
  <label>本次目标<input id="goal" maxlength="40" placeholder="例如  让说话节奏更放松"></label>`,
-    ok("create", "开始练习"),
+    ok("create", "进入经典练习"),
   );
 }
 function actionsDialog(t) {
@@ -707,39 +721,31 @@ async function addAudio(
     duration: info.duration,
   });
   const t = rememberImport(item, ref, key, info);
-  if (
-    !ref &&
-    key === activeRecordingLesson() &&
-    !recorder &&
-    !playing &&
-    !guide &&
-    !modal.open
-  ) {
-    if (inClassicWorkspace()) prefs.b = picked = t.id;
-    else if (page === "library") picked = t.id;
-  }
   save();
   render();
-  return added;
+  return { added, id: t.id };
 }
 async function processFiles(files, asRef) {
   if (recorder) return notify("请先停止录音");
   const course = activeRecordingLesson(),
     fromPage = page;
   let success = 0,
+    latest = "",
     duplicate = 0,
     reason = "";
   for (const file of files) {
     try {
-      const added = await addAudio(
+      const { added, id } = await addAudio(
         file,
         "导入",
         course,
         file.name.replace(/\.[^.]+$/, "") || file.name,
         asRef,
       );
-      if (added) success++;
-      else duplicate++;
+      if (added) {
+        latest = id;
+        success++;
+      } else duplicate++;
     } catch (e) {
       reason = e.message;
     }
@@ -752,8 +758,17 @@ async function processFiles(files, asRef) {
     !recorder &&
     !starting
   ) {
+    if (!asRef && latest && !playing) {
+      endInspection();
+      picked = latest;
+      if (inClassicWorkspace()) {
+        prefs.b = latest;
+        save();
+      }
+    }
     if ((success || duplicate) && asRef) navigate("refs");
     else if (success && page !== "studio") navigate("library");
+    else if (success) render();
   }
   notify(
     "已导入 " +
@@ -946,12 +961,9 @@ async function act(action, id = "", btn) {
     case "inspectTake": {
       if (!t) return;
       const selection = { a: prefs.a, b: prefs.b };
-      if (page === "library" && !inClassicWorkspace()) {
-        Learn.inspected = { ...selection, picked };
-        prefs.a = "";
-      }
       stop();
-      picked = prefs.b = t.id;
+      if (inClassicWorkspace()) picked = prefs.b = t.id;
+      else inspectPractice(t);
       navigate("analysis", selection);
       save();
       break;

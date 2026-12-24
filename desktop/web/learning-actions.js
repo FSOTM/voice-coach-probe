@@ -561,16 +561,7 @@
         render();
         return;
       case "inspect": {
-        const b = clipList("B", c) || clipList("A", c),
-          a = clipList("A", c);
-        L.inspected = {
-          a: prefs.a,
-          b: prefs.b,
-          picked,
-          view: L.captureRoomView(c),
-        };
-        picked = prefs.b = b.id;
-        prefs.a = a?.id !== b.id ? a?.id || "" : "";
+        inspectPractice(null, L.captureRoomView(c));
         return navigate("analysis");
       }
       case "mode":

@@ -753,6 +753,85 @@ test(
     }),
 );
 
+for (const origin of ["refs", "growth"])
+  test(
+    "shared analysis keeps classic tracks out of the lesson via " + origin,
+    opts,
+    () =>
+      lesson(async ({ p, check }) => {
+        await p.evaluate(() => {
+          const c = Learn.create({ teacher: "general", goal: "聊近况" });
+          const t = items.find((t) => t.source === "电脑");
+          t.lesson = recordingLessonFor(c);
+          Learn.pickClip(c, Learn.clip(t));
+          prefs.a = "ref-night";
+          prefs.b = items.find((t) => t.source === "手机").id;
+          save();
+          navigate("library");
+        });
+        const old = await p.evaluate(() => [prefs.a, prefs.b, picked]);
+        await p.click('aside [data-id="' + origin + '"]');
+        if (origin === "growth") {
+          assert.match(await p.locator("#trend").innerText(), /仅电脑/);
+          await p.locator(".takename").filter({ hasText: "手机录音" }).click();
+        }
+        const row = p.locator(origin === "refs" ? ".ref" : ".take").first();
+        const menu = row.locator('[data-action="options"]');
+        const id = await menu.getAttribute("data-id");
+        await menu.click();
+        await p
+          .locator("dialog")
+          .locator('[data-action="inspectTake"]')
+          .click();
+        await check(() => page === "analysis" && !!Learn.inspected && !prefs.a);
+        assert.equal(await p.evaluate(() => prefs.b), id);
+        await p.locator('main [data-action="learn-return"]').click();
+        await check(
+          () => page === "learn" && Learn.current().goal === "聊近况",
+        );
+        assert.deepEqual(
+          await p.evaluate(() => [prefs.a, prefs.b, picked]),
+          old,
+        );
+        await p.reload();
+        await p.waitForSelector("#studentText");
+        assert.deepEqual(
+          await p.evaluate(() => [prefs.a, prefs.b]),
+          old.slice(0, 2),
+        );
+      }),
+  );
+
+test(
+  "device imports select the new file without changing the classic comparison",
+  opts,
+  () =>
+    lesson(async ({ p, click, check }) => {
+      await p.evaluate(() => {
+        Learn.create({ teacher: "general", goal: "说一句" });
+        prefs.b = picked = items.find((t) => t.source === "手机").id;
+      });
+      await p.click('[data-action="devices"]');
+      await p.evaluate(async () => {
+        const blob = await (await fetch("/clip.wav")).blob();
+        await processFiles([new File([blob], "一句.wav")], false);
+      });
+      await check(
+        () =>
+          page === "library" &&
+          byId(prefs.b).source === "手机" &&
+          byId(picked).source === "导入",
+      );
+      await p.locator("#sticky").getByText("带入练习室").click();
+      await click("take");
+      await check(
+        () =>
+          Learn.current().goal === "说一句" &&
+          byId(Learn.strand(Learn.here).tray[0].id).source === "导入",
+      );
+    }),
+);
+
 test(
   "library from home keeps imports unassigned until selection and explicit classic choices stay separate",
   opts,
@@ -802,6 +881,13 @@ test(
       await say("保持同一课", "#learnGoal");
       await idle();
       await click("mentors");
+      await p.evaluate(async () => {
+        window.newWhileBrowsing = feed();
+        await sync();
+      });
+      await check(
+        () => byId(newWhileBrowsing).lesson === recordingLessonFor(Learn.here),
+      );
       await p.getByRole("button", { name: "录音库", exact: true }).click();
       await p.locator(".takename").first().click();
       await p.locator("#sticky").getByText("带入练习室").click();
@@ -815,6 +901,11 @@ test(
         () => page === "learn" && Learn.current().goal === "保持同一课",
       );
       await p.click('[data-action="devices"]');
+      await p.click('aside [data-id="plans"]');
+      await p.getByText("新建经典练习", { exact: true }).click();
+      assert.match(await p.getByRole("dialog").innerText(), /进入经典练习/);
+      await p.keyboard.press("Escape");
+      await p.click('aside [data-id="devices"]');
       await p.locator("main").getByText("返回练习室").click();
       await check(() => page === "learn" && calls.length === 1);
       await click("menu");
