@@ -131,14 +131,19 @@
     const earlier = new Set(
       log.slice(0, boundary).flatMap((e) => e.clips.map((t) => t.key)),
     );
-    for (const e of log.slice(boundary))
+    let lastAudioQuestion;
+    for (const e of log.slice(boundary)) {
+      const before = used.size;
       for (const t of e.clips) if (!earlier.has(t.key)) used.add(t.key);
+      if (used.size > before) lastAudioQuestion = e;
+    }
     // Reattaching an older take does not change when it was recorded.
     // A pending recording made after the question cannot establish an
     // earlier pair, even though it is already present in the library.
-    const nextTurn = log[boundary];
     const prior = attempts.filter(
-      (t) => !used.has(t.key) && !(pending.has(t.key) && t.at > nextTurn?.at),
+      (t) =>
+        !used.has(t.key) &&
+        !(pending.has(t.key) && t.at > lastAudioQuestion?.at),
     );
     // 2.0.1 did not distinguish reattachment from a new recording. Where
     // ambiguous keep its local last-two view; this grants no upload scope.

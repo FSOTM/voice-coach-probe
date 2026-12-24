@@ -3080,6 +3080,7 @@ for (const question of [
   "legacy inactive reused B",
   "already asked reused B",
   "legacy pending after different B",
+  "legacy pending after text then different B",
   "pending after reused B",
 ])
   test(
@@ -3099,6 +3100,11 @@ for (const question of [
         await decide({ action: "record", task: "先在本机试两种语气" });
         await say("我想练两种语气", "#learnGoal");
         await idle();
+        if (question === "legacy pending after text then different B") {
+          await decide({ action: "reply", task: "" });
+          await say("做几遍合适");
+          await idle();
+        }
         await p.evaluate(() => {
           const c = Learn.here;
           Learn.pickClip(c, {
@@ -3172,11 +3178,11 @@ for (const question of [
         if (
           question === "legacy reference" ||
           question === "already asked reused B" ||
-          question === "legacy pending after different B" ||
+          question.startsWith("legacy pending after") ||
           question === "pending after reused B"
         ) {
           // The side question and the return both happened in 2.0.1.
-          if (question === "legacy pending after different B")
+          if (question.startsWith("legacy pending after"))
             await click("attach", "B");
           if (question === "pending after reused B")
             await p.evaluate(() => {
@@ -3197,7 +3203,7 @@ for (const question of [
           });
           await p.reload();
           await wait(() => window.report?.ready);
-          if (question === "legacy pending after different B") {
+          if (question.startsWith("legacy pending after")) {
             await check(
               () => Learn.materialTrack(Learn.here, "A")?.from === 0.5,
             );
