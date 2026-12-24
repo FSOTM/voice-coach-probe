@@ -552,7 +552,7 @@ function inspectPractice(target, view) {
   }
   Learn.inspected ??= { a: prefs.a, b: prefs.b, picked, view, origin: page };
   const c = Learn.materialTarget();
-  const clips = !target && c ? Learn.localClips(c) : [];
+  const clips = c ? Learn.localClips(c) : [];
   // The selected library item takes its own slot. The other side can
   // still come from the open lesson, never from a saved classic pair.
   const slot = !target && librarySlot();

@@ -995,6 +995,21 @@ for (const shelf of ["library", "refs"])
           );
           assert.deepEqual(await p.evaluate(() => [prefs.a, prefs.b]), saved);
           await check(() => !Learn.inspected && !calls.length);
+          if (shelf === "library") {
+            await p
+              .locator('.take[data-id="' + id + '"] [data-action=options]')
+              .click();
+            await p.locator("dialog [data-action=inspectTake]").click();
+            assert.deepEqual(
+              await p.evaluate(() => [prefs.a, prefs.b]),
+              selected,
+            );
+            await p.click("aside [data-id=library]");
+            assert.deepEqual(
+              await p.evaluate(() => [prefs.a, prefs.b, picked]),
+              [...saved, id],
+            );
+          }
           if (inLesson)
             assert.deepEqual(
               await p.evaluate(() =>
