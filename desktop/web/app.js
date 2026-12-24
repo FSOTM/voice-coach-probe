@@ -541,11 +541,18 @@ function inspectPractice(target, view) {
     // may already have been adjusted in this temporary analysis session.
     return selectComparison(target.id);
   }
-  Learn.inspected ??= { a: prefs.a, b: prefs.b, picked, view };
+  Learn.inspected ??= { a: prefs.a, b: prefs.b, picked, view, origin: page };
   const c = Learn.materialTarget();
   const clips = !target && c ? Learn.localClips(c) : [];
-  const a = clips.find((t) => t.slot === "A");
-  const b = target || clips.find((t) => t.slot === "B") || a;
+  // The selected library item takes its own slot. The other side can
+  // still come from the open lesson, never from a saved classic pair.
+  const slot = !target && librarySlot();
+  const a = (slot === "A" && byId(picked)) || clips.find((t) => t.slot === "A");
+  const b =
+    target ||
+    (slot === "B" && byId(picked)) ||
+    clips.find((t) => t.slot === "B") ||
+    a;
   prefs.a = a?.id || "";
   selectComparison(b?.id || "");
 }
@@ -581,6 +588,7 @@ function librarySlot(name = page) {
 function navigate(name, selection) {
   if (!pages[name] && name !== "learn") return;
   const lessonView = name === "learn" ? Learn.inspected?.view : null;
+  const returningToShelf = Learn.inspected?.origin === name;
   const inspecting = name === "analysis" || name === "growth";
   if (inspecting && !Learn.inspected && !inClassicWorkspace())
     inspectPractice();
@@ -592,7 +600,10 @@ function navigate(name, selection) {
   if (name === "learn" && guide) stopGuide();
   const slot = librarySlot(name);
   if (slot && page !== name) {
-    picked = selection?.picked ?? practiceTrack(slot)?.id ?? "";
+    picked =
+      selection?.picked ??
+      (returningToShelf ? byId(picked)?.id : practiceTrack(slot)?.id) ??
+      "";
   }
   if (name !== "studio" && page === "studio" && guide) {
     guide.selection = selection ?? { a: prefs.a, b: prefs.b };

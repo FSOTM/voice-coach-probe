@@ -876,6 +876,75 @@ test(
     }),
 );
 
+for (const shelf of ["library", "refs"])
+  for (const inLesson of [false, true])
+    test(
+      "sidebar analysis uses the selected " +
+        shelf +
+        " item and returns to it " +
+        (inLesson ? "during a lesson" : "from home"),
+      opts,
+      () =>
+        lesson(async ({ p, check, wait }) => {
+          const saved = await p.evaluate((active) => {
+            const phone = items.find((t) => t.source === "手机");
+            if (active) {
+              const c = Learn.create({ teacher: "general" });
+              Learn.pickClip(c, Learn.clip(byId("ref-morning"), true));
+              Learn.pickClip(c, Learn.clip(phone));
+              render();
+            }
+            prefs.a = "ref-night";
+            prefs.b = phone.id;
+            save();
+            return [prefs.a, prefs.b];
+          }, inLesson);
+          await p.getByRole("button", { name: "录音库", exact: true }).click();
+          if (shelf === "refs") {
+            await p.click("aside [data-id=refs]");
+            await p.click('.ref [data-action=toggle][data-id="ref-night"]');
+          } else {
+            await p
+              .locator(".takename")
+              .filter({ hasText: "电脑录音" })
+              .click();
+          }
+          const id = await p.evaluate(() => picked);
+          assert(id);
+          await p.click("aside [data-id=analysis]");
+          const selected = await p.evaluate(() => [prefs.a, prefs.b]);
+          assert.deepEqual(
+            selected,
+            !inLesson
+              ? ["", id]
+              : shelf === "refs"
+                ? [id, saved[1]]
+                : ["ref-morning", id],
+          );
+          await p.click("aside [data-id=growth]");
+          await p.click("aside [data-id=" + shelf + "]");
+          assert.equal(
+            await p
+              .locator("#sticky [data-action=learn-pick]")
+              .getAttribute("data-id"),
+            id,
+          );
+          assert.deepEqual(await p.evaluate(() => [prefs.a, prefs.b]), saved);
+          await check(() => !Learn.inspected && !calls.length);
+          if (inLesson)
+            assert.deepEqual(
+              await p.evaluate(() =>
+                Learn.localClips(Learn.here).map((t) => t.id),
+              ),
+              ["ref-morning", saved[1]],
+            );
+          else await check(() => !Learn.here);
+          await p.reload();
+          await wait(() => window.report?.ready);
+          assert.deepEqual(await p.evaluate(() => [prefs.a, prefs.b]), saved);
+        }),
+    );
+
 for (const origin of ["refs", "growth"])
   test(
     "shared analysis keeps classic tracks out of the lesson via " + origin,
