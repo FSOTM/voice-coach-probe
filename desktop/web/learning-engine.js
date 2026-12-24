@@ -373,7 +373,9 @@
         c.teacher === job.teacher &&
         (L.savingIdea === job.teacher || job.ideas !== L.ideaScope(c))
       )
-        throw Error("学习资料有变动，本轮未提交。请核对计划和记忆后重试。");
+        throw Error(
+          "学习资料有变动或保存失败，本轮未提交。请先预览计划和记忆。",
+        );
       if (
         !valid(job) ||
         job.forgotten ||

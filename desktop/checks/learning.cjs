@@ -2564,56 +2564,70 @@ test(
     }),
 );
 
-test(
-  "a pending plan pause prevents an earlier snapshot from reaching the teacher",
-  opts,
-  () =>
-    lesson(async ({ p, check, wait, say, idle, click, decide }) => {
-      await decide({ plan: "以前的私人计划" });
-      await say("试试新的方法", "#learnGoal");
-      await idle();
-      await click("plan");
-      await click("saveIdea");
-      await wait(() => !modal.open);
-      await click("history");
-      await p.evaluate(() => {
-        const invoke = window.__TAURI__.core.invoke;
-        window.__TAURI__.core.invoke = async (cmd, data) => {
-          if (
-            cmd === "learning_save" &&
-            data.desk &&
-            !window.resumePause &&
-            data.data.includes('"paused":true')
-          )
-            await new Promise((done) => (window.resumePause = done));
-          return invoke(cmd, data);
-        };
-      });
-      await click("togglePlan");
-      await wait(() => !!window.resumePause);
-      await click("open");
-      await wait(() => !!Learn.current());
-      await say("按我的新想法来");
-      await p.evaluate(() => resumePause());
-      await wait(() => !Learn.savingIdea);
-      await idle();
-      await check(
-        () =>
-          calls.length === 1 &&
-          !Learn.activePlan(Learn.here) &&
-          $("studentText").value === "按我的新想法来" &&
-          document.body.innerText.includes("未提交"),
-      );
-      await click("send");
-      await idle();
-      await check(
-        () =>
-          calls.length === 2 &&
-          !JSON.stringify(calls[1]).includes("以前的私人计划") &&
-          calls[1].session.key === calls[0].session.key,
-      );
-    }),
-);
+for (const fail of [false, true])
+  test(
+    (fail ? "even after a failed write, " : "") +
+      "a pending plan pause prevents an earlier snapshot from reaching the teacher",
+    opts,
+    () =>
+      lesson(async ({ p, check, wait, say, idle, click, decide }) => {
+        await decide({ plan: "以前的私人计划" });
+        await say("试试新的方法", "#learnGoal");
+        await idle();
+        await click("plan");
+        await click("saveIdea");
+        await wait(() => !modal.open);
+        await click("history");
+        await p.evaluate((fail) => {
+          const invoke = window.__TAURI__.core.invoke;
+          window.__TAURI__.core.invoke = async (cmd, data) => {
+            if (
+              cmd === "learning_save" &&
+              data.desk &&
+              !window.resumePause &&
+              data.data.includes('"paused":true')
+            ) {
+              await new Promise((done) => (window.resumePause = done));
+              if (fail) throw Error("write rejected");
+            }
+            return invoke(cmd, data);
+          };
+        }, fail);
+        await click("togglePlan");
+        await wait(() => !!window.resumePause);
+        await click("open");
+        await wait(() => !!Learn.current());
+        await say("按我的新想法来");
+        await p.evaluate(() => resumePause());
+        await wait(() => !Learn.savingIdea);
+        await idle();
+        await check(
+          () =>
+            calls.length === 1 &&
+            $("studentText").value === "按我的新想法来" &&
+            document.body.innerText.includes("未提交"),
+        );
+        assert.equal(
+          await p.evaluate(() => !!Learn.activePlan(Learn.here)),
+          fail,
+        );
+        if (fail) {
+          await click("history");
+          await click("togglePlan");
+          await wait(() => !Learn.savingIdea && !Learn.activePlan(Learn.here));
+          await click("open");
+          await wait(() => !!Learn.current());
+        }
+        await click("send");
+        await idle();
+        await check(
+          () =>
+            calls.length === 2 &&
+            !JSON.stringify(calls[1]).includes("以前的私人计划") &&
+            calls[1].session.key === calls[0].session.key,
+        );
+      }),
+  );
 test(
   "a saved memory change invalidates a stale preview even without a live session",
   opts,

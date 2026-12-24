@@ -231,10 +231,14 @@
     const plan = L.planFor(c);
     return plan?.paused ? null : plan;
   };
+  // A rejected change leaves the text identical. Invalidate snapshots made
+  // before the failure so the original plan cannot go out on a queued send.
+  const rejectedEdits = new Map();
   L.ideaScope = (c) =>
     JSON.stringify([
       L.getMemory(c.teacher).map((m) => m.text),
       L.activePlan(c)?.text,
+      rejectedEdits.get(c.teacher),
     ]);
   L.saveIdeas = async (teacher, field, list) => {
     if (L.savingIdea) throw Error("正在保存，请稍候");
@@ -242,6 +246,7 @@
     try {
       const saved = await L.store(null, { teacher, field, list });
       if (saved) L.checkAutoScope(teacher);
+      else rejectedEdits.set(teacher, L.uid());
       return saved;
     } finally {
       L.savingIdea = null;
