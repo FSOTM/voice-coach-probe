@@ -73,10 +73,42 @@
     modal.close();
     render();
   }
+  function currentRange(editor) {
+    if (
+      !editor ||
+      editor !== L.rangeEditor ||
+      !L.showing(editor.c) ||
+      editor.c.rev !== editor.rev ||
+      L.reviewing() ||
+      L.pendingEntry(editor.c) ||
+      recorder ||
+      starting
+    )
+      return false;
+    const { c, clip } = editor;
+    const target = clipList(clip.slot, c);
+    return (
+      !!target &&
+      target.key === clip.key &&
+      target.id === clip.id &&
+      target.from === clip.from &&
+      target.to === clip.to
+    );
+  }
   async function segment(c, clip) {
+    if (!clip) throw Error("请选择要截取的录音。");
+    const editor = (L.rangeEditor = { c, rev: c.rev, clip: { ...clip } });
+    const priorDialog = modal.firstElementChild;
     const item = byId(clip.id),
-      duration = (stats.get(item?.id) || (await decode(item)))?.duration;
-    if (!duration || !L.showing(c)) throw Error("这条录音暂时无法播放");
+      duration = (stats.get(item?.id) || (await decode(item).catch(() => null)))
+        ?.duration;
+    if (
+      !currentRange(editor) ||
+      modal.open ||
+      modal.firstElementChild !== priorDialog
+    )
+      return;
+    if (!duration) throw Error("这条录音暂时无法播放");
     let start = clip.from,
       end = clip.to ?? duration;
     if (end - start > 120) end = start + 120;
@@ -88,8 +120,29 @@
     ${link("testRange", "试听选区", "Play", clip.slot)}<small>选区长度限 0.1 至 120 秒。声学分析页仍显示完整文件。</small>`,
       accept("setRange", "使用选区", clip.slot),
     );
+    editor.field = $("vlFrom");
+    modal.addEventListener(
+      "close",
+      () => {
+        if (L.rangeEditor === editor && !modal.open) {
+          L.rangeEditor = null;
+          if (editor.audition) L.stopClip();
+        }
+      },
+      { once: true },
+    );
   }
-  function selected(t) {
+  function selected(c, slot) {
+    const editor = L.rangeEditor;
+    if (
+      !modal.open ||
+      !currentRange(editor) ||
+      editor.c !== c ||
+      editor.clip.slot !== slot ||
+      !editor.field?.isConnected ||
+      editor.field !== $("vlFrom")
+    )
+      throw Error("课堂或录音已变化。请关闭窗口并重新选择。");
     if (!read("vlFrom") || !read("vlTo"))
       throw Error("请填写选区的起点和终点。");
     const from = Number(read("vlFrom")),
@@ -102,7 +155,7 @@
       to > Number($("vlTo").max)
     )
       throw Error("请在录音范围内选择 0.1 至 120 秒。");
-    return { ...t, from, to };
+    return { ...editor.clip, from, to };
   }
   const introductory =
     "我还没有明确的练习目标。先带我认识一下自己的声音，可以先问我一个简单的问题。";
@@ -476,13 +529,16 @@
       case "range":
         if (L.pendingEntry(c) || L.solo) return;
         return segment(c, clipList(id, c));
-      case "testRange":
-        return L.play([selected(clipList(id, c))], { key: "section" });
+      case "testRange": {
+        const t = selected(c, id);
+        L.rangeEditor.audition = true;
+        return L.play([t], { key: "section" });
+      }
       case "setRange": {
-        const t = clipList(id, c),
-          { from, to } = selected(t);
+        const t = selected(c, id);
         L.stopClip();
-        L.adjust(c, t, from, to);
+        L.adjust(c, t, t.from, t.to);
+        L.rangeEditor = null;
         modal.close();
         render();
         return;

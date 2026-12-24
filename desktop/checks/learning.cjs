@@ -3772,3 +3772,77 @@ for (const scenario of [
       }),
   );
 }
+
+test(
+  "a delayed range editor cannot follow a replacement recording in the same slot",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, check }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general", goal: "选段" });
+        const old = items.find((t) => !t.ref);
+        Learn.pickClip(c, Learn.clip(old));
+        window.newRecording = feed();
+        render();
+        const original = decode;
+        stats.delete(old.id);
+        decode = async (t) => {
+          decode = original;
+          if (t.id === old.id)
+            await new Promise((resolve) => (window.completeRange = resolve));
+          return original(t);
+        };
+        window.beforeRange = Learn.run("range", "B");
+      });
+      await wait(() => !!window.completeRange);
+      await p.evaluate(() => sync());
+      await click("useLatest");
+      await p.evaluate(async () => {
+        completeRange();
+        await beforeRange;
+      });
+      await check(
+        () =>
+          !modal.open &&
+          !Learn.playing &&
+          !calls.length &&
+          Learn.strand(Learn.here).tray[0].id === newRecording,
+      );
+      await click("range", "B");
+      await wait(() => modal.open);
+      await check(() => modal.textContent.includes(byId(newRecording).name));
+    }),
+);
+test(
+  "a stale range dialog can neither audition nor change the new selection",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, check }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general", goal: "试着截取" });
+        const [a, b] = items.filter((t) => !t.ref);
+        Learn.pickClip(c, Learn.clip(a));
+        window.other = b;
+        render();
+      });
+      await click("range", "B");
+      await wait(() => modal.open);
+      await p.fill("#vlFrom", ".4");
+      await p.fill("#vlTo", "1.4");
+      await p.evaluate(() => Learn.pickClip(Learn.here, Learn.clip(other)));
+      await click("testRange");
+      await check(
+        () => !Learn.playing && $("error").textContent.includes("重新选择"),
+      );
+      await click("setRange");
+      await check(
+        () =>
+          modal.open &&
+          $("error").textContent.includes("重新选择") &&
+          Learn.strand(Learn.here).tray[0].id === other.id &&
+          Learn.strand(Learn.here).tray[0].from === 0 &&
+          Learn.strand(Learn.here).tray[0].to === null &&
+          !calls.length,
+      );
+    }),
+);

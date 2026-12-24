@@ -240,6 +240,7 @@ const Learn = (() => {
   };
   L.leave = () => {
     loading++;
+    L.rangeEditor = null;
     L.disarm?.();
     L.unmount?.();
     L.stopClip?.();
