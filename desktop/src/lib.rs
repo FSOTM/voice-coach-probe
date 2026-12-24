@@ -393,7 +393,13 @@ impl Library {
         {
             return Err(invalid.into());
         }
-        let summary = json!({"id":id,"goal":body["goal"],"updated":time,
+        let shared = body["owner"].is_null() || body["owner"] == body["teacher"];
+        let goal = if shared {
+            body["goal"].as_str().unwrap_or_default()
+        } else {
+            ""
+        };
+        let summary = json!({"id":id,"goal":goal,"updated":time,
             "teacher":body["teacher"],"closed":body["closed"],"count":body["takes"].as_array().map(Vec::len)});
         self.db.execute("INSERT INTO lessons(id,updated,summary,body) VALUES(?1,?2,?3,?4)
             ON CONFLICT(id) DO UPDATE SET updated=excluded.updated,summary=excluded.summary,body=excluded.body",

@@ -45,6 +45,7 @@ let libraryRefreshPending = false;
 async function sync(full = false) {
   if (pendingPhone || verifying) return;
   const lesson = activeRecordingLesson();
+  const snapshot = full ? null : Learn.capture();
   let finish;
   pendingPhone = {
     lesson,
@@ -57,6 +58,8 @@ async function sync(full = false) {
     const { fresh, skipped } = await invoke("sync_library", { lesson, full });
     const incoming = fresh.filter((t) => t.source === "手机" && !byId(t.id));
     for (const t of fresh) remember(t);
+    if (incoming.length)
+      void Learn.incoming(incoming, snapshot).catch(Learn.failed);
     const canRefresh =
       !document.activeElement?.matches("input,textarea,select") && !modal.open;
 
@@ -65,6 +68,7 @@ async function sync(full = false) {
       const latest = fresh.at(-1);
       // Keep the displayed label and the selected audio in sync during editing and consent.
       if (
+        page !== "learn" &&
         canRefresh &&
         !receivingFeedback() &&
         guide?.state !== "done" &&
@@ -191,10 +195,11 @@ async function startMic() {
   }
   starting = true;
   const ticket = guideTicket();
+  const classroom = Learn.capture();
   stop();
   try {
     await invoke("record_start", { device: prefs.mic });
-    recorder = { lesson: activeRecordingLesson(), ticket };
+    recorder = { lesson: activeRecordingLesson(), ticket, classroom };
     render();
     const signal = new Float32Array(220);
     recorder.timer = setInterval(async () => {
@@ -239,10 +244,21 @@ async function endMic() {
   recorder.ending = true;
   clearInterval(recorder.timer);
   clearTimeout(recorder.limit);
+  const session = recorder.classroom;
+  let taken;
   try {
+    if (recorder.discard) {
+      await invoke("record_cancel");
+      notify("已取消录音");
+      return;
+    }
     const raw = await invoke("record_finish", { lesson: recorder.lesson });
     const fresh = !byId(raw.id);
     const t = remember(raw);
+    if (session) {
+      taken = t;
+      return;
+    }
     const ticket = recorder.ticket;
     if (fresh && ticket) setTimeout(() => guideTake(t, ticket, false), 0);
     picked = prefs.b = t.id;
@@ -252,7 +268,8 @@ async function endMic() {
     notify("录音未保存 · " + e);
   } finally {
     recorder = null;
-    render();
+    if (taken) await Learn.recorded(taken, session);
+    else render();
   }
 }
 async function verifyBoard() {

@@ -1,0 +1,364 @@
+// Orchestrate bounded student turns. The teacher proposes the next action but
+// cannot start the microphone, change consent, or submit another student turn.
+((L) => {
+  const activeFor = (c, id) => L.live.get(L.slot(c, id));
+  const success = (e) => e.status === "done" && e.advice;
+  const recent = (c) =>
+    L.logFor(c)
+      .filter((e) => success(e) && e.group === c.group)
+      .slice(-3)
+      .map((e) => ({
+        student: e.student.slice(0, 700),
+        teacher: e.advice.message.slice(0, 700),
+        task: e.advice.task.slice(0, 300),
+      }));
+  function expire(slot) {
+    if (L.busy?.slot === slot) L.busy.forgotten = true;
+    const ctx = L.live.get(slot);
+    if (!ctx) return;
+    L.live.delete(slot);
+    invoke("coach_forget", { teacher: ctx.teacher, key: ctx.key }).catch(() =>
+      notify("原会话已停用，临时连接未正常关闭。"),
+    );
+  }
+  L.invalidateTeacher = (id) => {
+    if (L.busy?.teacher === id) L.busy.forgotten = true;
+    for (const [slot, ctx] of L.live)
+      if (ctx.teacher === "lesson-" + id) expire(slot);
+    if (L.here?.teacher === id) L.disarm();
+  };
+  L.restart = (c) => {
+    L.disarm();
+    expire(L.slot(c));
+    L.strand(c).notice = "下次将开启新会话，旧录音不会自动重发。";
+    L.store(c);
+  };
+  function carry(c, ctx) {
+    if (!ctx || ctx.group !== c.group) return [];
+    return ctx.clips.map((t) => ({ ...t }));
+  }
+  function scope(c, ctx, clips, mode) {
+    const list = clips.map((t) => ({ ...t })),
+      previous = carry(c, ctx);
+    if (mode === "once") return list;
+    if (!list.length) return previous;
+    // The last B may become A for a side-by-side comparison, but its bytes
+    // never travel a second time. Do not re-use an old goal's reference.
+    if (list.length === 1 && list[0].slot === "B") {
+      const ref =
+        previous.find((t) => t.ref) || previous.find((t) => t.slot === "B");
+      if (ref && L.key(ref) !== L.key(list[0]))
+        list.push({ ...ref, slot: "A" });
+    }
+    return list;
+  }
+  L.question = (c, txt) =>
+    txt.trim() ||
+    (L.strand(c).tray.length
+      ? "请听我选中的素材，结合当前目标指导我。"
+      : L.material(c)
+        ? "请用我提供的素材带我练。"
+        : "请结合当前目标继续指导。");
+  L.outline = (c, student, mode = "lesson", clips = L.strand(c).tray) => {
+    const s = L.strand(c),
+      solo = mode === "once";
+    const ctx = solo ? null : activeFor(c, c.teacher);
+    const profile = L.packetProfile(c);
+    const pages = L.materials(c, student);
+    const selected = mode === "text" ? [] : clips.map((t) => ({ ...t }));
+    const available = scope(c, ctx, selected, mode);
+    const attached = selected.filter(
+      (t) => mode !== "metrics" && (!ctx || !ctx.sent.has(L.key(t))),
+    );
+    const turn = { student, attached: attached.map((t) => t.slot) };
+    if (!solo) {
+      const memories = L.getMemory(c.teacher).map((m) => m.text);
+      const plan = L.activePlan(c);
+      turn.goal = L.goal(c);
+      turn.exercise = c.group;
+      if (c.intake && c.teacher === "general" && !L.visible(c) && turn.goal)
+        turn.candidates = L.shortlist(turn.goal);
+      if (L.material(c)) turn.material = L.material(c);
+      const edit = s.editBoard && L.turn(c, s.editBoard);
+      if (edit?.board && mode === "lesson")
+        turn.revise = { revision: edit.board.revision, html: edit.advice.html };
+      const task = L.task(c);
+      if (task?.advice?.task) turn.currentTask = task.advice.task;
+      if (memories.length && JSON.stringify(memories) !== ctx?.memories)
+        turn.memory = memories;
+      if (plan) turn.plan = plan.text;
+      else if (ctx?.plan) turn.plan = "原计划已暂停，请不要继续使用。";
+    }
+    turn.available = available.map((t) => ({
+      slot: t.slot,
+      part: L.range(t),
+      source: attached.some((item) => item.slot === t.slot)
+        ? "本轮新附音频"
+        : ctx?.sent.has(L.key(t))
+          ? "沿用本会话第 " + ctx.sent.get(L.key(t)) + " 次已发的音频"
+          : "仅可查测量，无原音",
+    }));
+    if (pages.length) turn.topics = pages.map((p) => p.title);
+    const history = !ctx && !solo ? recent(c) : [];
+    const lesson = {
+      protocol: "studio.v2",
+      requestId: L.uid(),
+      profile,
+      turn,
+      resources: { tracks: [], pages },
+    };
+    if (history.length)
+      lesson.continuation = {
+        textOnly: history,
+        warning: "新会话未附旧音频，历史文字只用于衔接。",
+      };
+    if (ctx) lesson.要求原会话 = true;
+    return {
+      c,
+      s,
+      ctx,
+      lesson,
+      selected,
+      available,
+      attached,
+      mode,
+      teacher: c.teacher,
+      rev: c.rev,
+      slot: L.slot(c),
+      session: {
+        teacher: "lesson-" + c.teacher,
+        key: solo ? "" : ctx?.key || L.uid(),
+      },
+    };
+  };
+  async function encode(job) {
+    const { attached, lesson, ctx, session } = job;
+    const chunks = [],
+      tracks = [];
+    for (const item of job.available) {
+      if (job.cancelled) throw Error("本次已取消");
+      const send = attached.some((t) => t.slot === item.slot);
+      const cached = ctx?.tracks.get(L.key(item));
+      const { track, pcm } =
+        cached && !send
+          ? { track: { ...cached, slot: item.slot } }
+          : await L.prepare(item, send);
+      tracks.push(track);
+      if (pcm) chunks.push(pcm);
+    }
+    lesson.resources.tracks = tracks;
+    const envelope = { session, lesson, lengths: chunks.map((c) => c.length) };
+    if (job.origin) envelope.guidedSource = job.origin;
+    const head = new TextEncoder().encode(JSON.stringify(envelope));
+    if (head.length > 120000) throw Error("本次文字和资料过长，请缩短素材。");
+    const bytes = new Uint8Array(
+      4 + head.length + chunks.reduce((n, c) => n + c.length, 0),
+    );
+    new DataView(bytes.buffer).setUint32(0, head.length, true);
+    bytes.set(head, 4);
+    let offset = head.length + 4;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    return bytes;
+  }
+  function retain(job, result) {
+    const { ctx, session, lesson, c, slot, teacher, available, attached } = job;
+    if (!session.key || result.active !== true || job.forgotten) {
+      if (job.forgotten && session.key && result.active)
+        invoke("coach_forget", session).catch(() => {});
+      if (session.key) L.live.delete(slot);
+      return;
+    }
+    const next = ctx || {
+      teacher: session.teacher,
+      key: session.key,
+      sent: new Map(),
+      tracks: new Map(),
+    };
+    next.round = result.round;
+    next.group = job.entry.group;
+    next.plan = !!L.activePlan(c) && c.teacher === teacher;
+    if (lesson.turn.memory) next.memories = JSON.stringify(lesson.turn.memory);
+    for (const t of attached) next.sent.set(L.key(t), result.round);
+    next.clips = available;
+    next.tracks = new Map(
+      available.map((t, i) => [L.key(t), lesson.resources.tracks[i]]),
+    );
+    L.live.set(slot, next);
+  }
+  function valid(job) {
+    const c = job.c;
+    return (
+      !job.cancelled &&
+      c.teacher === job.teacher &&
+      c.rev === job.rev &&
+      !c.closed
+    );
+  }
+  function recordAnswer(job, result) {
+    const { entry, s, lesson, c } = job;
+    if (result.requestId !== lesson.requestId || !result.advice?.message)
+      throw Error("本次回复无法匹配。");
+    retain(job, result);
+    Object.assign(entry, {
+      status: valid(job) ? "done" : "late",
+      model: result.model,
+      reused: result.reused,
+      elapsedMs: result.elapsedMs,
+      round: result.round,
+      usage: result.usage,
+      trace: result.trace,
+      advice: result.advice,
+    });
+    if (entry.status === "late") return;
+    if (job.mode === "once") {
+      if (!job.detached && L.showing(c)) L.solo = entry;
+      return;
+    }
+    const a = entry.advice;
+    const proposed = lesson.turn.candidates?.find((t) => t.name === a.mentor);
+    if (proposed)
+      entry.mentor = L.teachers().find(
+        (g) => g.name === proposed.name && g.focus === proposed.specialty,
+      )?.id;
+    if (a.html && a.action === "interact")
+      entry.board = {
+        state: null,
+        revision:
+          c.log.filter((e) => e.teacher === entry.teacher && e.board).length +
+          1,
+      };
+    s.last = entry.id;
+    if (lesson.turn.revise) delete s.editBoard;
+    if (a.action !== "reply" || !s.task) s.task = entry.id;
+    s.notice = "";
+    c.rev++;
+  }
+  function abortMessage(job) {
+    if (job.cancelled)
+      return job.sent
+        ? "已停止等待。已发内容不能撤回，稍后的回复只留在记录中。"
+        : "已取消，材料保留在本机。";
+    return "课堂已变化，未提交。可以从记录中继续。";
+  }
+  L.cancel = async () => {
+    const job = L.busy;
+    if (!job) return;
+    L.disarm();
+    job.cancelled = true;
+    if (L.showing(job.c)) render();
+    if (job.sent)
+      await invoke("coach_cancel", { id: job.entry.id }).catch(() => false);
+  };
+  L.submit = async (job, automatic = null) => {
+    const { c, s, selected, mode, ctx } = job;
+    if (
+      !L.showing(c) ||
+      !valid(job) ||
+      L.busy ||
+      recorder ||
+      starting ||
+      pendingLessons.size ||
+      guide?.sent
+    )
+      return notify("课堂忙或已变化，请稍后再试。");
+    if (mode !== "once" && ctx !== activeFor(c, c.teacher))
+      return notify("会话已变化，请检查本次范围。");
+    if (!automatic) L.suspendTicket();
+    const entry = (job.entry = {
+      id: job.lesson.requestId,
+      teacher: c.teacher,
+      group: c.group,
+      at: Date.now(),
+      student: job.lesson.turn.student,
+      clips: job.available,
+      uploaded: job.attached.map((t) => t.slot),
+      status: "pending",
+      mode: automatic ? "auto" : mode,
+      generated: !!job.generated,
+    });
+    job.origin = automatic?.origin;
+    L.busy = job;
+    L.solo = null;
+    L.retrySingle = null;
+    if (mode !== "once") c.log.push(entry);
+    const draft = s.draft;
+    if (draft.trim() === entry.student) s.draft = "";
+    if (mode === "once") s.tray = [];
+    s.notice = "";
+    modal.close();
+    L.stopClip();
+    stop();
+    render();
+    try {
+      if (!(await L.store(c))) throw Error("课堂尚未保存。请先重试保存。");
+      const packet = await encode(job);
+      if (automatic)
+        await invoke("guide_ready", {
+          receipt: automatic.phone ? automatic.origin : null,
+        });
+      if (
+        !valid(job) ||
+        job.forgotten ||
+        !L.showing(c) ||
+        modal.open ||
+        (automatic && !L.canSubmit(automatic)) ||
+        (mode !== "once" && ctx !== activeFor(c, c.teacher))
+      )
+        throw Error(abortMessage(job));
+      entry.status = "sending";
+      job.sent = true;
+      if (selected.length && mode !== "metrics")
+        s.tray = s.tray.filter((t) => !selected.some((v) => v.key === t.key));
+      const pending = invoke("coach_ask", packet);
+      render();
+      const result = await pending;
+      if (result.cancelled) {
+        if (result.active && ctx) ctx.clips = job.available;
+        else if (job.session.key) L.live.delete(job.slot);
+        entry.status = "cancelled";
+        if (valid(job) || job.cancelled) s.notice = abortMessage(job);
+      } else recordAnswer(job, result);
+    } catch (error) {
+      const local = !job.sent || String(error).startsWith("本机拦截");
+      if (!local && mode !== "once") L.live.delete(job.slot);
+      entry.status = job.cancelled ? "cancelled" : "failed";
+      entry.error = job.cancelled
+        ? abortMessage(job)
+        : String(error?.message || error).slice(0, 400);
+      if (mode === "once") {
+        if (!job.detached && L.showing(c) && valid(job))
+          L.retrySingle = { question: entry.student, selected };
+      } else if (c.rev === job.rev) {
+        if (!s.draft) s.draft = draft;
+        if (!s.tray.length && selected.length) s.tray = selected;
+        s.notice = entry.error;
+      }
+      L.disarm();
+    } finally {
+      // Persist the cleared composer, never the one-off prompt or answer.
+      await L.store(c);
+      L.busy = null;
+      if (page === "learn") render();
+      if (L.showing(c)) {
+        if (entry.board) L.showBoard();
+        if (validAfter(c, entry)) L.arm();
+      }
+    }
+  };
+  function validAfter(c, entry) {
+    return (
+      entry.status === "done" &&
+      c.teacher === entry.teacher &&
+      L.strand(c).last === entry.id
+    );
+  }
+  L.say = (c, question, mode = "lesson") => {
+    const s = L.strand(c);
+    if (!question.trim() && !s.tray.length && !L.material(c) && !L.goal(c))
+      return notify("说说想练什么，或先选一段录音。");
+    return L.submit(L.outline(c, L.question(c, question), mode));
+  };
+})(Learn);

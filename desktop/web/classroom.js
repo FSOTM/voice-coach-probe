@@ -635,9 +635,15 @@ document.addEventListener("change", async (e) => {
   saveSchool();
 });
 function activeRecordingLesson() {
+  if (page === "learn")
+    return Learn.current() ? "learn-" + Learn.current().id : "free";
   return prefs.lesson;
 }
 function teacherLessonName(key) {
+  if (key?.startsWith("learn-"))
+    return (
+      Learn.catalog.find((x) => "learn-" + x.id === key)?.goal || "声音练习"
+    );
   if (!key?.startsWith("class-")) return;
   for (const [id, p] of Object.entries({ ...teacherPacks, ...school.custom })) {
     const n = p.units.findIndex((_, i) => key === "class-" + id + "-" + i);

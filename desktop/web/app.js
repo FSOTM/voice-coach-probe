@@ -149,6 +149,7 @@ function save() {
   if (!settingsReady) return;
   const data = JSON.stringify({
     ...prefs,
+    ...(Learn.inspected ? { a: Learn.inspected.a, b: Learn.inspected.b } : {}),
     ...guide?.selection,
     ...unavailableSelection,
   });
@@ -162,7 +163,7 @@ const lesson = () =>
     ? courseLine()
     : lessons.find((x) => x[0] === prefs.lesson) || lessons[0];
 const pages = {
-  studio: ["练习室", "AudioLines"],
+  studio: ["经典练习", "AudioLines"],
   library: ["录音库", "LibraryBig"],
   refs: ["参考库", "Headphones"],
   plans: ["训练计划", "ListChecks"],
@@ -251,7 +252,7 @@ const phoneText = () =>
 function shell() {
   const guiding = page === "studio" && guide && guide.state !== "done";
   return `<aside><div class="brand"><img src="logo.svg" alt=""><span>VoiceLink</span></div>
- <nav><div class="section-label">工作区</div>${["studio", "library", "refs", "analysis"].map(nav).join("")}
+ <nav><div class="section-label">工作区</div><button data-action="learn-return" title="返回练习室">${icon("ArrowLeft", 19)}<span>返回练习室</span></button>${["studio", "library", "refs", "analysis"].map(nav).join("")}
  <div class="section-label">训练</div>${["classroom", "plans", "growth"].map(nav).join("")}
  <div class="section-label">管理</div>${["devices", "settings"].map(nav).join("")}</nav>
  <div class="sidebottom"><button class="sidebtn" data-action="companion" aria-pressed="${prefs.friend}" title="切换日系陪伴模式">${icon("Flower2", 19)}<span>陪伴模式</span><em class="switch-art ${prefs.friend ? "yes" : ""}"></em></button>
@@ -476,6 +477,7 @@ function render(reset = false) {
     prefs.friend ? "friend" : "",
     prefs.dark ? "dark" : "",
   ].join(" ");
+  if (page === "learn") return Learn.render(reset);
   $("app").className = prefs.collapse ? "compact" : prefs.wide ? "wide" : "";
   $("app").innerHTML = shell();
   $("main").innerHTML = {
@@ -504,7 +506,14 @@ function render(reset = false) {
   redraw();
 }
 function navigate(name, selection) {
-  if (!pages[name]) return;
+  if (!pages[name] && name !== "learn") return;
+  if (page === "learn" && name !== "learn") Learn.leave();
+  if (name !== "analysis" && Learn.inspected) {
+    ({ a: prefs.a, b: prefs.b, picked } = Learn.inspected);
+    Learn.inspected = null;
+    stop();
+  }
+  if (name === "learn" && guide) stopGuide();
   if (name !== "studio" && page === "studio" && guide) {
     guide.selection = selection ?? { a: prefs.a, b: prefs.b };
     suspendForPage();
@@ -612,6 +621,7 @@ function actionsDialog(t) {
   showModal(
     esc(t.name),
     `<div class="legend">${esc(t.source)}　·　${dur(t)}　·　${t.time ? fmt(t.time, true) : "本地合成示范"}</div><div class="picklist">
+ ${pick("learn-pick", t.id, "带入练习室", "选作自己的录音或参考素材", "AudioLines")}
  ${pick("inspectTake", t.id, "查看声学分析", "用这条录音作为 B", "Activity")}
  ${pick("setA", t.id, "设为参考 A", "", "Headphones")}${pick("setB", t.id, "设为对比 B", "", "AudioLines")}
  ${!t.ref ? pick("markRef", t.id, t.asRef ? "从参考库移除" : "同时显示在参考库", "保留原录音", "BookMarked") : ""}
@@ -762,6 +772,8 @@ async function act(action, id = "", btn) {
       "pauseGuide",
       "finishGuide",
       "record",
+      "learn-discard",
+      "learn-pause",
       "theme",
       "mute",
       "collapse",
@@ -770,6 +782,13 @@ async function act(action, id = "", btn) {
     ].includes(action)
   )
     return notify("录音中，请先停止录音");
+  if (action === "learn-return") {
+    prefs.classic = false;
+    save();
+    return navigate("learn");
+  }
+  if (action.startsWith("learn-"))
+    return Learn.run(action.slice(6), id).catch(Learn.failed);
   switch (action) {
     case "openProgress":
       return openProgress(id);
@@ -1273,7 +1292,7 @@ document.addEventListener("click", (e) => {
     return;
   }
   const canvas = e.target.closest("[data-wave]");
-  if (canvas) {
+  if (canvas && !canvas.dataset.local) {
     if (
       canvas.closest(".take") &&
       canvas.dataset.wave !== picked &&
@@ -1354,6 +1373,14 @@ document.addEventListener("dragleave", (e) => {
 document.addEventListener("drop", (e) => {
   e.preventDefault();
   $("drop").classList.remove("show");
+  if (
+    settingsReady &&
+    !modal.open &&
+    page === "learn" &&
+    !recorder &&
+    !starting
+  )
+    return Learn.importFiles([...e.dataTransfer.files]).catch(Learn.failed);
   if (settingsReady && !modal.open)
     processFiles([...e.dataTransfer.files], page === "refs");
 });
@@ -1375,7 +1402,8 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey) {
     if (k === "i") {
       e.preventDefault();
-      act("import");
+      if (page === "learn") act("learn-import", "take");
+      else act("import");
     }
     return;
   }
@@ -1421,6 +1449,12 @@ async function init() {
     } catch {
       schoolLoadError = true;
     }
+    try {
+      await Learn.init();
+    } catch {
+      Learn.error = true;
+    }
+    if (!prefs.classic && !verifying) page = "learn";
     lessons.push(...prefs.custom);
     if (schoolLoadError) {
       const { lesson, a, b, mode } = prefs;
@@ -1459,6 +1493,9 @@ async function init() {
       full: true,
     });
     for (const t of initial.fresh) items.push(enrich(t));
+    Learn.queueInbox(
+      initial.fresh.filter((t) => t.source === "手机").map((t) => t.id),
+    );
     data.imported = initial.fresh.length;
     data.skipped = initial.skipped;
     picked = byId(prefs.b)?.id || inSession()[0]?.id || "";
@@ -1484,8 +1521,10 @@ async function init() {
       phone: phone.state,
       samples: data.samples.length,
     };
-    if (verifying) Object.assign(report, await verifyNative(data.verifyCoach));
-    else {
+    if (verifying) {
+      Object.assign(report, await verifyNative(data.verifyCoach));
+      report.lesson = await Learn.verify(data.verifyLesson);
+    } else {
       // A damaged preview must not disable phone discovery or inbox polling.
       setInterval(checkPhone, 7000);
       setInterval(() => {

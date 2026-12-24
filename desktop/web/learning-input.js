@@ -1,0 +1,247 @@
+// No persistent grants. Automatic submission is possible only while the
+// current teacher is waiting for a *new* take. Inbox and imports remain usable.
+((L) => {
+  let ticket,
+    grant,
+    arming,
+    sequence = 0;
+  L.suspendTicket = () => {
+    ticket = null;
+    arming = null;
+    sequence++;
+  };
+  L.disarm = () => {
+    L.suspendTicket();
+    clearTimeout(grant?.timer);
+    grant = null;
+  };
+  const live = (c) =>
+    !!grant &&
+    c === grant.c &&
+    c.teacher === grant.teacher &&
+    L.showing(c) &&
+    Date.now() < grant.until &&
+    performance.now() - grant.start < idleMs &&
+    !document.hidden &&
+    !L.faults.size &&
+    L.task(c)?.advice.action === "record";
+  L.enabled = (c) => live(c);
+  L.phoneEnabled = (c) => live(c) && !!grant.marker;
+  L.armed = (c) => live(c) && !!ticket;
+  L.preparing = (c) => live(c) && !!arming;
+  function renew() {
+    grant.until = Date.now() + idleMs;
+    grant.start = performance.now();
+    clearTimeout(grant.timer);
+    grant.timer = setTimeout(
+      () => L.pause("自动提交已到期。教学会话和录音仍保留。"),
+      idleMs,
+    );
+  }
+  L.pause = (reason) => {
+    if (!grant) return;
+    const { c } = grant;
+    L.disarm();
+    if (L.showing(c)) {
+      if (reason) L.strand(c).notice = reason;
+      render();
+    }
+  };
+  function inView() {
+    const el = $("lessonAuto");
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return (
+      r.height > 0 &&
+      r.top >= 0 &&
+      r.bottom <= innerHeight &&
+      r.left >= 0 &&
+      r.right <= innerWidth
+    );
+  }
+  L.enable = async (c, withPhone) => {
+    const rev = c.rev,
+      epoch = ++sequence,
+      dialog = modal.querySelector('[data-action="learn-enable"]');
+    const marker = withPhone ? await receipt().catch(() => null) : null;
+    if (
+      c.rev !== rev ||
+      !L.showing(c) ||
+      L.busy ||
+      epoch !== sequence ||
+      !modal.open ||
+      !dialog?.isConnected
+    )
+      return;
+    if (withPhone && !marker)
+      throw Error("手机还没有配对，仍可选用已入库的声音。");
+    L.disarm();
+    grant = { c, teacher: c.teacher, marker };
+    renew();
+    modal.close();
+    render();
+    await L.arm();
+  };
+  L.arm = async () => {
+    const c = L.current();
+    if (
+      !c ||
+      !live(c) ||
+      L.busy ||
+      modal.open ||
+      recorder ||
+      starting ||
+      arming ||
+      ticket ||
+      L.solo
+    )
+      return;
+    const s = L.strand(c);
+    if (s.tray.length || s.draft.trim() || s.task !== s.last) return;
+    const rev = c.rev,
+      epoch = ++sequence;
+    arming = epoch;
+    if (grant.marker) {
+      const now = await receipt().catch(() => null);
+      if (epoch !== sequence) return;
+      if (
+        !now ||
+        now.generation !== grant.marker.generation ||
+        now.started !== now.number
+      )
+        return L.pause("手机正在传输或配对已变化。请从录音库选择这遍。");
+      grant.marker = now;
+    }
+    if (epoch !== sequence) return;
+    arming = null;
+    if (
+      !live(c) ||
+      c.rev !== rev ||
+      modal.open ||
+      s.tray.length ||
+      s.draft.trim()
+    )
+      return;
+    ticket = { c, rev, marker: grant.marker, at: Date.now() };
+    render();
+  };
+  // Snapshot identity at recording/scan start. Never bind delayed results to a
+  // newer task, even if the same course appears on screen once again.
+  L.capture = () => {
+    const c = L.current();
+    if (!c || !L.showing(c)) return null;
+    return {
+      c,
+      rev: c.rev,
+      teacher: c.teacher,
+      ticket: live(c) && inView() ? ticket : null,
+    };
+  };
+  L.canSubmit = (auto) =>
+    auto.ticket === ticket &&
+    live(auto.c) &&
+    !modal.open &&
+    !recorder &&
+    !starting &&
+    !pendingLessons.size &&
+    inView();
+  async function deliver(t, snap, fromPhone) {
+    const { c, rev, teacher, ticket: token } = snap;
+    if (
+      !L.showing(c) ||
+      c.rev !== rev ||
+      teacher !== c.teacher ||
+      L.busy ||
+      modal.open ||
+      (fromPhone &&
+        (starting ||
+          recorder ||
+          L.strand(c).tray.length ||
+          L.strand(c).draft.trim()))
+    )
+      return false;
+    const s = L.strand(c);
+    let origin = "mic",
+      approved =
+        token &&
+        ticket === token &&
+        token.rev === rev &&
+        live(c) &&
+        !s.draft.trim() &&
+        !s.tray.length &&
+        !t.from &&
+        !t.to;
+    if (approved && fromPhone) {
+      const now = await receipt().catch(() => null);
+      if (
+        !L.showing(c) ||
+        c.rev !== rev ||
+        L.busy ||
+        modal.open ||
+        starting ||
+        recorder ||
+        s.draft.trim()
+      )
+        return false;
+      const m = token.marker;
+      approved =
+        m &&
+        now &&
+        now.generation === m.generation &&
+        now.started === m.started + 1 &&
+        now.number === now.started &&
+        now.at > token.at &&
+        now.at <= Date.now() &&
+        now.digest === t.id;
+      if (approved) origin = now.raw;
+    }
+    if (fromPhone && !approved) return false;
+    const shot = L.pickClip(c, L.clip(t), fromPhone ? "手机" : "电脑");
+    L.resolveInbox(t.id);
+    if (approved && token === ticket && live(c) && inView()) {
+      const task = L.outline(
+        c,
+        "这是按当前任务录的新一遍。请听后决定下一步。",
+        "lesson",
+        [shot],
+      );
+      if (task.attached.length === 1 && (!fromPhone || grant.marker)) {
+        const automatic = { c, phone: fromPhone, origin, ticket: token };
+        renew();
+        await L.submit(task, automatic);
+        if (ticket === token) L.suspendTicket();
+        if (L.showing(c) && L.enabled(c)) await L.arm();
+        return true;
+      }
+    }
+    L.disarm();
+    render();
+    return true;
+  }
+  L.recorded = async (t, snap) => {
+    if (snap && (await deliver(t, snap, false))) return;
+    L.queueInbox([t.id]);
+    notify("录音已保存。可以从录音库加入当前练习。");
+    render();
+  };
+  L.incoming = async (incoming, snap) => {
+    if (!incoming.length) return;
+    L.queueInbox(incoming.map((t) => t.id));
+    if (
+      snap?.ticket?.marker &&
+      incoming.length === 1 &&
+      (await deliver(incoming[0], snap, true))
+    ) {
+      return;
+    }
+    if (snap?.ticket?.marker && ticket === snap.ticket)
+      L.pause("手机录音已入库，未自动发送。可选择这遍继续。");
+    if (page === "learn") {
+      const strip = $("incomingLesson");
+      if (strip) strip.innerHTML = L.inbox();
+    }
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) L.pause("课堂已隐藏，停止自动提交。");
+  });
+})(Learn);

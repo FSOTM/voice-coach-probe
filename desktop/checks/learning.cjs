@@ -1,0 +1,1118 @@
+const lesson = require("./lesson-fixture.cjs");
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const opts = { timeout: 45000 };
+test(
+  "open goal, selected segment, side question, four tries and resume",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, check, decide, idle, wait, shot }) => {
+      await shot("start");
+      await say("我想用家乡话练角色配音", "#learnGoal");
+      await idle();
+      await check(
+        () =>
+          calls.length === 1 &&
+          Learn.here.teacher === "acting" &&
+          calls[0].lengths.length === 0,
+      );
+      await shot("room");
+      await click("mic");
+      await wait(() => !!recorder);
+      await shot("recording");
+      await p.click("[data-action=record]");
+      await idle();
+      await check(() => calls.length === 1 && Learn.here.takes.length === 1);
+      await click("range", "B");
+      await p.fill("#vlFrom", "0.5");
+      await p.fill("#vlTo", "1.5");
+      await click("setRange");
+      await click("preview");
+      await shot("preview");
+      await click("send");
+      await idle();
+      await check(
+        () =>
+          calls.length === 2 &&
+          packetPCM.length === 48000 &&
+          calls[1].lesson.resources.tracks[0].measurement.duration === 1,
+      );
+      await check(() => calls[1].session.key === calls[0].session.key);
+      await check(() => calls[1].lesson.turn.attached.join() === "B");
+      await click("inspect");
+      await wait(() => page === "analysis");
+      await click("return");
+      await wait(() => page === "learn");
+      await decide({
+        action: "reply",
+        message: "只听开头，不用加量。",
+        task: "",
+      });
+      await say("具体指什么？");
+      await idle();
+      await shot("side");
+      await check(
+        () =>
+          Learn.task(Learn.here).advice.action === "record" &&
+          !calls.at(-1).lengths.length,
+      );
+      await click("back");
+      await decide({ action: "record" });
+      await click("auto");
+      await click("enable", "computer");
+      await wait(() => Learn.armed(Learn.here));
+      for (let i = 0; i < 3; i++) {
+        await click("mic");
+        await wait(() => !!recorder);
+        await p.click("[data-action=record]");
+        await wait(() => !Learn.busy && !recorder && Learn.armed(Learn.here));
+      }
+      await check(
+        () =>
+          calls.length === 6 &&
+          Learn.here.takes.length === 4 &&
+          calls
+            .slice(3)
+            .every((f) => f.guidedSource === "mic" && f.lengths.length === 1),
+      );
+      await shot("compare");
+      await click("pause");
+      await click("finish");
+      await shot("summary");
+      await click("note");
+      await p.fill("#ideaText", "换成无词");
+      await click("saveNote");
+      await click("home");
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await click("open");
+      await wait(() => !!Learn.current());
+      await check(
+        () =>
+          Learn.strand(Learn.here).note === "换成无词" &&
+          !Learn.enabled(Learn.here) &&
+          Learn.live.size === 0,
+      );
+      await say("继续");
+      await idle();
+      await check(
+        () =>
+          calls[0].lesson.continuation.textOnly.length === 3 &&
+          calls[0].lengths.length === 0,
+      );
+      await click("log");
+      await shot("log");
+      await p.keyboard.press("Escape");
+      await click("edit");
+      await p.fill("#vlGoal", "无词哼鸣");
+      await click("retarget");
+      await check(
+        () =>
+          !Learn.attempts(Learn.here).length && Learn.here.takes.length === 4,
+      );
+      await click("mentors");
+      await shot("mentors");
+      await click("history");
+      await shot("history");
+    }),
+);
+
+test(
+  "free mic, interruption, measured-only, one-off and comparison reuse",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, check, say, decide, idle, shot }) => {
+      await click("mic");
+      await wait(() => !!recorder);
+      await click("discard");
+      await idle();
+      await check(() => !Learn.here.takes.length && !calls.length);
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await check(() => !calls.length && Learn.here.teacher === "free");
+      await shot("free");
+      await click("join");
+      await check(() => Learn.strand(Learn.here).tray.length === 1);
+      await click("preview");
+      await click("mode", "metrics");
+      await idle();
+      await check(
+        () =>
+          !calls[0].lengths.length &&
+          !!calls[0].lesson.resources.tracks[0].measurement,
+      );
+      await click("send");
+      await idle();
+      await check(() => calls[1].lengths.length === 1);
+      await p.fill("#studentText", "an independent thought");
+      await click("preview");
+      await click("mode", "once");
+      await idle();
+      await check(
+        () =>
+          !calls[2].session.key &&
+          !calls[2].lesson.continuation &&
+          !calls[2].lesson.turn.goal &&
+          !calls[2].lengths.length,
+      );
+      await click("back");
+      await say("what next?");
+      await idle();
+      await check(
+        () =>
+          calls[3].session.key === calls[0].session.key &&
+          !calls[3].lengths.length &&
+          !Learn.here.log.some((x) => x.student.includes("independent")),
+      );
+      await p.evaluate(() => (window.hold = true));
+      await say("cancel test");
+      await wait(() => !!window.finishMock);
+      await click("cancel");
+      await idle();
+      await check(() => Learn.here.log.at(-1).status === "cancelled");
+      await p.evaluate(() => {
+        window.cancelled = false;
+        window.hold = false;
+      });
+      await say("keep teaching");
+      await idle();
+      await check(() => calls.at(-1).session.key === calls[0].session.key);
+      await click("finish");
+      await click("open");
+      await check(() => Learn.live.size === 1);
+    }),
+);
+
+test(
+  "phone before task, paired receipt, duplicate and overlapping submissions",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, check, say, idle }) => {
+      await p.evaluate(async () => {
+        feed();
+        await sync();
+      });
+      await click("useLatest");
+      await check(
+        () => Learn.here.teacher === "free" && Learn.here.takes.length === 1,
+      );
+      await click("join");
+      await click("send");
+      await idle();
+      await click("auto");
+      await click("enable", "phone");
+      await wait(() => Learn.armed(Learn.here));
+      await p.waitForTimeout(30);
+      await p.evaluate(async () => {
+        feed();
+        await sync();
+      });
+      await wait(
+        () => calls.length === 2 && !Learn.busy && Learn.armed(Learn.here),
+      );
+      await check(
+        () =>
+          calls.at(-1).guidedSource === window.mark &&
+          calls.at(-1).lengths.length === 1,
+      );
+      await p.evaluate(async () => {
+        await sync();
+        feed();
+        feed();
+        await sync();
+      });
+      await wait(() => !Learn.armed(Learn.here));
+      await check(
+        () => calls.length === 2 && Learn.newest && !Learn.enabled(Learn.here),
+      );
+      await click("useLatest");
+      await click("send");
+      await idle();
+      await check(() => calls.length === 3);
+      await click("auto");
+      await click("enable", "phone");
+      await wait(() => Learn.armed(Learn.here));
+      await p.evaluate(() => {
+        window.delayScan = true;
+        feed();
+        void sync();
+      });
+      await wait(() => !!window.endScan);
+      await click("pause");
+      await p.evaluate(() => window.endScan());
+      await wait(() => !pendingPhone);
+      await check(() => calls.length === 3 && Learn.newest);
+      await click("useLatest");
+      await click("send");
+      await idle();
+      await check(() => calls.length === 4);
+      await click("auto");
+      await click("enable", "computer");
+      await wait(() => Learn.armed(Learn.here));
+      await click("inspect");
+      await wait(() => page === "analysis");
+      await p.evaluate(async () => {
+        window.delayScan = false;
+        feed();
+        await sync();
+      });
+      await click("return");
+      await check(() => calls.length === 4 && !Learn.enabled(Learn.here));
+      await click("useLatest");
+      await check(() => Learn.strand(Learn.here).tray.length === 1);
+    }),
+);
+
+test(
+  "late answer, teacher isolation, failure, zero attempts and recovery",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, wait, idle, check, decide }) => {
+      await p.evaluate(() => (window.hold = true));
+      await say("我想练女声", "#learnGoal");
+      await wait(() => !!window.finishMock);
+      await click("mentors");
+      await click("select", "song");
+      await p.evaluate(() => {
+        window.hold = false;
+        window.finishMock();
+      });
+      await idle();
+      await check(
+        () =>
+          Learn.here.teacher === "song" &&
+          Learn.here.log[0].status === "late" &&
+          !Learn.visible(Learn.here),
+      );
+      await decide({ action: "reply", task: "", message: "可以先了解旋律。" });
+      await say("用熟悉的两个音");
+      await idle();
+      await check(
+        () =>
+          !JSON.stringify(calls[1]).includes("轻柔") &&
+          !calls[1].lesson.continuation,
+      );
+      await click("mentors");
+      await click("select", "feminine");
+      await say("回到原来的问题");
+      await idle();
+      await check(
+        () =>
+          calls[0].session.key === calls[2].session.key &&
+          calls[2].session.key !== calls[1].session.key,
+      );
+      await p.evaluate(() => (window.fullDisk = true));
+      await say("don't send on storage failure");
+      await idle();
+      await check(
+        () =>
+          calls.length === 3 &&
+          Learn.faults.size > 0 &&
+          !$("learningWarning").hidden,
+      );
+      await p.evaluate(() => (window.fullDisk = false));
+      await click("retrySave");
+      await wait(() => !Learn.faults.size);
+      await p.evaluate(() => (window.offline = true));
+      await say("老师在吗？");
+      await idle();
+      await check(
+        () =>
+          calls.length === 4 &&
+          Learn.strand(Learn.here).notice.includes("中断"),
+      );
+      await p.evaluate(() => (window.offline = false));
+      await say("继续上课");
+      await idle();
+      await check(
+        () =>
+          calls.length === 5 &&
+          calls.at(-1).lesson.continuation &&
+          !calls.at(-1).lengths.length,
+      );
+      await click("finish");
+      await check(() => Learn.here.closed && !Learn.here.takes.length);
+    }),
+);
+
+test(
+  "interactive version, draft answer, hot restore, timeout and fallback",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, wait, idle, check, decide, shot }) => {
+      await decide({
+        action: "interact",
+        html: "<button>local only</button>",
+        message: "试试拖动",
+        task: "",
+      });
+      await say("不用录音的练习", "#learnGoal");
+      await idle();
+      await wait(() => !!window.board);
+      await check(
+        () =>
+          board.action.document.source.includes("local only") &&
+          calls.length === 1,
+      );
+      await p.evaluate(() => {
+        for (let i = 1; i <= 10; i++)
+          pendingBoards.push({ kind: "save", state: { x: i } });
+        pendingBoards.push({ kind: "answer", text: "听不清" });
+      });
+      await wait(() => $("studentText").value === "听不清");
+      await check(() => calls.length === 1);
+      await click("rerun");
+      await wait(() => window.board?.action.document.state?.x === 10);
+      await click("source");
+      await check(() =>
+        document.querySelector("dialog pre").textContent.includes("<button>"),
+      );
+      await p.keyboard.press("Escape");
+      await decide({ action: "interact", html: "<div>revision 2</div>" });
+      await click("send");
+      await idle();
+      await wait(() =>
+        window.board?.action.document.source.includes("revision 2"),
+      );
+      await check(() => Learn.boardTurn(Learn.here).board.revision === 2);
+      await p.evaluate(() => (window.boardError = true));
+      await wait(() => $("boardHost").classList.contains("unavailable"));
+      await shot("fault");
+      await check(() => calls.length === 2);
+      await decide({
+        action: "reply",
+        html: "",
+        task: "",
+        message: "换成文字也可以",
+      });
+      await say("换成文字");
+      await idle();
+      await check(
+        () =>
+          calls.length === 3 &&
+          Learn.visible(Learn.here).advice.message.includes("文字"),
+      );
+    }),
+);
+
+test(
+  "unfamiliar goals, wordless practice and teacher presets at scale",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, wait, idle, check, decide, shot }) => {
+      await check(
+        () =>
+          Learn.match("家乡话配音") === "acting" &&
+          Learn.match("日语声优表演") === "actor" &&
+          Learn.match("我喜欢冰雪融化的声音") === "general",
+      );
+      await p.evaluate(() => {
+        Learn.desk.custom = Array.from({ length: 1000 }, (_, i) => ({
+          id: crypto.randomUUID(),
+          ...Learn.normalize({
+            name: "老师" + i,
+            focus: "自创方向",
+            method: "自定义观察口径" + i,
+            tags: "练法" + i,
+            pages: [{ title: "专题" + i, body: "专用材料" + i }],
+          }),
+        }));
+      });
+      await click("mentors");
+      await check(
+        () => document.querySelectorAll(".vl-person-card").length === 12,
+      );
+      await click("more");
+      await check(
+        () => document.querySelectorAll(".vl-person-card").length === 24,
+      );
+      await p.fill("#mentorQuery", "练法902");
+      await click("star");
+      await p.fill("#mentorQuery", "");
+      await click("stars");
+      await check(
+        () => document.querySelectorAll(".vl-person-card").length === 1,
+      );
+      await click("select", "auto");
+      await say("我要练法902", "#learnGoal");
+      await idle();
+      await check(
+        () =>
+          calls[0].lesson.profile.name === "老师902" &&
+          JSON.stringify(calls[0]).includes("专用材料902") &&
+          !JSON.stringify(calls[0]).includes("专用材料903"),
+      );
+      await click("mentors");
+      await click("createTeacher");
+      for (const [key, text] of Object.entries({
+        Name: "水滴",
+        Focus: "拟音",
+        Method: "先听后试",
+        Tags: "冰湖",
+      }))
+        await p.fill("#mentor" + key, text);
+      await click("morePage");
+      await p.fill(".vl-page-editor input", "水面");
+      await p.fill(".vl-page-editor textarea", "无词模仿");
+      await click("createNow");
+      await wait(
+        () => Learn.current() && Learn.teacher(Learn.here).name === "水滴",
+      );
+      await decide({
+        action: "reply",
+        task: "",
+        memory: "偏好先听",
+        plan: "每次先练一分钟",
+      });
+      await say("不用文字试一下");
+      await idle();
+      await check(
+        () =>
+          calls[1].lesson.resources.pages[0].body === "无词模仿" &&
+          !calls[1].lesson.continuation,
+      );
+      await click("memory");
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      await click("plan");
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      await say("接着练");
+      await idle();
+      await check(
+        () =>
+          calls[2].lesson.turn.memory.includes("偏好先听") &&
+          calls[2].lesson.turn.plan === "每次先练一分钟",
+      );
+      await click("mentors");
+      await p.fill("#mentorQuery", "水滴");
+      await click("profile");
+      const download = p.waitForEvent("download");
+      await click("export");
+      const file = require("node:fs").readFileSync(
+        await (await download).path(),
+        "utf8",
+      );
+      assert(
+        !file.includes("偏好先听") &&
+          !file.includes("接着练") &&
+          !file.includes("每次先练"),
+      );
+      await click("editMemory");
+      await click("deleteIdea");
+      await wait(() => !modal.open);
+      await check(
+        () =>
+          !Learn.live.has(Learn.slot(Learn.here)) &&
+          Learn.getMemory(Learn.here.teacher).length === 0,
+      );
+      await click("resume");
+      await say("还记得吗");
+      await idle();
+      await check(
+        () =>
+          calls[3].session.key !== calls[2].session.key &&
+          !JSON.stringify(calls[3]).includes("偏好先听"),
+      );
+      await click("history");
+      await click("togglePlan");
+      await click("open");
+      await wait(() => !!Learn.current());
+      await say("继续");
+      await idle();
+      await check(() => calls.at(-1).lesson.turn.plan !== "每次先练一分钟");
+      await click("mentors");
+      await p.setInputFiles("#mentorFile", {
+        name: "import.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(file),
+      });
+      await p.waitForSelector("#mentorName");
+      assert.equal(await p.inputValue("#mentorName"), "水滴");
+      await p.fill("#mentorName", "雨声");
+      await click("createNow");
+      await wait(
+        () => Learn.current() && Learn.teacher(Learn.here).name === "雨声",
+      );
+      await check(() => document.querySelector(".vl-material") === null);
+    }),
+);
+
+test("provisional audio remains local when asking a clarification", opts, () =>
+  lesson(async ({ p, click, say, wait, idle, check }) => {
+    await say("自由发声", "#learnGoal");
+    await idle();
+    await click("mic");
+    await wait(() => !!recorder);
+    await p.click("[data-action=record]");
+    await idle();
+    await click("ask");
+    await idle();
+    await check(
+      () =>
+        !calls[1].lengths.length && Learn.strand(Learn.here).tray.length === 1,
+    );
+    await click("send");
+    await idle();
+    await check(() => calls[2].lengths.length === 1);
+  }),
+);
+
+test(
+  "analysis detour and selecting an existing take from the library stay in class",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, wait, idle, check }) => {
+      await say("请指导听辨", "#learnGoal");
+      await idle();
+      await p.click("[data-action=nav][data-id=library]");
+      await p.locator("[data-action=options]").first().click();
+      await click("pick");
+      await click("take");
+      await check(
+        () =>
+          page === "learn" &&
+          Learn.here.log.length === 1 &&
+          Learn.catalog.length === 1 &&
+          Learn.strand(Learn.here).tray.length === 1,
+      );
+    }),
+);
+
+test("one-off answer cannot surface after leaving a classroom", opts, () =>
+  lesson(async ({ p, click, say, check, wait, idle }) => {
+    await say("自己试试", "#learnGoal");
+    await idle();
+    await p.evaluate(() => {
+      window.hold = true;
+    });
+    await p.fill("#studentText", "private prompt");
+    await click("preview");
+    await click("mode", "once");
+    await wait(() => !!window.finishMock);
+    await click("home");
+    await p.evaluate(() => {
+      window.finishMock();
+      window.hold = false;
+    });
+    await idle();
+    await check(() => !Learn.solo);
+  }),
+);
+
+test(
+  "student materials, selected waveform, blind playback and no uploads from a local tool",
+  opts,
+  () =>
+    lesson(async ({ p, click, idle, wait, say, decide, shot, check }) => {
+      await click("materials");
+      await click("text");
+      await p.fill("#vlText", "مرحبا بالعالم");
+      await click("retarget");
+      await check(() => calls.length === 0);
+      await click("kick");
+      await idle();
+      await check(() => calls[0].lesson.turn.material === "مرحبا بالعالم");
+      const file = async (ref) => {
+        const open = p.waitForEvent("filechooser");
+        await click("materials");
+        await click("import", ref ? "ref" : "take");
+        await (
+          await open
+        ).setFiles({
+          name: ref ? "sample.wav" : "take.wav",
+          mimeType: "audio/wav",
+          buffer: require("./tone.cjs")(200),
+        });
+        await wait(() => Learn.strand(Learn.here).tray.length > 0);
+      };
+      await file(true);
+      await file(false);
+      await wait(() => Learn.strand(Learn.here).tray.length === 2);
+      await click("range", "B");
+      await p.fill("#vlFrom", "0.325");
+      await p.fill("#vlTo", "1.325");
+      await click("setRange");
+      await shot("range");
+      await click("blind");
+      await click("blindPlay", "pair");
+      await wait(() => !!Learn.playing);
+      await click("vote", "same");
+      await click("useAnswer");
+      await check(
+        () =>
+          calls.length === 1 && $("studentText").value.includes("没听出区别"),
+      );
+      await decide({ action: "compare", task: "请回听这两个片段。" });
+      await click("send");
+      await idle();
+      await check(
+        () =>
+          calls[1].lesson.turn.attached.join(",") === "A,B" &&
+          calls[1].lengths[1] === 48000,
+      );
+      await check(async () => {
+        const samples = await new OfflineAudioContext(
+          1,
+          1,
+          24000,
+        ).decodeAudioData(await (await fetch("/clip.wav")).arrayBuffer());
+        const data = samples.getChannelData(0),
+          offset = calls[1].lengths[0];
+        const ints = new Int16Array(packetPCM.buffer, offset);
+        return (
+          ints.length === 24000 &&
+          ints.every((n, i) => n === Math.round(32767 * data[i + 7800]))
+        );
+      });
+      await click("range", "B");
+      await click("setRange");
+      await click("send");
+      await idle();
+      await check(() => calls[2].lengths.length === 0);
+      await click("finish");
+      await click("open");
+      await wait(() => !!Learn.current());
+      await click("edit");
+      await p.fill("#vlGoal", "只哼一个音");
+      await p.fill("#vlText", "");
+      await click("retarget");
+      await check(
+        () => Learn.attempts(Learn.here).length === 0 && !Learn.here.material,
+      );
+      await say("继续");
+      await idle();
+      await check(
+        () =>
+          calls.at(-1).lesson.turn.available.length === 0 &&
+          calls[0].session.key === calls.at(-1).session.key,
+      );
+    }),
+);
+
+test(
+  "narrow desktop, no microphone needed, cold start must not transmit audio",
+  opts,
+  () =>
+    lesson(
+      async ({ p, click, shot, decide, wait, check, idle, say }) => {
+        await shot("small-home");
+        await click("homeScope");
+        await wait(() => modal.open);
+        await decide({
+          action: "ask",
+          message: "你有最想表达的一种感觉吗？",
+          task: "",
+          choices: ["我想先听听自己的声音。", "还没想好，想先了解原理。"],
+        });
+        await click("start");
+        await idle();
+        await shot("small-ask");
+        await click("answer", "1");
+        await idle();
+        await click("mentors");
+        await shot("small-mentors");
+        await click("select", "free");
+        await click("mic");
+        await wait(() => !!recorder);
+        await p.click("[data-action=record]");
+        await idle();
+        await shot("small-free");
+        await click("join");
+        await click("send");
+        await idle();
+        await p.reload();
+        await wait(() => !!window.report?.ready);
+        await check(
+          () =>
+            !!Learn.current() && !calls.length && !Learn.enabled(Learn.here),
+        );
+        await say("继续");
+        await idle();
+        await check(() => calls.length === 1 && !calls[0].lengths.length);
+        await shot("small-restart");
+      },
+      { w: 880, h: 600 },
+    ),
+);
+
+test("late first response cannot dismiss a second phone upload", opts, () =>
+  lesson(async ({ p, click, say, idle, wait, check }) => {
+    await say("想练轻柔的开头", "#learnGoal");
+    await idle();
+    await click("auto");
+    await click("enable", "phone");
+    await wait(() => Learn.armed(Learn.here));
+    await p.waitForTimeout(20);
+    await p.evaluate(async () => {
+      window.hold = true;
+      feed();
+      await sync();
+    });
+    await wait(() => window.finishMock && calls.length === 2);
+    await p.evaluate(async () => {
+      window.latest = feed();
+      await sync();
+    });
+    await wait(() => !!$("incomingLesson").querySelector("button"));
+    await p.evaluate(() => {
+      window.hold = false;
+      finishMock();
+    });
+    await idle();
+    await click("history");
+    await click("open");
+    await wait(() => !!Learn.current());
+    await check(() => Learn.newest === latest && calls.length === 2);
+    await p.reload();
+    await wait(() => !!window.report?.ready);
+    await click("useLatest");
+    await check(
+      () => Learn.strand(Learn.here).tray.length === 1 && calls.length === 0,
+    );
+  }),
+);
+
+test(
+  "teacher teaching notes and student-approved plans have explicit scope",
+  opts,
+  () =>
+    lesson(async ({ p, click, decide, say, idle, wait, check }) => {
+      await click("mentors");
+      await click("createTeacher");
+      for (const [key, text] of Object.entries({
+        Name: "声效老师",
+        Focus: "拟音",
+        Method: "模仿自然",
+        Tags: "气泡",
+      }))
+        await p.fill("#mentor" + key, text);
+      await p.selectOption("#mentorStyle", "direct");
+      await click("morePage");
+      await p.fill(".vl-page-editor input", "古井");
+      await p.fill(".vl-page-editor textarea", "仅此老师的知识");
+      await click("createNow");
+      await wait(() => !!$("learnGoal"));
+      const id = await p.evaluate(() => Learn.desk.choice);
+      await decide({
+        action: "reply",
+        task: "",
+        memory: "偏爱轻柔",
+        plan: "前两周的目标",
+      });
+      await say("第一项学习目标", "#learnGoal");
+      await idle();
+      await click("memory");
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      await click("plan");
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      await decide({ action: "reply", task: "", plan: "新的训练建议" });
+      await say("给我新的建议");
+      await idle();
+      await click("plan");
+      assert.equal(await p.inputValue("#ideaText"), "新的训练建议");
+      await p.keyboard.press("Escape");
+      await click("finish");
+      await click("note");
+      await p.fill("#ideaText", "上次的自评");
+      await click("saveNote");
+      await click("open");
+      await wait(() => !!Learn.current());
+      await click("edit");
+      await p.fill("#vlGoal", "新的练习目标");
+      await click("retarget");
+      await say("继续");
+      await idle();
+      await check(() => !JSON.stringify(calls.at(-1)).includes("前两周的目标"));
+      await click("log");
+      await check(() => modal.innerText.includes("上次的自评"));
+      await p.keyboard.press("Escape");
+      await click("history");
+      await click("nextPlan");
+      await wait(() => !!Learn.current());
+      await say("今天继续");
+      await idle();
+      await check(
+        () =>
+          Learn.catalog.length === 2 &&
+          calls.at(-1).lesson.turn.plan === "前两周的目标" &&
+          calls.at(-1).lesson.profile.tone === teacherStyles.direct[1],
+      );
+      await click("mentors");
+      await click("profile", id);
+      await p.click("dialog summary");
+      await click("usePage", "0");
+      await check(() => $("main").innerText.includes("仅此老师的知识"));
+      await click("mentors");
+      await click("select", "song");
+      await say("下一节");
+      await idle();
+      await check(
+        () =>
+          !JSON.stringify(calls.at(-1)).includes("仅此老师的知识") &&
+          !JSON.stringify(calls.at(-1)).includes("古井"),
+      );
+      await click("mentors");
+      await click("select", id);
+      await check(() => $("main").innerText.includes("仅此老师的知识"));
+    }),
+);
+
+test(
+  "first-time free mode, choosing a teacher, exact ranges, no double counting",
+  opts,
+  () =>
+    lesson(async ({ p, click, check, wait, idle }) => {
+      await click("mentors");
+      await click("select", "free");
+      await p.fill("#learnGoal", "只有我能看到的草稿");
+      await click("explore");
+      await wait(() => modal.open);
+      await check(() => !calls.length);
+      await p.keyboard.press("Escape");
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await click("mentors");
+      await click("select", "actor");
+      await check(
+        () => !calls.length && Learn.strand(Learn.here).tray.length === 1,
+      );
+      await click("range", "B");
+      await p.fill("#vlFrom", "");
+      await click("setRange");
+      await check(() => modal.open && $("error").textContent.includes("起点"));
+      await p.fill("#vlFrom", "0.2");
+      await p.fill("#vlTo", "0.3");
+      await click("setRange");
+      await wait(() => !modal.open);
+      await click("send");
+      await idle();
+      await check(() => calls.length === 1 && packetPCM.length === 4800);
+      await click("attach", "B");
+      await check(() => Learn.here.takes.length === 1);
+      await click("send");
+      await idle();
+      await check(() => calls.length === 2 && !calls.at(-1).lengths.length);
+    }),
+);
+
+test(
+  "closing or changing a device choice wins over a delayed receiver lookup",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, idle, say, check }) => {
+      await say("声音训练", "#learnGoal");
+      await idle();
+      await p.evaluate(() => {
+        const call = window.__TAURI__.core.invoke;
+        window.__TAURI__.core.invoke = async (cmd, args) => {
+          if (cmd === "device" && window.delayNext) {
+            window.delayNext = false;
+            await new Promise((r) => (window.release = r));
+          }
+          return call(cmd, args);
+        };
+      });
+      for (const next of ["escape", "computer"]) {
+        await click("auto");
+        await p.evaluate(() => {
+          window.delayNext = true;
+          window.release = null;
+        });
+        await click("enable", "phone");
+        await wait(() => !!window.release);
+        if (next === "escape") await p.keyboard.press("Escape");
+        else await click("enable", "computer");
+        await wait(() => !modal.open);
+        await p.evaluate(() => window.release());
+        await p.waitForTimeout(40);
+        await check(() => !Learn.phoneEnabled(Learn.here));
+        if (next === "escape") await check(() => !Learn.enabled(Learn.here));
+        else await check(() => Learn.armed(Learn.here));
+      }
+      await p.evaluate(async () => {
+        feed();
+        await sync();
+      });
+      await check(() => calls.length === 1);
+    }),
+);
+
+test(
+  "no stale preview or persisted one-off draft after a failed request",
+  opts,
+  () =>
+    lesson(async ({ p, click, idle, wait, say, check }) => {
+      await say("练节奏", "#learnGoal");
+      await idle();
+      await p.evaluate(() => {
+        window.hold = true;
+        window.offline = true;
+      });
+      await p.fill("#studentText", "isolated question");
+      await p.waitForTimeout(300);
+      await click("preview");
+      await click("mode", "once");
+      await wait(() => !!window.finishMock);
+      await check(
+        () =>
+          document.body.innerText.includes("已交给 Codex") &&
+          !document.querySelector("[data-action=learn-preview]"),
+      );
+      await check(
+        () =>
+          !sessionStorage
+            .getItem("c-" + Learn.here.id)
+            .includes("isolated question"),
+      );
+      await p.evaluate(() => {
+        window.hold = false;
+        finishMock();
+      });
+      await idle();
+      await check(() => !!Learn.retrySingle && !$("studentText").value);
+      await p.evaluate(() => (window.offline = false));
+      await click("retrySingle");
+      await idle();
+      await check(
+        () =>
+          calls.length === 3 &&
+          !calls[2].session.key &&
+          !calls[2].lesson.turn.goal,
+      );
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await check(
+        () =>
+          !$("studentText").value &&
+          !JSON.stringify(Learn.here).includes("isolated question"),
+      );
+    }),
+);
+
+test(
+  "restored courseware edits refer to that revision and never send saved widget data",
+  opts,
+  () =>
+    lesson(async ({ p, click, idle, say, check, wait, decide }) => {
+      await decide({ action: "interact", html: "<button>one</button>" });
+      await say("听辨", "#learnGoal");
+      await idle();
+      await wait(() => !!window.board);
+      await p.evaluate(() =>
+        pendingBoards.push({
+          kind: "save",
+          state: { note: "local-only-state" },
+        }),
+      );
+      await wait(() => Learn.visible(Learn.here).board.state?.note);
+      const first = await p.evaluate(() => Learn.visible(Learn.here).id);
+      await decide({ action: "interact", html: "<button>two</button>" });
+      await say("换个主题");
+      await idle();
+      await click("log");
+      await click("restoreBoard", first);
+      await p.reload();
+      await wait(() => window.report?.ready && !!window.board);
+      await p.fill("#studentText", "修改为横向");
+      await click("editBoard");
+      await check(() => $("studentText").value === "修改为横向");
+      await click("preview");
+      await check(() =>
+        document.querySelector("dialog pre").textContent.includes("one"),
+      );
+      await click("send");
+      await idle();
+      await check(
+        () =>
+          calls[0].lesson.turn.revise.revision === 1 &&
+          calls[0].lesson.turn.revise.html === "<button>one</button>" &&
+          !JSON.stringify(calls[0]).includes("local-only-state"),
+      );
+    }),
+);
+
+test(
+  "cancelled changes after failed memory writes cannot later appear",
+  opts,
+  () =>
+    lesson(async ({ p, click, idle, say, check, wait, decide }) => {
+      await decide({ memory: "only if saved" });
+      await say("请记下来", "#learnGoal");
+      await idle();
+      await p.evaluate(() => (window.fullDisk = true));
+      await click("memory");
+      await click("saveIdea");
+      await wait(() => $("error").textContent.includes("未能保存"));
+      await p.keyboard.press("Escape");
+      await p.evaluate(() => (window.fullDisk = false));
+      await click("home");
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await say("请记下来", "#learnGoal");
+      await idle();
+      await check(
+        () =>
+          !calls[0].lesson.turn.memory &&
+          !Learn.getMemory(Learn.here.teacher).length,
+      );
+    }),
+);
+
+test(
+  "matching considers mixed goals; intake sees at most six summaries, not their instructions",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, idle, check, decide }) => {
+      await check(() =>
+        [
+          "我想练歌唱",
+          "I want to sing",
+          "歌の練習がしたい",
+          "Quiero cantar",
+        ].every((t) => Learn.match(t) === "song"),
+      );
+      await check(
+        () =>
+          Learn.match("我不想唱歌想练女声") === "feminine" &&
+          Learn.match("从男声和女声之间切换") === "switch",
+      );
+      await check(
+        () =>
+          Learn.match("我想练吐字") === "flow" &&
+          Learn.match("练停连") === "flow",
+      );
+      await decide({
+        action: "reply",
+        message: "可以听听差别。",
+        task: "",
+        mentor: "听辨与模仿",
+      });
+      await say("我想知道两个版本哪里不一样", "#learnGoal");
+      await idle();
+      await check(
+        () =>
+          calls[0].lesson.turn.candidates.length <= 6 &&
+          calls[0].lesson.turn.candidates.every(
+            (t) => Object.keys(t).length === 2,
+          ),
+      );
+      await click("recommended");
+      await check(() => Learn.here.teacher === "listen" && calls.length === 1);
+      await say("怎么做？");
+      await idle();
+      await check(
+        () =>
+          calls.length === 2 &&
+          !calls[1].lesson.turn.candidates &&
+          !calls[1].lesson.continuation &&
+          !Learn.visible(Learn.here).mentor,
+      );
+    }),
+);

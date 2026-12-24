@@ -1,0 +1,652 @@
+((L) => {
+  const { button: b, link, ico, brief } = L;
+  let preview;
+  const show = (L.dialog = (title, body, foot = "") =>
+    showModal(title, `<div class="vl-dialog">${body}</div>`, foot));
+  const field = (L.field = (
+    id,
+    title,
+    value = "",
+    hint = "",
+    max = 1200,
+    rows = 2,
+  ) =>
+    `<label>${title}<textarea id="${id}" dir="auto" rows="${rows}" maxlength="${max}" placeholder="${esc(hint)}">${esc(value)}</textarea></label>`);
+  const read = (L.read = (id) => $(id)?.value.trim() || "");
+  const accept = (L.accept = (op, text = "保存", id = "") =>
+    button("close", "取消", "", "outline") +
+    b(op, text, "Check", "primary", id));
+  const clipList = (id, c) => L.localClips(c).find((t) => t.slot === id);
+  const material = () =>
+    show(
+      "带素材来练",
+      `<div class="picklist">
+   ${pick("learn-text", "", "文字素材", "粘贴任意语言、方言或读音标记", "FileText")}
+   ${pick("learn-import", "take", "导入我的录音", "作为我的一次尝试，先保存在本机", "FileAudio")}
+   ${pick("learn-import", "ref", "添加参考音频", "选择想模仿或对比的声音", "Headphones")}
+   ${pick("learn-browse", "", "从录音库选", "使用已有录音或参考素材", "LibraryBig")}</div>
+   <small>导入文件仅在本机保存。交给老师前可截取片段。</small>`,
+    );
+  function existing(q = "") {
+    const list = items
+      .filter((t) => !t.demo && t.name.toLowerCase().includes(q.toLowerCase()))
+      .sort((a, b) => b.time - a.time)
+      .slice(0, 60);
+    return (
+      list
+        .map(
+          (
+            t,
+          ) => `<div class="vl-file"><div class="grow"><strong>${brief(t.name, 40)}</strong><small>${esc(t.source)} · ${t.time ? fmt(t.time, true) : "内置示范"} · ${dur(t)}</small></div>
+   ${ico("audition", "Play", "试听", t.id)}${b("pick", "选用", "", "pale", t.id)}</div>`,
+        )
+        .join("") || empty("没有找到录音，试试导入素材")
+    );
+  }
+  function use(t, ref) {
+    let c = L.current();
+    if (!c)
+      c = L.create({
+        teacher:
+          L.desk.choice === "auto" && !L.desk.draft.trim() && !ref
+            ? "free"
+            : L.desk.choice,
+      });
+    else if (page !== "learn") L.route("room", c);
+    L.disarm();
+    L.stopClip();
+    if (!t) throw Error("该录音暂不可用");
+    L.resolveInbox(t.id);
+    L.pickClip(c, L.clip(t, ref));
+    modal.close();
+    render();
+  }
+  async function segment(c, clip) {
+    const item = byId(clip.id),
+      duration = (stats.get(item?.id) || (await decode(item)))?.duration;
+    if (!duration || !L.showing(c)) throw Error("这条录音暂时无法播放");
+    let start = clip.from,
+      end = clip.to ?? duration;
+    if (end - start > 120) end = start + 120;
+    show(
+      "截取这一遍",
+      `<small>${esc(item.name)} · 只发送选中的区间，原音保留</small>
+    <label>起点（秒）<input id="vlFrom" type="number" step=".01" min="0" max="${duration}" value="${start}"><input type="range" id="vlFromBar" min="0" max="${duration}" step=".01" value="${start}"></label>
+    <label>终点（秒）<input id="vlTo" type="number" step=".01" min="0" max="${duration}" value="${end}"><input type="range" id="vlToBar" min="0" max="${duration}" step=".01" value="${end}"></label>
+    ${link("testRange", "试听选区", "Play", clip.slot)}<small>选区长度限 0.1 至 120 秒。声学分析页仍显示完整文件。</small>`,
+      accept("setRange", "使用选区", clip.slot),
+    );
+  }
+  function selected(t) {
+    if (!read("vlFrom") || !read("vlTo"))
+      throw Error("请填写选区的起点和终点。");
+    const from = Number(read("vlFrom")),
+      to = Number(read("vlTo"));
+    if (
+      !Number.isFinite(from) ||
+      !Number.isFinite(to) ||
+      from < 0 ||
+      !L.validRange(from, to) ||
+      to > Number($("vlTo").max)
+    )
+      throw Error("请在录音范围内选择 0.1 至 120 秒。");
+    return { ...t, from, to };
+  }
+  const introductory =
+    "我还没有明确的练习目标。先带我认识一下自己的声音，可以先问我一个简单的问题。";
+  function scopeText({ profile, turn, continuation, resources }) {
+    const parts = [
+      ["本次问题", turn.student],
+      ["练习目标", turn.goal],
+      ["练习素材", turn.material],
+      ["上个任务", turn.currentTask],
+      ["学习计划", turn.plan],
+      ["已保留的记忆", turn.memory?.join("\n")],
+      [
+        "续课文字（未附原音）",
+        continuation?.textOnly
+          .map((t) => [t.student, t.teacher, t.task].join("\n"))
+          .join("\n\n"),
+      ],
+      [
+        "老师专长与风格",
+        [profile.specialty, profile.method, profile.tone].join("\n"),
+      ],
+      [
+        "匹配候选简介",
+        turn.candidates?.map((t) => t.name + " · " + t.specialty).join("\n"),
+      ],
+      ...resources.pages.map((p) => ["按需查阅 · " + p.title, p.body]),
+    ];
+    if (turn.revise)
+      parts.push([
+        "修改第 " + turn.revise.revision + " 版课件",
+        turn.revise.html,
+      ]);
+    return parts
+      .filter((pair) => pair[1])
+      .map(([title, body]) => `<strong>${esc(title)}</strong>\n${esc(body)}`)
+      .join("\n\n");
+  }
+  function beginning() {
+    const { draft, choice } = L.desk;
+    if (choice === "free")
+      return show("自由练习", "只在本机练习，录音不自动交给老师。");
+    const goal = draft.trim(),
+      teacher = choice === "auto" ? L.match(goal) : choice;
+    const c = { teacher, goal },
+      profile = L.packetProfile(c),
+      student = goal || introductory;
+    show(
+      "首次请教的内容",
+      `<strong>${esc(profile.name)}</strong>
+    <p>${esc(student)}</p><small>没有音频。老师可根据需要查询这位老师的专业资料。</small>
+    <details><summary>老师资料与已保留的记忆</summary><pre>${scopeText({ profile, resources: { pages: L.materials(c, student) }, turn: { memory: L.getMemory(teacher).map((m) => m.text), candidates: choice === "auto" && teacher === "general" && goal ? L.shortlist(goal) : undefined } })}</pre></details>`,
+      button("close", "返回", "", "outline") +
+        b("start", "开始练习", "ArrowRight", "primary"),
+    );
+  }
+  function details(c) {
+    const current = L.strand(c);
+    const job = L.outline(c, L.question(c, current.draft));
+    const { profile } = job.lesson;
+    const list = job.available
+      .map((t) => {
+        const sent = job.attached.some((x) => x.slot === t.slot);
+        return `<p>${esc(t.slot)} · ${esc(L.fileName(t))} · ${esc(L.range(t))}<br>${sent ? "新附音频和片段的测量" : "本会话已有素材，沿用获准的信息"}</p>`;
+      })
+      .join("");
+    show(
+      "这次会交给老师什么？",
+      `<strong>${esc(profile.name)} · ${job.ctx ? "延续当前会话" : "新会话"}</strong>
+   <p>${job.ctx ? "老师仍能使用本会话中已经发送的材料。取消后续发送不会撤回旧内容。" : "只用下方列出的材料衔接。不会自动重传旧音频。"}</p>
+   ${list || "<p>没有选中新音频。</p>"}
+   <details><summary>展开本轮文字与已选老师的资料</summary><pre>${scopeText(job.lesson)}</pre></details>
+   <small>使用 WSL 中已登录的 Codex，可能消耗账户额度。原音发送范围与选区一致。测量由本机计算，老师可以按需查询。</small>
+    <div class="picklist">
+    ${pick("learn-mode", "text", "仅发送文字", "保留待发录音，继续当前老师的对话", "MessageSquareQuote")}
+    ${current.tray.length ? pick("learn-mode", "metrics", "只附测量", "不附新音频，老师可查询所选片段的测量", "Activity") : ""}
+    ${pick("learn-mode", "once", "独立提问", "只用老师预设、这条提问和待发录音，不读历史，不存进原课堂", "CircleDashed")}
+    ${job.ctx ? pick("learn-restart", "", "重新开始对话", "保持练习进度，下次开启新会话", "RotateCcw") : ""}
+   </div>`,
+      accept("send", "按当前范围发送"),
+    );
+    preview = {
+      job,
+      button: modal.querySelector('[data-action="learn-send"]'),
+    };
+  }
+  function edit(c, onlyText = false) {
+    const title = onlyText ? "我的文字素材" : "调整这次练习";
+    const goal = L.desk.draft.trim();
+    show(
+      title,
+      (onlyText
+        ? ""
+        : field("vlGoal", "练习目标", c ? L.goal(c) : goal, "用自己的话描述")) +
+        field(
+          "vlText",
+          "素材（可空）",
+          c ? L.material(c) : "",
+          "任意语言。不需要文字时留空。",
+          5000,
+          5,
+        ) +
+        (c
+          ? "<small>修改后从新的一组开始比较，原录音与对话仍在课堂记录里。老师会在你下次发送时收到变化。</small>"
+          : ""),
+      accept("retarget", c ? "继续练习" : "带入练习室"),
+    );
+  }
+  const pending = () => L.busy || recorder || starting;
+  async function start(explore = false) {
+    const goal = L.desk.draft.trim();
+    if (explore && L.desk.choice === "free")
+      return show(
+        "先自己练一遍",
+        "<p>用舒服的声音录几秒，回听时只挑出一个想保留的地方。录音只存在这台电脑。想要指导时可以再请老师加入。</p>",
+        b("start", "进入自由练习", "Mic", "primary"),
+      );
+    const c = L.create();
+    if (c.teacher !== "free")
+      await L.submit({
+        ...L.outline(c, goal || introductory),
+        generated: !goal,
+      });
+  }
+  function menu() {
+    show(
+      "练习设置",
+      `<div class="picklist">
+     ${pick("input", "", "麦克风", prefs.micName || "系统默认输入", "Mic")}
+     ${pick("devices", "", "手机与设备", phoneText(), "Smartphone")}
+     ${pick("learn-classic", "", "经典练习", "三遍带练、A/B 工作台和已有课程", "AudioLines")}
+     ${pick("nav", "analysis", "声学分析", "查看本机测量", "Activity")}
+     ${pick("nav", "growth", "成长记录", "对比长期趋势", "ChartNoAxesCombined")}
+     ${pick("nav", "settings", "更多设置", "主题、播放与存储", "Settings")}
+     ${pick("learn-about", "", "关于这间练习室", "资料和发送方式", "Info")}
+   </div>`,
+    );
+  }
+  function auto(c) {
+    show(
+      "这节课自动提交新录音",
+      `<p>仅当 ${esc(L.mentorName(c.teacher))} 正在等你录音，才将一遍新原音和测量交给 Codex。适用于本课后续录音任务，使用账户额度。</p>
+     <p>不会自动发送旧文件或导入素材。切到其他页面、隐藏窗口、换老师或闲置一小时会暂停。可随时关闭，课堂仍保留。</p>
+     <div class="picklist">${pick("learn-enable", "computer", "此电脑", "当前录音任务中，停止录音后自动提交", "Mic")}
+     ${pick("learn-enable", "phone", "此电脑和配对手机", "还包括等待期间手机发来的下一遍", "Smartphone")}</div>`,
+    );
+  }
+  let blind;
+  function audition(c) {
+    const clips = L.localClips(c).slice();
+    if (clips.length !== 2) throw Error("请先选两条声音。");
+    if (crypto.getRandomValues(new Uint8Array(1))[0] % 2) clips.reverse();
+    blind = { c, clips, rev: c.rev };
+    show(
+      "盲听对比",
+      `<p>顺序已打乱。只听你最想练的那一点，选完再揭晓。</p>
+     <div class="vl-files">${link("blindPlay", "声音 1", "Play", "0")}${link("blindPlay", "交替播放", "Headphones", "pair")}${link("blindPlay", "声音 2", "Play", "1")}</div>
+     <small>哪一遍更接近你的目标？</small>
+     <div class="vl-chips">${b("vote", "声音 1", "", "pale", "0")}${b("vote", "声音 2", "", "pale", "1")}${b("vote", "听不出差异", "", "outline", "same")}</div>`,
+    );
+  }
+  L.run = async (op, id) => {
+    const c = L.current(),
+      s = c && L.strand(c),
+      e = c && L.visible(c);
+    switch (op) {
+      case "home":
+        return L.route("home", null);
+      case "homeScope":
+        return beginning();
+      case "resume":
+        return L.route(L.here ? (L.here.closed ? "summary" : "room") : "home");
+      case "open":
+      case "read":
+        return L.resume(id, op === "read");
+      case "history":
+        return L.route("history");
+      case "classic":
+        L.leave();
+        prefs.classic = true;
+        save();
+        navigate("studio");
+        return;
+      case "start":
+      case "explore":
+        if (pending()) return notify("请等待上一条消息完成。");
+        return start(op === "explore");
+      case "materials":
+        return material();
+      case "text":
+        return edit(c, true);
+      case "edit":
+        return edit(c);
+      case "retarget": {
+        const goal = $("vlGoal")
+          ? read("vlGoal")
+          : c
+            ? L.goal(c)
+            : L.desk.draft.trim();
+        const material = read("vlText");
+        if (c) {
+          L.retarget(c, goal, material);
+          modal.close();
+        } else L.create({ goal, material });
+        return;
+      }
+      case "mic":
+        if (!c)
+          L.create({
+            teacher: L.desk.choice === "auto" ? "free" : L.desk.choice,
+          });
+        L.stopClip();
+        return startMic();
+      case "discard":
+        if (recorder && !recorder.ending) {
+          recorder.discard = true;
+          await endMic();
+        }
+        return;
+      case "import":
+        L.fileChoice = { ref: id === "ref", c, rev: c?.rev };
+        modal.close();
+        $("lessonFile").value = "";
+        $("lessonFile").click();
+        return;
+      case "browse":
+        return show(
+          "选择音频",
+          `<input id="lessonSearch" type="search" placeholder="搜索录音或参考素材"><div id="clipOptions">${existing()}</div>`,
+        );
+      case "audition":
+        return L.play([L.clip(byId(id))], { key: id });
+      case "useLatest":
+        return use(byId(id), false);
+      case "showInbox":
+        return show(
+          "待选录音",
+          L.desk.inbox
+            .map(byId)
+            .filter(Boolean)
+            .map(
+              (t) =>
+                `<div class="vl-file"><div class="grow">${brief(t.name)}<small>${fmt(t.time, true)} · ${dur(t)}</small></div>${ico("audition", "Play", "试听", t.id)}${b("useLatest", "选用", "", "pale", t.id)}</div>`,
+            )
+            .join(""),
+        );
+      case "dismiss":
+        L.resolveInbox(L.newest);
+        render();
+        return;
+      case "attach":
+        L.disarm();
+        L.pickClip(c, clipList(id, c), "再次选用");
+        render();
+        return;
+      case "pick":
+        return show(
+          "如何使用这段声音？",
+          `<p>${esc(byId(id)?.name)}</p>`,
+          b("takeAsRef", "设为参考 A", "Headphones", "outline", id) +
+            b("take", "我的录音 B", "Mic", "primary", id),
+        );
+      case "takeAsRef":
+      case "take":
+        return use(byId(id), op === "takeAsRef");
+      case "play": {
+        const clip = clipList(id, c);
+        return L.play([clip], { key: L.key(clip) });
+      }
+      case "compare":
+        return L.play(
+          L.localClips(c)
+            .slice()
+            .sort((a, b) => a.slot.localeCompare(b.slot)),
+          { key: "compare" },
+        );
+      case "range":
+        return segment(c, clipList(id, c));
+      case "testRange":
+        return L.play([selected(clipList(id, c))], { key: "section" });
+      case "setRange": {
+        const t = clipList(id, c),
+          { from, to } = selected(t);
+        L.stopClip();
+        L.adjust(c, t, from, to);
+        modal.close();
+        render();
+        return;
+      }
+      case "remove":
+        L.disarm();
+        s.tray = s.tray.filter((t) => t.slot !== id);
+        c.rev++;
+        L.store(c);
+        render();
+        return;
+      case "inspect": {
+        const b = clipList("B", c) || clipList("A", c),
+          a = clipList("A", c);
+        L.inspected = { a: prefs.a, b: prefs.b, picked };
+        picked = prefs.b = b.id;
+        prefs.a = a?.id !== b.id ? a?.id || "" : "";
+        return navigate("analysis");
+      }
+      case "send":
+      case "mode": {
+        if (!c || L.busy) return;
+        if (op === "send" && modal.open) {
+          if (!preview?.button?.isConnected || preview.job.c !== c)
+            throw Error("预览已变化，请重新查看。");
+          return L.submit(preview.job);
+        }
+        const q = s.draft.trim();
+        if (!q && id === "text")
+          return L.say(c, "请根据已有的文字继续，不附新录音。", "text");
+        if (!q && id === "once" && !s.tray.length)
+          throw Error("请先输入独立问题，或选择一段音频。");
+        if (!q && !s.tray.length && !modal.open && e)
+          return $("studentText")?.focus();
+        if (!q && id === "metrics")
+          return L.say(c, "请结合本轮测量指导我。", id);
+        return L.say(c, q, id || "lesson");
+      }
+      case "answer":
+        return L.say(c, e.advice.choices[Number(id)], "text");
+      case "ask":
+        return L.say(c, id, "text");
+      case "preview":
+        if (L.busy) return notify("请稍等，上一条正在处理。");
+        return details(c);
+      case "kick":
+        return L.say(c, L.question(c, s.draft), "text");
+      case "recommended":
+        if (e?.mentor && id === e.mentor) return L.switchTo(c, id);
+        return;
+      case "blind":
+        return audition(c);
+      case "blindPlay":
+        return L.play(id === "pair" ? blind.clips : [blind.clips[Number(id)]], {
+          key: "blind" + id,
+        });
+      case "vote": {
+        if (c !== blind?.c || c.rev !== blind.rev)
+          throw Error("当前练习已改变，请重新选择。");
+        const pick = blind.clips[Number(id)];
+        const answer = pick
+          ? "我在盲听时选了 " + pick.slot + "。"
+          : "我盲听时没听出区别，想换一种练法。";
+        const result = blind.clips
+          .map((t, i) => "声音 " + (i + 1) + " 是 " + t.slot)
+          .join("，");
+        L.stopClip();
+        s.comparison = answer;
+        if (pick && !pick.ref) s.favorite = pick.key;
+        L.store(c);
+        show(
+          "盲听结果",
+          `<p>${esc(result)}。</p><strong>${esc(answer)}</strong>`,
+          b("blind", "再打乱一次", "Repeat", "outline") +
+            (c.teacher !== "free"
+              ? b("useAnswer", "放到输入框", "Check", "primary")
+              : button("close", "完成", "", "primary")),
+        );
+        return;
+      }
+      case "useAnswer":
+        s.draft = [s.draft, s.comparison].filter(Boolean).join("\n");
+        L.store(c);
+        modal.close();
+        render();
+        $("studentText").focus();
+        return;
+      case "restart":
+        L.restart(c);
+        modal.close();
+        render();
+        return;
+      case "cancel":
+        return L.cancel();
+      case "retrySingle":
+        if (L.retrySingle)
+          return L.submit(
+            L.outline(
+              c,
+              L.retrySingle.question,
+              "once",
+              L.retrySingle.selected,
+            ),
+          );
+        return;
+      case "dismissSingle":
+        L.retrySingle = null;
+        render();
+        return;
+      case "clearNotice":
+        s.notice = "";
+        render();
+        L.store(c);
+        return;
+      case "retrySave":
+        return L.retryStore();
+      case "finish":
+        L.finish(c);
+        return;
+      case "auto":
+        return auto(c);
+      case "enable":
+        return L.enable(c, id === "phone");
+      case "pause":
+        return L.pause("已停止自动提交，教学上下文保留。");
+      case "join": {
+        const next = L.match(L.goal(c));
+        return L.switchTo(c, next);
+      }
+      case "back":
+        L.solo = null;
+        s.last = s.task;
+        L.store(c);
+        render();
+        L.arm();
+        return;
+      case "addAnswer":
+        s.draft = (s.draft + "\n" + s.suggestion).trim();
+        delete s.suggestion;
+        L.store(c);
+        render();
+        return;
+      case "center":
+        return L.showBoard();
+      case "rerun":
+        L.unmount();
+        render();
+        L.showBoard();
+        return;
+      case "editBoard":
+        s.editBoard = L.boardTurn(c).id;
+        if (!s.draft) s.draft = "请修改当前课件，";
+        L.store(c);
+        render();
+        $("studentText").focus();
+        return;
+      case "removeEdit":
+        delete s.editBoard;
+        L.store(c);
+        render();
+        return;
+      case "source":
+        return show(
+          "课件源代码",
+          `<pre dir="ltr">${esc(L.turn(c || L.here, id)?.advice.html)}</pre>`,
+          button("close", "返回课堂", "", "primary"),
+        );
+      case "menu":
+        return menu();
+      case "about":
+        return show(
+          "关于练习室",
+          "<p>可以只问一句、带着素材来练，或先自己录音。开始练习或发送时，通过 WSL 中已登录的 Codex 请教老师，会使用账户额度。老师按目标匹配，也可以自行指定。</p><p>自由练习只留在本机。添加的素材可在发送前移除。老师收到过的声音可在原对话中继续使用。老师生成的互动内容在独立视图里运行，答案由你确认后发送。</p><p>训练建议与本机测量只供个人练习参考。感到不适时请停止发声。</p>",
+          button("close", "知道了", "", "primary"),
+        );
+      default:
+        return L.manage(op, id);
+    }
+  };
+  L.importFiles = async (
+    files,
+    choice = { c: L.current(), rev: L.current()?.rev, ref: false },
+  ) => {
+    const { c, rev, ref } = choice;
+    let first = null;
+    for (const f of files) {
+      const tmp = { id: L.uid(), blob: f };
+      if (!f.size || f.size > 64 * 1024 * 1024)
+        throw Error("请选择 64 MiB 以内的声音文件");
+      const info = await decode(tmp);
+      stats.delete(tmp.id);
+      const { item } = await persist(f, {
+        id: "",
+        lesson: c ? "learn-" + c.id : "free",
+        source: "导入",
+        time: Date.now(),
+        name: f.name.replace(/\.[^.]+$/, "") || "导入音频",
+        suffix: "",
+        duration: info.duration,
+        ref,
+      });
+      const t = remember(item);
+      stats.set(t.id, info);
+      if (ref && !t.ref) commit(t, { asRef: true });
+      first ??= t;
+    }
+    if (!first) return;
+    if (
+      page === "learn" &&
+      L.current() === c &&
+      rev === c?.rev &&
+      !L.busy &&
+      !recorder &&
+      !modal.open
+    )
+      use(first, ref);
+    else {
+      L.queueInbox([first.id]);
+      notify("已导入，可从录音库加入当前练习。");
+    }
+  };
+  L.failed = (e) => {
+    const text = String(e?.message || e).slice(0, 260);
+    if (modal.open && $("error")) $("error").textContent = text;
+    else notify(text);
+  };
+  let timer;
+  document.addEventListener("input", (e) => {
+    const { id, value } = e.target,
+      c = L.current();
+    if (id === "lessonSearch") {
+      $("clipOptions").innerHTML = existing(value);
+      return;
+    }
+    if (id === "vlFrom" || id === "vlTo") $(id + "Bar").value = value;
+    if (id === "vlFromBar" || id === "vlToBar")
+      $(id.slice(0, -3)).value = value;
+    if (id === "learnGoal") {
+      L.desk.draft = value;
+      const desc = $("matchHint");
+      if (desc && L.desk.choice === "auto")
+        desc.textContent = value.trim()
+          ? L.mentorName(L.match(value))
+          : "自动匹配老师";
+    } else if (id === "studentText" && c) {
+      L.strand(c).draft = value;
+    } else return;
+    clearTimeout(timer);
+    timer = setTimeout(() => L.store(id === "learnGoal" ? null : c), 220);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (page !== "learn" || e.isComposing || e.repeat || modal.open) return;
+    if (
+      e.key === "Enter" &&
+      !e.shiftKey &&
+      ["studentText", "learnGoal"].includes(e.target.id)
+    ) {
+      e.preventDefault();
+      L.run(e.target.id === "learnGoal" ? "start" : "send", "").catch(L.failed);
+    }
+    if (
+      e.key.toLowerCase() === "r" &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !e.target.matches("input,textarea,select") &&
+      ["room", "home"].includes(L.screen)
+    )
+      act(recorder ? "record" : "learn-mic").catch(L.failed);
+  });
+  document
+    .getElementById("lessonFile")
+    .addEventListener("change", (e) =>
+      L.importFiles([...e.target.files], L.fileChoice).catch(L.failed),
+    );
+})(Learn);

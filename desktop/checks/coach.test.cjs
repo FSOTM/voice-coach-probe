@@ -37,7 +37,7 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
  const emit=(method,params)=>send({method,params:{threadId,turnId,...params}});
  if(data.student){
     function complete(evidence){
-      const advice={action:"reply",message:"ready",evidence,task:"",plan:"",memory:"",html:"",choices:[]};
+      const advice={action:"reply",message:"ready",evidence,task:"",plan:"",memory:"",html:"",mentor:"",choices:[]};
       if(question==="invalid")advice.action="notAnAction";
       emit("item/completed",{item:{type:"agentMessage",text:JSON.stringify(advice)}});
       emit("turn/completed",{turn:{id:turnId,status:"completed"}})
