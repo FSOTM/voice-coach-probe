@@ -3080,6 +3080,7 @@ for (const question of [
   "legacy inactive reused B",
   "already asked reused B",
   "legacy pending after different B",
+  "pending after reused B",
 ])
   test(
     "local attempts survive an intervening " +
@@ -3113,7 +3114,7 @@ for (const question of [
           render();
         });
         await click("remove", "B");
-        const original = [
+        let original = [
           ["A", 0.5, 2.5],
           ["B", 1, 2.25],
         ];
@@ -3171,11 +3172,21 @@ for (const question of [
         if (
           question === "legacy reference" ||
           question === "already asked reused B" ||
-          question === "legacy pending after different B"
+          question === "legacy pending after different B" ||
+          question === "pending after reused B"
         ) {
           // The side question and the return both happened in 2.0.1.
           if (question === "legacy pending after different B")
             await click("attach", "B");
+          if (question === "pending after reused B")
+            await p.evaluate(() => {
+              Learn.pickClip(Learn.here, {
+                ...Learn.clip(recordings()[0]),
+                from: 0.15,
+                to: 1.45,
+              });
+              render();
+            });
           await p.evaluate(async () => {
             const c = Learn.here,
               s = Learn.strand(c);
@@ -3191,6 +3202,14 @@ for (const question of [
               () => Learn.materialTrack(Learn.here, "A")?.from === 0.5,
             );
             await click("remove", "B");
+          }
+          if (question === "pending after reused B") {
+            await check(() => Learn.materialTrack(Learn.here, "A")?.from === 1);
+            await click("remove", "B");
+            original = [
+              ["A", 1, 2.25],
+              ["B", 0.15, 1.45],
+            ];
           }
           assert.deepEqual(await pair(), original);
         }

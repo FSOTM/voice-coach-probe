@@ -133,7 +133,13 @@
     );
     for (const e of log.slice(boundary))
       for (const t of e.clips) if (!earlier.has(t.key)) used.add(t.key);
-    const prior = attempts.filter((t) => !used.has(t.key));
+    // Reattaching an older take does not change when it was recorded.
+    // A pending recording made after the question cannot establish an
+    // earlier pair, even though it is already present in the library.
+    const nextTurn = log[boundary];
+    const prior = attempts.filter(
+      (t) => !used.has(t.key) && !(pending.has(t.key) && t.at > nextTurn?.at),
+    );
     // 2.0.1 did not distinguish reattachment from a new recording. Where
     // ambiguous keep its local last-two view; this grants no upload scope.
     const pool = task && prior.length < 2 ? attempts : prior;
