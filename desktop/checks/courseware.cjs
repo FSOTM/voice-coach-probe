@@ -29,6 +29,14 @@ addEventListener("load", () => {
   parent.postMessage(JSON.stringify({kind:"answer",text:"no click"}),"*");
   parent.postMessage(JSON.stringify({kind:"play",slot:"B",start:0,end:1}),"*");
 });
+document.querySelector('#play').addEventListener("click", () => {
+  parent.postMessage(JSON.stringify({kind:"answer",text:"wrong channel"}),"*");
+  parent.postMessage(JSON.stringify({kind:"play",slot:"B",start:0,end:1}),"*");
+});
+document.querySelector('#answer').addEventListener("click", () => {
+  for(let i=0;i<60;i++)VL.stop();
+  VL.save({point:+input.value});
+});
 </script>`;
 
 test("lesson surface restores interaction state and never replays on open", async () => {
@@ -88,6 +96,9 @@ test("lesson surface restores interaction state and never replays on open", asyn
         messages.filter((e) => e.kind === "answer"),
         [{ kind: "answer", text: "选第二遍" }],
       );
+      assert(messages.filter((e) => e.kind === "stop").length < 60);
+      await p.evaluate(() => (window.events = []));
+      await waitFor(p, () => events.some((e) => e.kind === "alive"));
       // Removing the inner document must stop the native watchdog heartbeat.
       await p.evaluate(() => document.querySelector("iframe").remove());
       await p.waitForTimeout(100);

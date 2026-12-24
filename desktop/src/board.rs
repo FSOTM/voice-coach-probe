@@ -61,6 +61,7 @@ struct Inbox {
     events: Vec<Signal>,
     beat: Instant,
     created: Instant,
+    last_visible_poll: Option<Instant>,
     ready: bool,
 }
 
@@ -71,6 +72,7 @@ impl Inbox {
             events: vec![],
             beat: Instant::now(),
             created: Instant::now(),
+            last_visible_poll: Some(Instant::now()),
             ready: false,
         }
     }
@@ -108,7 +110,21 @@ impl Inbox {
             self.events.push(event);
         }
     }
-    fn drain(&mut self) -> Res<Value> {
+    fn drain(&mut self, visible: bool) -> Res<Value> {
+        // Timers may be suspended in the tray, during sleep or under a dialog.
+        // Give a resumed renderer a full interval to report its next heartbeat.
+        let now = Instant::now();
+        if !visible
+            || self
+                .last_visible_poll
+                .is_none_or(|t| t.elapsed() > Duration::from_secs(8))
+        {
+            self.created = now;
+            self.beat = now;
+            self.events
+                .retain(|event| !matches!(event, Signal::Play { .. } | Signal::Answer { .. }));
+        }
+        self.last_visible_poll = visible.then_some(now);
         if self.beat.elapsed() > Duration::from_secs(8)
             || (!self.ready && self.created.elapsed() > Duration::from_secs(12))
         {
@@ -140,7 +156,7 @@ pub mod native {
         height: u32,
     }
     impl Bounds {
-        fn rect(self, window: &WebviewWindow) -> Res<wry::Rect> {
+        fn rect(self, window: &WebviewWindow) -> Res<Option<wry::Rect>> {
             let size = window.inner_size().map_err(err)?;
             if self.x < 0
                 || self.y < 0
@@ -149,12 +165,12 @@ pub mod native {
                 || (self.x as u32).saturating_add(self.width) > size.width.saturating_add(2)
                 || (self.y as u32).saturating_add(self.height) > size.height.saturating_add(2)
             {
-                return Err("课件已移出视图".into());
+                return Ok(None);
             }
-            Ok(wry::Rect {
+            Ok(Some(wry::Rect {
                 position: wry::dpi::PhysicalPosition::new(self.x, self.y).into(),
                 size: wry::dpi::PhysicalSize::new(self.width, self.height).into(),
-            })
+            }))
         }
     }
 
@@ -170,6 +186,21 @@ pub mod native {
         bounds: Option<Bounds>,
         view: WebView,
         inbox: Rc<RefCell<Inbox>>,
+    }
+    impl Panel {
+        fn poll(&mut self, window: &WebviewWindow, bounds: Option<Bounds>) -> Res<Value> {
+            if bounds != self.bounds {
+                // A resize can overtake the DOM measurement in transit. Hide the
+                // stale rectangle and wait for the next layout, keeping the view.
+                let rect = bounds.map(|b| b.rect(window)).transpose()?.flatten();
+                if let Some(next) = rect {
+                    self.view.set_bounds(next).map_err(err)?;
+                }
+                self.view.set_visible(rect.is_some()).map_err(err)?;
+                self.bounds = rect.and(bounds);
+            }
+            self.inbox.borrow_mut().drain(self.bounds.is_some())
+        }
     }
     thread_local! {static PANEL:RefCell<Option<Panel>> = const {RefCell::new(None)};}
 
@@ -238,6 +269,7 @@ pub mod native {
             "--proxy-server=127.0.0.1:1 --proxy-bypass-list=<-loopback> ",
             "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"
         );
+        let rect = bounds.rect(window)?;
         let view = WebViewBuilder::new_with_web_context(&mut context)
             .with_incognito(true)
             .with_devtools(false)
@@ -247,7 +279,8 @@ pub mod native {
             .with_hotkeys_zoom(false)
             .with_default_context_menus(false)
             .with_browser_accelerator_keys(false)
-            .with_bounds(bounds.rect(window)?)
+            .with_visible(rect.is_some())
+            .with_bounds(rect.unwrap_or_default())
             .with_permission_handler(|_| wry::PermissionResponse::Deny)
             .with_navigation_handler(move |url| !started.replace(true) && url == initial)
             .with_download_started_handler(|_, _| false)
@@ -264,7 +297,7 @@ pub mod native {
         view.load_html(&html).map_err(err)?;
         Ok(Panel {
             token,
-            bounds: Some(bounds),
+            bounds: rect.map(|_| bounds),
             view,
             inbox,
         })
@@ -290,15 +323,7 @@ pub mod native {
                 return Err("课件已关闭".into());
             };
             if let Command::Poll { bounds } = action {
-                if bounds != p.bounds {
-                    if let Some(next) = bounds {
-                        let rect = next.rect(window)?;
-                        p.view.set_bounds(rect).map_err(err)?;
-                    }
-                    p.view.set_visible(bounds.is_some()).map_err(err)?;
-                    p.bounds = bounds;
-                }
-                let messages = p.inbox.borrow_mut().drain();
+                let messages = p.poll(window, bounds);
                 if messages.is_err() {
                     *holder = None;
                 }
@@ -368,7 +393,7 @@ mod tests {
         let ok = r#"{"kind":"play","slot":"B","start":0.2,"end":0.5}"#;
         b.push(origin, ok);
         b.push("other", r#"{"kind":"ready"}"#);
-        assert_eq!(b.drain().unwrap(), json!([]));
+        assert_eq!(b.drain(true).unwrap(), json!([]));
         b.push(origin, r#"{"kind":"ready"}"#);
         b.push(origin, r#"{"kind":"ready"}"#);
         for msg in [
@@ -382,14 +407,36 @@ mod tests {
             b.push(origin, msg);
         }
         b.push(origin, ok);
-        let events = b.drain().unwrap();
+        let events = b.drain(true).unwrap();
         assert_eq!(events.as_array().unwrap().len(), 2);
         assert_eq!(events[1]["slot"], "B");
         for _ in 0..60 {
             b.push(origin, ok)
         }
-        assert_eq!(b.drain().unwrap().as_array().unwrap().len(), 32);
+        assert_eq!(b.drain(true).unwrap().as_array().unwrap().len(), 32);
         b.beat = Instant::now() - Duration::from_secs(9);
-        assert!(b.drain().is_err());
+        assert!(b.drain(true).is_err());
+    }
+
+    #[test]
+    fn suspended_panels_do_not_time_out_or_replay_stale_requests() {
+        let mut inbox = Inbox::new(document().tracks);
+        inbox.push("about:blank", r#"{"kind":"ready"}"#);
+        inbox.drain(true).unwrap();
+        let earlier = Instant::now() - Duration::from_secs(60);
+        inbox.beat = earlier;
+        inbox.push(
+            "about:blank",
+            r#"{"kind":"play","slot":"B","start":0,"end":1}"#,
+        );
+        assert_eq!(inbox.drain(false).unwrap(), json!([]));
+        inbox.beat = earlier;
+        inbox.drain(true).unwrap();
+        inbox.beat = earlier;
+        inbox.last_visible_poll = Some(earlier);
+        inbox.push("about:blank", r#"{"kind":"answer","text":"old"}"#);
+        assert_eq!(inbox.drain(true).unwrap(), json!([]));
+        inbox.beat = earlier;
+        assert!(inbox.drain(true).is_err());
     }
 }

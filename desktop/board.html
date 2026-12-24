@@ -20,12 +20,17 @@ function install(inputs) {
   // A proposed answer always goes to the student's editor, never to the network.
   const {port1, port2} = new MessageChannel();
   const post = port1.postMessage.bind(port1), encodeMessage = JSON.stringify;
+  const plain = Object.setPrototypeOf;
+  const activity = navigator.userActivation;
+  const interacted = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(activity), "hasBeenActive"
+  ).get.bind(activity);
   // Transfer once, before the lesson script runs. Never treat ambient window
   // messages as playback or answer requests, even if the parent has focus.
   parent.postMessage("lesson-port", "*", [port2]);
   const emit = (data) => {
-    if (["play","answer"].includes(data.kind) && !navigator.userActivation.hasBeenActive) return;
-    post(encodeMessage(data));
+    if ((data.kind === "play" || data.kind === "answer") && !interacted()) return;
+    post(encodeMessage(plain(data, null)));
   };
   let timer;
   window.VL = Object.freeze({
@@ -47,9 +52,9 @@ function install(inputs) {
   addEventListener("DOMContentLoaded", () => emit({kind:"ready"}), {once:true});
   // A sandboxed document may run on a different event loop from its host.
   // Only the lesson itself can tell the watchdog it is still responsive.
-  setInterval(() => emit({kind:"alive"}), 800);
+  setInterval(() => post('{"kind":"alive"}'), 800);
 }
-let budget = 32, ready = false, channel;
+let budget = 24, answerBudget = 4, ready = false, channel;
 addEventListener("message", (e) => {
   if (channel || e.origin !== "null" || e.source !== frame.contentWindow ||
       e.data !== "lesson-port" || e.ports.length !== 1) return;
@@ -57,17 +62,23 @@ addEventListener("message", (e) => {
   channel.onmessage = receive;
 });
 function receive(e) {
-  if (typeof e.data !== "string" || e.data.length > 8192 || budget-- <= 0) return;
+  if (typeof e.data !== "string" || e.data.length > 8192) return;
+  // Dragging a slider may exhaust the playback budget. The heartbeat,
+  // lifecycle and saved answers must still be delivered.
+  if (e.data === '{"kind":"alive"}') return send({kind:"alive"});
   try {
     const msg = JSON.parse(e.data);
-    if (!["play","stop","save","answer","failed","ready","alive"].includes(msg.kind)) return;
+    if (!["play","stop","save","answer","failed","ready"].includes(msg.kind)) return;
+    if (["play","stop"].includes(msg.kind) && budget-- <= 0) return;
+    if (msg.kind === "answer" && !answerBudget) return;
     // Re-opening an old exercise must not submit an answer or start playback.
     if (msg.kind === "ready") ready = true;
     if (["play","answer"].includes(msg.kind) && (!ready || !navigator.userActivation.isActive)) return;
+    if (msg.kind === "answer") answerBudget--;
     send(msg);
   } catch {}
 }
-setInterval(() => { budget = 32; }, 800);
+setInterval(() => { budget = 24; answerBudget = 4; }, 800);
 const {source, tracks, state} = payload;
 frame.srcdoc = '<!doctype html><meta charset=utf-8>' +
   '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\'; frame-src \'none\'">' +
