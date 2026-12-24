@@ -50,6 +50,7 @@
 ## 构建和检查
 
 - 在已启用 Actions 且有工作流写入权限的仓库里，打开 [Windows 工作流](../.github/workflows/windows.yml) 手动构建，或运行 `gh workflow run windows.yml`。发布内容包括 x64 便携包和 NSIS 安装程序。自动构建不包含个人资料、授权密钥或音频。
+- 完整构建会在另一台临时 Windows 机器上校验安装包摘要，静默安装、核对快捷方式，运行已安装程序的离线检查，再卸载并核对模拟数据仍然存在。只编译依赖时跳过这项检查。要复验已有安装包，在同一工作流的 `installer_run` 填入本仓库成功的主线 Windows 构建编号。安装包须仍在保留期内，版本与当前检出版本一致。此选项不会重新编译。
 - 在本目录下运行 `cargo test --locked --lib` 测试存储与迁移。将环境变量 `VOICELINK_MIGRATION_SOURCE` 指向旧项目根，再执行 `cargo test --locked --test migration -- --nocapture` 可在临时资料库核验实际文件，源目录只读。
 - Windows 运行 [verify.ps1](checks/verify.ps1) 并通过 `-Program` 指定可执行文件，检查隔离资料库、应用窗口、模拟 WAV 入库、读回、去重和静音播放。不会启动麦克风。开发环境可用 Playwright 从主项目根执行 `node desktop/checks/interaction.cjs`，使用合成样音和模拟的原生接口验证各页面。
 
