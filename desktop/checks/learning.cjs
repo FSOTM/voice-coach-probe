@@ -4783,69 +4783,76 @@ test(
       );
     }),
 );
-test(
-  "return from analysis keeps the visible question, caret, details and submit button in a short window",
-  opts,
-  () =>
-    lesson(
-      async ({ p, click, wait, decide, say, idle, check }) => {
-        await decide({
-          message: "先用平时的语气说一遍，再给刚回家的朋友留一条语音。".repeat(
-            4,
-          ),
-          task: "只改一个地方，结尾多等一会儿，给对方回应的时间。",
-          evidence: "听最后半句和收尾。".repeat(6),
-        });
-        await say("想让朋友知道我是在关心他，而不是查岗", "#learnGoal");
-        await idle();
-        await click("mic");
-        await wait(() => !!recorder);
-        await p.click("[data-action=record]");
-        await idle();
-        await p.getByText("老师的判断依据", { exact: true }).click();
-        await p.fill("#studentText", "尾音变了吗？这次想只听收尾。");
-        await p.evaluate(() => {
-          $("studentText").setSelectionRange(2, 6);
-          $("main").scrollTop = $("main").scrollHeight;
-          window.beforeDetail = {
-            y: $("main").scrollTop,
-            id: Learn.current().id,
-            take: Learn.strand(Learn.here).tray[0].id,
-          };
-        });
-        await check(() => beforeDetail.y > 90);
-        await click("inspect");
-        await p.click('aside [data-id="growth"]');
-        await p.locator("main").getByText("返回练习室").click();
-        await check(() => {
-          const field = $("studentText"),
-            main = $("main");
-          const button = document.querySelector(
-            ".vl-controls [data-action=learn-send]",
-          );
-          const visible = (el) =>
-            el.getBoundingClientRect().top >=
-              main.getBoundingClientRect().top &&
-            el.getBoundingClientRect().bottom <= innerHeight + 1;
-          return (
-            field.value === "尾音变了吗？这次想只听收尾。" &&
-            field.selectionStart === 2 &&
-            field.selectionEnd === 6 &&
-            document.querySelector(".vl-teaching details").open &&
-            Math.abs(main.scrollTop - beforeDetail.y) < 2 &&
-            visible(field) &&
-            visible(button) &&
-            !Learn.inspected &&
-            Learn.current().id === beforeDetail.id &&
-            Learn.strand(Learn.here).tray[0].id === beforeDetail.take &&
-            calls.length === 1 &&
-            !Learn.enabled(Learn.here)
-          );
-        });
-      },
-      { w: 880, h: 600 },
-    ),
-);
+for (const via of ["inspect", "analysis", "growth"])
+  test(
+    "return from analysis keeps the visible question, caret, details and submit button in a short window via " +
+      via,
+    opts,
+    () =>
+      lesson(
+        async ({ p, click, wait, decide, say, idle, check }) => {
+          await decide({
+            message:
+              "先用平时的语气说一遍，再给刚回家的朋友留一条语音。".repeat(4),
+            task: "只改一个地方，结尾多等一会儿，给对方回应的时间。",
+            evidence: "听最后半句和收尾。".repeat(6),
+          });
+          await say("想让朋友知道我是在关心他，而不是查岗", "#learnGoal");
+          await idle();
+          await click("mic");
+          await wait(() => !!recorder);
+          await p.click("[data-action=record]");
+          await idle();
+          await p.getByText("老师的判断依据", { exact: true }).click();
+          await p.fill("#studentText", "尾音变了吗？这次想只听收尾。");
+          await p.evaluate(() => {
+            $("studentText").setSelectionRange(2, 6);
+            $("main").scrollTop = $("main").scrollHeight;
+            window.beforeDetail = {
+              y: $("main").scrollTop,
+              id: Learn.current().id,
+              take: Learn.strand(Learn.here).tray[0].id,
+            };
+          });
+          await check(() => beforeDetail.y > 90);
+          if (via === "inspect") await click("inspect");
+          else {
+            await click("menu");
+            await p
+              .locator("dialog [data-action=nav][data-id=" + via + "]")
+              .click();
+          }
+          if (via !== "growth") await p.click('aside [data-id="growth"]');
+          await p.locator("main").getByText("返回练习室").click();
+          await check(() => {
+            const field = $("studentText"),
+              main = $("main");
+            const button = document.querySelector(
+              ".vl-controls [data-action=learn-send]",
+            );
+            const visible = (el) =>
+              el.getBoundingClientRect().top >=
+                main.getBoundingClientRect().top &&
+              el.getBoundingClientRect().bottom <= innerHeight + 1;
+            return (
+              field.value === "尾音变了吗？这次想只听收尾。" &&
+              field.selectionStart === 2 &&
+              field.selectionEnd === 6 &&
+              document.querySelector(".vl-teaching details").open &&
+              Math.abs(main.scrollTop - beforeDetail.y) < 2 &&
+              visible(field) &&
+              visible(button) &&
+              !Learn.inspected &&
+              Learn.current().id === beforeDetail.id &&
+              Learn.strand(Learn.here).tray[0].id === beforeDetail.take &&
+              calls.length === 1 &&
+              !Learn.enabled(Learn.here)
+            );
+          });
+        },
+        { w: 880, h: 600 },
+      ),
+  );
 
 test(
   "return from analysis after a submitted take reveals the next recording button on a shorter screen",

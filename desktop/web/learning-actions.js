@@ -617,10 +617,8 @@
         L.store(c);
         render();
         return;
-      case "inspect": {
-        inspectPractice(null, L.captureRoomView(c));
+      case "inspect":
         return navigate("analysis");
-      }
       case "mode":
         if (
           !modal.open ||

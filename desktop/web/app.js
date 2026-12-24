@@ -545,12 +545,14 @@ function selectComparison(id) {
 }
 // All adaptive entrances to analysis and trends borrow the same temporary
 // pair. Switching files inside them must not replace the return snapshot.
-function inspectPractice(target, view) {
+function inspectPractice(target) {
   if (target && Learn.inspected) {
     // A trend point replaces only the current comparison. The reference
     // may already have been adjusted in this temporary analysis session.
     return selectComparison(target.id);
   }
+  const room = page === "learn" && !Learn.reviewing() && Learn.current();
+  const view = room ? Learn.captureRoomView(room) : null;
   Learn.inspected ??= { a: prefs.a, b: prefs.b, picked, view, origin: page };
   const c = Learn.materialTarget();
   const clips = c ? Learn.localClips(c) : [];
