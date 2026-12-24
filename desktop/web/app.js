@@ -391,7 +391,17 @@ function results(reference) {
     "</section>"
   );
 }
+function refreshLibraryPlayer() {
+  if (!$("sticky")) return;
+  $("sticky").innerHTML = playerBar();
+  redraw();
+}
 function playerBar() {
+  const clip = Learn.libraryClip;
+  if (clip)
+    return `<div class="card stickyplay" role="status"><strong>课堂 ${clip.slot}</strong>
+    <span class="clip grow">${esc(Learn.fileName(clip))}</span><small>${esc(Learn.range(clip))}</small>
+    ${button("rewind", "停止回听", "Square", "pale")}</div>`;
   const t = byId(picked);
   if (!t) return "";
   return `<div class="card stickyplay">${playButton(t.id, "miniplay", 15)}<b class="clip">${esc(t.name)}</b>${waveform(t.id)}<small class="num" id="when">${clock(seekId === t.id ? pos : 0)}</small>${Learn.button("pick", "带入练习室", "ArrowRight", "pale", t.id)}</div>`;
@@ -535,9 +545,23 @@ function endInspection() {
   ({ a: prefs.a, b: prefs.b, picked } = Learn.inspected);
   Learn.inspected = null;
 }
-function practiceTrackId(slot) {
+function practiceTrack(slot) {
   const c = Learn.materialTarget();
-  return (c && Learn.localClips(c).find((t) => t.slot === slot)?.id) || "";
+  return c && Learn.localClips(c).find((t) => t.slot === slot);
+}
+function playLibrarySlot(slot) {
+  const clip = practiceTrack(slot);
+  const id = slot === librarySlot() ? picked : clip?.id;
+  const file = byId(id);
+  // A lesson owns an immutable excerpt even if the library's trim is
+  // different. Use the same sample-bounded player as the classroom.
+  if (
+    clip &&
+    clip.id === id &&
+    (clip.from || clip.to != null || file?.from || file?.to)
+  )
+    return Learn.playTracks([clip], true).catch(Learn.failed);
+  togglePlay(id);
 }
 // In shared libraries the selected file is local. The opposite shortcut
 // plays the other classroom slot. Classic controls keep their saved pair.
@@ -559,7 +583,7 @@ function navigate(name, selection) {
   if (name === "learn" && guide) stopGuide();
   const slot = librarySlot(name);
   if (slot && page !== name) {
-    picked = selection?.picked ?? practiceTrackId(slot);
+    picked = selection?.picked ?? practiceTrack(slot)?.id ?? "";
   }
   if (name !== "studio" && page === "studio" && guide) {
     guide.selection = selection ?? { a: prefs.a, b: prefs.b };
@@ -606,7 +630,7 @@ function restoreTracks(key) {
 function selectTake(t) {
   if (!t) return;
   if (page === "studio" && receivingFeedback()) guide.keepSelection = true;
-  if (t.id !== picked) stop();
+  if (t.id !== picked || Learn.libraryClip) stop();
   picked = t.id;
   if (!librarySlot()) {
     prefs.b = t.id;
@@ -616,9 +640,9 @@ function selectTake(t) {
     document
       .querySelectorAll(".take")
       .forEach((r) => r.classList.toggle("selected", r.dataset.id === picked));
-    if ($("sticky")) $("sticky").innerHTML = playerBar();
     if (page === "growth") refreshTrend();
-    redraw();
+    if ($("sticky")) refreshLibraryPlayer();
+    else redraw();
   } else render();
 }
 const modal = $("modal");
@@ -1510,16 +1534,13 @@ document.addEventListener("keydown", (e) => {
   if (k === " " && e.target.matches(".coachActions button")) return;
   if (["a", "b", " ", "f", "arrowleft", "arrowright"].includes(k))
     e.preventDefault();
-  if (k === " ") togglePlay(playing || seekId || picked);
+  if (k === " ") {
+    if (Learn.libraryClip) Learn.stopClip();
+    else togglePlay(playing || seekId || picked);
+  }
   if (k === "a" || k === "b") {
-    const slot = k.toUpperCase();
-    togglePlay(
-      inClassicWorkspace()
-        ? prefs[k]
-        : slot === librarySlot()
-          ? picked
-          : practiceTrackId(slot),
-    );
+    if (inClassicWorkspace()) togglePlay(prefs[k]);
+    else playLibrarySlot(k.toUpperCase());
   }
   if (k === "f") act("like", picked);
   if (k === "arrowleft" || k === "arrowright") {

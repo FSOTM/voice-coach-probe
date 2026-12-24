@@ -1088,6 +1088,100 @@ for (const shelf of ["library", "refs"])
   );
 
 test(
+  "library shortcuts play each exact classroom trim even for a single source",
+  opts,
+  () =>
+    lesson(async ({ p, check, wait }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general" }),
+          item = recordings()[0];
+        Learn.pickClip(c, { ...Learn.clip(item, true), from: 0.5, to: 2.5 });
+        Learn.pickClip(c, { ...Learn.clip(item), from: 1, to: 2.25 });
+        render();
+        const webStart = AudioBufferSourceNode.prototype.start;
+        const mediaStart = HTMLMediaElement.prototype.play;
+        window.clipsHeard = [];
+        AudioBufferSourceNode.prototype.start = function (...args) {
+          clipsHeard.push([this.buffer.duration, args[2]]);
+          return webStart.apply(this, args);
+        };
+        HTMLMediaElement.prototype.play = function (...args) {
+          clipsHeard.push("raw file");
+          return mediaStart.apply(this, args);
+        };
+      });
+      await p.getByRole("button", { name: "录音库", exact: true }).click();
+      await p.keyboard.press("a");
+      await wait(() => clipsHeard.length > 0);
+      assert.deepEqual(await p.evaluate(() => clipsHeard), [[2, 2]]);
+      assert.match(
+        await p.locator("#sticky").innerText(),
+        /课堂 A.+0.5 – 2.5 秒/s,
+      );
+      await p.keyboard.press("b");
+      await wait(() => clipsHeard.length === 2);
+      assert.deepEqual(await p.evaluate(() => clipsHeard[1]), [1.25, 1.25]);
+      assert.match(
+        await p.locator("#sticky").innerText(),
+        /课堂 B.+1 – 2.25 秒/s,
+      );
+      await p.keyboard.press("Space");
+      await check(() => !Learn.playing && !playing && !calls.length);
+      await p.keyboard.press("a");
+      await wait(() => !!Learn.playing);
+      await p.locator("#sticky").getByText("停止回听").click();
+      await check(() => !Learn.playing && !playing && !calls.length);
+      await p.keyboard.press("a");
+      await wait(() => !!Learn.playing);
+      await p.click("aside [data-id=studio]");
+      await check(() => !Learn.playing && !playing && !seekId && !calls.length);
+    }),
+);
+
+test(
+  "a delayed classroom trim cannot resume over another library choice",
+  opts,
+  () =>
+    lesson(async ({ p, check, wait }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general" });
+        Learn.pickClip(c, {
+          ...Learn.clip(recordings()[0], true),
+          from: 0.2,
+          to: 2.1,
+        });
+        navigate("library");
+        const saved = Learn.playTracks;
+        Learn.playTracks = (...args) => (window.trimPending = saved(...args));
+        const get = loadBlob;
+        loadBlob = async (t) => {
+          if (Learn.libraryClip) {
+            loadBlob = get;
+            await new Promise((done) => (window.finishPreview = done));
+          }
+          return get(t);
+        };
+      });
+      await p.keyboard.press("a");
+      await wait(() => !!window.finishPreview);
+      await p.locator(".takename").filter({ hasText: "电脑录音" }).click();
+      await p.keyboard.press("b");
+      await wait(() => !!playing);
+      await p.evaluate(async () => {
+        finishPreview();
+        await trimPending;
+      });
+      await check(
+        () =>
+          playing === picked &&
+          byId(picked).source === "电脑" &&
+          !Learn.playing &&
+          !Learn.libraryClip,
+      );
+    }),
+);
+
+test(
   "device imports select the new file without changing the classic comparison",
   opts,
   () =>

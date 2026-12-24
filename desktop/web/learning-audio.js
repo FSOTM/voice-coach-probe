@@ -203,9 +203,13 @@
       compare.title = primary && !active ? "先听 A，再听 B" : label;
     }
   };
-  L.playTracks = (list) => {
+  L.playTracks = (list, library = false) => {
     const cues = list.map(L.trackKey);
-    return L.play(list, { key: list.length > 1 ? "compare" : cues[0], cues });
+    return L.play(list, {
+      key: list.length > 1 ? "compare" : cues[0],
+      cues,
+      library,
+    });
   };
   L.stopClip = () => {
     serial++;
@@ -221,19 +225,38 @@
       volume = null;
     }
     L.playing = sounding = "";
+    if (L.libraryClip) {
+      L.libraryClip = null;
+      refreshLibraryPlayer();
+    }
     L.refreshPlayback();
   };
   L.play = async (list, opts = {}) => {
     if (!list.length || recorder || starting) return;
-    const same = opts.key && (L.playing === opts.key || sounding === opts.key);
+    const same =
+      opts.key &&
+      (L.playing === opts.key ||
+        sounding === opts.key ||
+        (L.libraryClip && opts.key === L.trackKey(L.libraryClip)));
     L.stopClip();
     stop();
     if (same) return;
     const stamp = serial;
     owner = playbackOwner();
-    audioContext ??= new AudioContext();
-    await audioContext.resume();
-    const buffers = await Promise.all(list.map(decodeClip));
+    if (opts.library) {
+      L.libraryClip = list[0];
+      refreshLibraryPlayer();
+    }
+    let buffers;
+    try {
+      audioContext ??= new AudioContext();
+      await audioContext.resume();
+      buffers = await Promise.all(list.map(decodeClip));
+    } catch (error) {
+      if (serial !== stamp) return;
+      L.stopClip();
+      throw error;
+    }
     if (serial !== stamp) return;
     const gain = (volume = audioContext.createGain());
     gain.gain.value = prefs.volume;

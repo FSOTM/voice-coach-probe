@@ -213,6 +213,7 @@ function updatePlayers() {
         : "";
 }
 function stop(keep = false) {
+  if (Learn.libraryClip) Learn.stopClip();
   playbackToken++;
   cancelAnimationFrame(progressFrame);
   audio.pause();
@@ -311,6 +312,7 @@ function togglePlay(id) {
 function seek(canvas, event) {
   const item = byId(canvas.dataset.wave);
   if (!item || recorder) return;
+  if (Learn.libraryClip) Learn.stopClip();
   const r = canvas.getBoundingClientRect(),
     t =
       Math.max(0, Math.min(0.999, (event.clientX - r.x) / r.width)) *
