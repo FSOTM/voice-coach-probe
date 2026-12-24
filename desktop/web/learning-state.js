@@ -371,14 +371,18 @@ const Learn = (() => {
     // remain usable, but a previous exercise is no longer a comparison baseline.
     for (const s of Object.values(c.threads)) {
       if (s.note) (s.notes ??= []).push({ group: c.group - 1, text: s.note });
-      Object.assign(s, fresh(), { draft: s.draft });
+      L.clearEdit(s);
+      // Unsent text (including a proposed board answer) belongs to the
+      // previous exercise. It can return only through a local, explicit pick.
+      if (s.draft.trim())
+        (s.drafts ??= []).push({ group: c.group - 1, text: s.draft });
+      Object.assign(s, fresh());
       delete s.suggestion;
       delete s.comparison;
       // A plan used to start this class belongs to a different class.
       // Keep its link for the old group's history, never for the next turn.
       if (s.planId) (s.pastPlanIds ??= {})[c.group - 1] = s.planId;
       delete s.planId;
-      L.clearEdit(s);
     }
     L.store(c);
     L.route("room", c);

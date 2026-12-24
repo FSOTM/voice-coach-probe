@@ -640,6 +640,93 @@ test(
     }),
 );
 
+test(
+  "retarget archives unsent drafts by teacher without slipping them into the next request",
+  opts,
+  () =>
+    lesson(async ({ p, click, check, wait, idle }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general", goal: "练问候" });
+        Learn.strand(c, "acting").draft = "角色老师的旧稿";
+      });
+      const draft = "还没说完的 <开场白>。";
+      await p.fill("#studentText", draft);
+      await click("edit");
+      await click("retarget");
+      assert.equal(await p.inputValue("#studentText"), draft);
+      await click("edit");
+      await p.fill("#vlGoal", "改练汇报");
+      await click("retarget");
+      await click("kick");
+      await idle();
+      await check(
+        () =>
+          calls.length === 1 &&
+          calls[0].lesson.turn.goal === "改练汇报" &&
+          !JSON.stringify(calls[0]).includes("还没说完") &&
+          !JSON.stringify(calls[0]).includes("角色老师的旧稿"),
+      );
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await click("log");
+      const dialog = p.getByRole("dialog");
+      assert((await dialog.innerText()).includes(draft));
+      assert(!(await dialog.innerText()).includes("角色老师的旧稿"));
+      await click("restoreDraft");
+      assert.equal(await p.inputValue("#studentText"), draft);
+      await click("mentors");
+      await click("select", "acting");
+      assert.equal(await p.inputValue("#studentText"), "");
+      await p.fill("#studentText", "新草稿");
+      await click("log");
+      assert(!(await dialog.innerText()).includes(draft));
+      await click("restoreDraft");
+      assert.equal(
+        await p.inputValue("#studentText"),
+        "新草稿\n角色老师的旧稿",
+      );
+      await check(() => !calls.length);
+    }),
+);
+
+test(
+  "switching material keeps a board answer local and rejects an oversized draft merge",
+  opts,
+  () =>
+    lesson(async ({ p, click, decide, say, idle, wait, check }) => {
+      await decide({ action: "interact", html: "<button>choose</button>" });
+      await say("一句话怎么停顿", "#learnGoal");
+      await idle();
+      await wait(() => !!window.board);
+      await p.evaluate(() =>
+        pendingBoards.push({ kind: "answer", text: "选了第一次停顿" }),
+      );
+      await wait(() => $("studentText").value === "选了第一次停顿");
+      await click("edit");
+      await p.fill("#vlText", "另一句台词");
+      await click("retarget");
+      await check(() => !$("studentText").value);
+      await click("kick");
+      await idle();
+      await check(
+        () =>
+          calls.length === 2 &&
+          !JSON.stringify(calls[1]).includes("选了第一次停顿") &&
+          calls[1].lesson.turn.material === "另一句台词",
+      );
+      const full = "写".repeat(1800);
+      await p.fill("#studentText", full);
+      await click("log");
+      await click("restoreDraft");
+      await check(
+        () => modal.open && $("error").textContent.includes("超出输入框长度"),
+      );
+      await p.keyboard.press("Escape");
+      assert.equal(await p.inputValue("#studentText"), full);
+      await check(() => calls.length === 2);
+    }),
+);
+
 test("provisional audio remains local when asking a clarification", opts, () =>
   lesson(async ({ p, click, say, wait, idle, check }) => {
     await say("自由发声", "#learnGoal");
