@@ -131,6 +131,9 @@
     const earlier = new Set(
       log.slice(0, boundary).flatMap((e) => e.clips.map((t) => t.key)),
     );
+    // A local recording can predate the task without ever having been
+    // sent. Reusing it in a later question does not make it a new take.
+    if (task) for (const t of attempts) if (t.at <= task.at) earlier.add(t.key);
     let lastAudioQuestion;
     for (const e of log.slice(boundary)) {
       // A cancelled take can prove it already existed before the task,

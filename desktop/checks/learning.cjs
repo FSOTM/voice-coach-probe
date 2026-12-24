@@ -3526,6 +3526,7 @@ for (const newer of [
   "finish",
   "cancelled",
   "cancelled before",
+  "cancelled then reused",
 ])
   test(
     "upgrading a 2.0.1 cold text task retains " +
@@ -3538,7 +3539,8 @@ for (const newer of [
         await decide({ action: "record" });
         await say("先录两遍", "#learnGoal");
         await idle();
-        for (let i = 0; i < 2; i++) {
+        const reuseBoth = newer === "cancelled then reused";
+        for (let i = 0; i < (reuseBoth ? 1 : 2); i++) {
           await p.evaluate((n) => {
             Learn.pickClip(Learn.here, Learn.clip(recordings()[n]));
             render();
@@ -3555,7 +3557,13 @@ for (const newer of [
           await idle();
           await check(() => !Learn.task(Learn.here).clips.length);
         };
-        if (newer !== "cancelled before") await coldTask();
+        const reselect = (index) =>
+          p.evaluate((n) => {
+            const c = Learn.here;
+            Learn.pickClip(c, Learn.attempts(c).at(n));
+            render();
+          }, index);
+        if (newer !== "cancelled before" && !reuseBoth) await coldTask();
         if (newer) {
           await p.evaluate(() => {
             Learn.pickClip(Learn.here, {
@@ -3570,6 +3578,11 @@ for (const newer of [
             });
             render();
           });
+          if (reuseBoth) {
+            await click("remove", "B");
+            await coldTask();
+            await reselect(-2);
+          }
           if (newer.startsWith("cancelled")) {
             await p.evaluate(() => {
               window.beforeSend = window.hold = true;
@@ -3579,15 +3592,14 @@ for (const newer of [
             await click("cancel");
             await idle();
             await check(() => Learn.here.log.at(-1).uploaded.length === 0);
+            await p.evaluate(() => {
+              window.beforeSend = window.hold = window.cancelled = false;
+            });
           }
           await click("remove", "B");
-          if (newer === "cancelled before") {
-            await coldTask();
-            await p.evaluate(() => {
-              const c = Learn.here;
-              Learn.pickClip(c, Learn.attempts(c).at(-1));
-              render();
-            });
+          if (newer === "cancelled before" || reuseBoth) {
+            if (!reuseBoth) await coldTask();
+            await reselect(-1);
             await decide({ action: "reply", task: "" });
             await say("单独说说这遍");
             await idle();
