@@ -79,7 +79,10 @@ const Learn = (() => {
   function rememberStyle(c) {
     // Adopt the current classic preference once. Later classic edits must
     // not change a running adaptive teacher's conversation signature.
-    if (c && c.teacher !== "free") L.profile(c.teacher);
+    if (!c || c.teacher === "free" || Object.hasOwn(L.desk.profiles, c.teacher))
+      return false;
+    L.profile(c.teacher);
+    return true;
   }
   L.mentorName = (id) => L.getTeacher(id)?.name || "原老师";
   let loading = 0,
@@ -218,7 +221,7 @@ const Learn = (() => {
     if (d.active && L.catalog.some((s) => s.id === d.active)) {
       try {
         L.here = await load(d.active);
-        rememberStyle(L.here);
+        if (rememberStyle(L.here)) await L.store();
         L.screen = L.here.closed ? "summary" : "room";
       } catch {
         L.resumeError =

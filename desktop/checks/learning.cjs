@@ -3206,3 +3206,30 @@ test(
       await check(() => $("voiceStyle").value === "gentle");
     }),
 );
+
+test(
+  "restoring an active course without a teacher profile saves the inherited tone on first load",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, idle, check, wait }) => {
+      await click("mentors");
+      await click("select", "actor");
+      await say("保留语气", "#learnGoal");
+      await idle();
+      await p.evaluate(async () => {
+        await Learn.store();
+        const old = JSON.parse(sessionStorage.desk);
+        delete old.profiles.actor;
+        sessionStorage.setItem("desk", JSON.stringify(old));
+      });
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await check(
+        () =>
+          Learn.current()?.teacher === "actor" &&
+          Learn.desk.profiles.actor?.style === "gentle" &&
+          JSON.parse(sessionStorage.desk).profiles.actor?.style === "gentle" &&
+          !calls.length,
+      );
+    }),
+);
