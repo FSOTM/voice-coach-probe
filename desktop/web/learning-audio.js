@@ -46,21 +46,28 @@
     list.slice().sort((a, b) => a.slot.localeCompare(b.slot));
   L.trackKey = (t) => t.slot + "/" + L.key(t);
   L.localClips = (c) => L.ordered(localSelection(c));
+  // A picker edits the next turn, not the immutable request currently in
+  // flight. Even for the same source file the two ranges may differ.
+  L.materialTrack = (c, slot) =>
+    L.strand(c).tray.find((t) => t.slot === slot) ||
+    L.localClips(c).find((t) => t.slot === slot);
   function localSelection(c) {
     const pending = L.pendingEntry(c);
-    if (pending) return pending.clips;
+    if (pending && L.busy.selected.length && !L.busy.detached)
+      return pending.clips;
     if (L.solo) return L.solo.clips;
     const s = L.strand(c);
     if (s.tray.length) return s.tray;
     const last = L.visible(c);
-    if (last?.group === c.group && last.clips.length) return last.clips;
-    // A cold text-only turn has no model tracks. Keep the last local
-    // comparison (including a reference or trim) without attaching it.
+    // A text turn can have zero or only some model-visible tracks.
+    // Prefer the actual local comparison, including both ranges.
     const board = L.boardTurn(c);
-    if (board?.group === c.group && board.clips.length) return board.clips;
     const prior = L.recentTurn(
       c,
-      s.lastPlayback || s.lastBoard,
+      s.lastPlayback ||
+        (last?.clips.length && last.id) ||
+        board?.id ||
+        s.lastBoard,
       (e) => e.clips.length,
     );
     if (prior) return prior.clips;

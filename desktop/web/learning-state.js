@@ -86,13 +86,20 @@ const Learn = (() => {
   L.strand = (c, id = c.teacher) => (c.threads[id] ??= fresh());
   // Creation order is not usage order. A student can restore an earlier
   // version, then receive a text-only reply that owns no audio or board.
-  L.activateTurn = (s, entry, previousBoard) => {
+  L.activateTurn = (s, entry, job) => {
     s.last = entry.id;
     // A classroom saved before these pointers existed can still identify
     // the board it was displaying immediately before a closing reply.
-    const board = entry.board ? entry.id : entry.useBoard || previousBoard;
+    const board = entry.board ? entry.id : entry.useBoard || job?.board;
     if (board) s.lastBoard = board;
-    if (entry.clips.length) s.lastPlayback = entry.id;
+    // A follow-up may have access to measurements for only one side of
+    // the board. Keep the local playback origin separate from that scope.
+    if (job?.board && !entry.board) s.lastPlayback = job.board;
+    else if (
+      entry.clips.length &&
+      (!job || job.selected.length || entry.board || !s.lastPlayback)
+    )
+      s.lastPlayback = entry.id;
   };
   L.recentTurn = (c, id, hasMaterial) => {
     const valid = (turn) =>

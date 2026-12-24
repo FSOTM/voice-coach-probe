@@ -76,7 +76,7 @@
   // the same slot. A and B can be different excerpts from that one file.
   function materialClip(c, item, ref) {
     const clip = L.clip(item, ref);
-    const current = c && clipList(clip.slot, c);
+    const current = c && L.materialTrack(c, clip.slot);
     if (current?.id === clip.id) {
       clip.from = current.from;
       clip.to = current.to;
@@ -568,6 +568,7 @@
         const selection = materialChoice;
         const target = L.materialTarget();
         const ref = op === "takeAsRef";
+        const item = byId(id);
         const clip = selection?.choices.find(
           (t) => t.id === id && t.slot === (ref ? "A" : "B"),
         );
@@ -577,11 +578,13 @@
           !selection.body.isConnected ||
           selection.target !== target ||
           selection.teacher !== target?.teacher ||
-          selection.group !== target?.group
+          selection.group !== target?.group ||
+          !item ||
+          L.trackKey(materialClip(target, item, ref)) !== L.trackKey(clip)
         )
           throw Error("练习已变化，请重新选择素材。");
         materialChoice = null;
-        return use(byId(id), ref, clip);
+        return use(item, ref, clip);
       }
       case "play": {
         const clip = clipList(id, c);

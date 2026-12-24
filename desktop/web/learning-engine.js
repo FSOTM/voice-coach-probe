@@ -310,7 +310,7 @@
       entry.mentor = L.teachers().find(
         (g) => g.name === proposed.name && g.focus === proposed.specialty,
       )?.id;
-    L.activateTurn(s, entry, job.board);
+    L.activateTurn(s, entry, job);
     if (
       lesson.turn.revise ||
       (a.action !== "reply" && s.editBoard !== entry.useBoard)

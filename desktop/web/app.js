@@ -556,7 +556,7 @@ function endInspection() {
 }
 function practiceTrack(slot) {
   const c = Learn.materialTarget();
-  return c && Learn.localClips(c).find((t) => t.slot === slot);
+  return c && Learn.materialTrack(c, slot);
 }
 function playLibrarySlot(slot) {
   const clip = practiceTrack(slot);

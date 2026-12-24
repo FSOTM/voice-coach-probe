@@ -1211,6 +1211,61 @@ for (const [role, via] of [
       }),
   );
 
+for (const when of ["before", "after"])
+  test(
+    "staged trim beats the older audio in a pending question " +
+      when +
+      " its reply",
+    opts,
+    () =>
+      lesson(async ({ p, click, wait, idle, check }) => {
+        const id = await p.evaluate(() => {
+          const c = Learn.create({ teacher: "general" });
+          const item = recordings()[0];
+          Learn.pickClip(c, Learn.clip(item));
+          render();
+          return item.id;
+        });
+        await click("send");
+        await idle();
+        await click("attach", "B");
+        await click("range", "B");
+        await p.fill("#vlFrom", "0.5");
+        await p.fill("#vlTo", "2.5");
+        await click("setRange");
+        await p.evaluate(() => (window.hold = true));
+        await p.fill("#studentText", "只问一句");
+        await click("preview");
+        await click("mode", "text");
+        await click("send");
+        await wait(() => !!window.finishMock);
+        await p.getByRole("button", { name: "录音库", exact: true }).click();
+        await p.locator('.take[data-id="' + id + '"] .takename').click();
+        await p.locator("#sticky [data-action=learn-pick]").click();
+        const options = await p.getByRole("dialog").innerText();
+        const release = async () => {
+          await p.evaluate(() => {
+            window.hold = false;
+            finishMock();
+          });
+          await idle();
+        };
+        if (when === "after") await release();
+        await click("take");
+        if (when === "before") await release();
+        await click("preview");
+        const description = await p.getByRole("dialog").innerText();
+        await click("send");
+        await idle();
+        assert.equal(await p.evaluate(() => packetPCM.length), 96000);
+        assert(
+          options.includes("0.5 – 2.5 秒") &&
+            description.includes("0.5 – 2.5 秒"),
+        );
+        await check(() => calls.length === 3 && calls[1].lengths.length === 0);
+      }),
+  );
+
 test(
   "library shortcuts play each exact classroom trim even for a single source",
   opts,
@@ -2518,6 +2573,57 @@ test(
         () =>
           !$("studentText").value &&
           !JSON.stringify(Learn.here).includes("isolated question"),
+      );
+    }),
+);
+
+test(
+  "a restored pair stays local when a warm text turn can measure only one track",
+  opts,
+  () =>
+    lesson(async ({ p, click, decide, idle, wait, check }) => {
+      const pair = await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general", goal: "听第一遍" });
+        Learn.pickClip(c, Learn.clip(byId("ref-morning"), true));
+        Learn.pickClip(c, Learn.clip(recordings()[0]));
+        render();
+        return Learn.localClips(c).map((t) => t.id);
+      });
+      await decide({ action: "interact", html: "<p>first</p>" });
+      await click("send");
+      await idle();
+      const original = await p.evaluate(() => Learn.visible(Learn.here).id);
+      await p.evaluate(() => {
+        Learn.pickClip(Learn.here, Learn.clip(recordings()[1]));
+        render();
+      });
+      await decide({ action: "interact", html: "<p>second</p>" });
+      await click("send");
+      await idle();
+      await click("log");
+      await click("restoreBoard", original);
+      await wait(() => !!$("boardHost")?.dataset.ready);
+      await decide({ action: "reply", html: "", task: "" });
+      await p.fill("#studentText", "第一版怎么听");
+      await click("preview");
+      await click("mode", "text");
+      await click("send");
+      await idle();
+      await check(
+        () =>
+          calls[2].lengths.length === 0 &&
+          calls[2].lesson.turn.available.length === 1 &&
+          calls[2].lesson.turn.available[0].slot === "A",
+      );
+      assert.deepEqual(
+        await p.evaluate(() => Learn.localClips(Learn.here).map((t) => t.id)),
+        pair,
+      );
+      await p.reload();
+      await wait(() => window.report?.ready);
+      assert.deepEqual(
+        await p.evaluate(() => Learn.localClips(Learn.here).map((t) => t.id)),
+        pair,
       );
     }),
 );
