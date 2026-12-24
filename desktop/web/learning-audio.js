@@ -122,7 +122,7 @@
   // later questions, but a question may have reused an existing take.
   L.initialPair = (c, task) => {
     const pending = new Set(L.strand(c).tray.map((t) => t.key));
-    const attempts = L.attempts(c).filter((t) => !pending.has(t.key));
+    const attempts = L.attempts(c);
     const used = new Set();
     // In a 2.0.1 cold task the last two attempts can already have been
     // submitted. Exclude only material introduced after that task.
@@ -136,7 +136,8 @@
     const prior = attempts.filter((t) => !used.has(t.key));
     // 2.0.1 did not distinguish reattachment from a new recording. Where
     // ambiguous keep its local last-two view; this grants no upload scope.
-    return asPair(task && prior.length < 2 ? attempts : prior);
+    const pool = task && prior.length < 2 ? attempts : prior;
+    return asPair(pool.filter((t) => !pending.has(t.key)));
   };
   L.playbackTurn = (c) => {
     const s = L.strand(c);
