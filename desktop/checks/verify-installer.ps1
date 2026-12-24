@@ -48,9 +48,11 @@ Invoke-SilentSetup $setup
 $registration = Get-ItemProperty -LiteralPath $key
 $program = Join-Path $directory 'voicelink-studio.exe'
 $uninstaller = Join-Path $directory 'uninstall.exe'
+# The installed path contains spaces. Check the command as Windows receives it.
+$uninstallCommand = '"' + $uninstaller + '"'
 if ($registration.DisplayName -ne $name -or $registration.DisplayVersion -ne $version -or
     $registration.InstallLocation.Trim('"') -ne $directory -or
-    $registration.UninstallString.Trim('"') -ne $uninstaller -or
+    ![string]::Equals($registration.UninstallString, $uninstallCommand, [StringComparison]::OrdinalIgnoreCase) -or
     (Get-Item -LiteralPath $program).VersionInfo.ProductVersion -ne $version) {
     throw 'Unexpected installed version, location or uninstall registration.'
 }
