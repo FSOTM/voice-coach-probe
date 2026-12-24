@@ -292,23 +292,17 @@ const Learn = (() => {
         const previous = history
           .slice(0, history.indexOf(task))
           .findLast((e) => e.clips.length);
-        const local = L.initialPair({ ...c, teacher }, task);
-        // Text-only turns can follow local practice. Only the last
-        // actual audio turn can establish an older comparison.
-        const practiced =
-          previous &&
-          local.some(
-            (t) =>
-              t.at > previous.at &&
-              !history.some((e) => e.clips.some((clip) => clip.key === t.key)),
-          );
+        const { pair, local } = L.recoverLocal({ ...c, teacher }, task);
+        // A later question may reuse a local take. Use the same evidence
+        // as playback when deciding whether it displaced an older reference.
+        const practiced = previous && local.some((t) => t.at > previous.at);
         if (!practiced && linked?.board && linked.clips.length)
           task.playbackFrom = linked.id;
         else if (!practiced && previous?.clips.some((t) => t.slot === "A"))
           task.playbackFrom = previous.id;
         // Freeze the teacher's local takes before a later side question
         // can reuse one of their keys and change the inferred pair.
-        else task.localPair = local;
+        else task.localPair = pair;
       }
       // A task without attached audio can have two purely local takes.
       // Do not substitute a later question just because it has audio.

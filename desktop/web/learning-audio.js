@@ -120,8 +120,10 @@
   // A lesson can begin with local takes before the first teacher reply.
   // Older tasks lack a snapshot. Prefer a complete pair independent of
   // later questions, but a question may have reused an existing take.
-  L.initialPair = (c, task) => {
+  L.initialPair = (c, task) => L.recoverLocal(c, task).pair;
+  L.recoverLocal = (c, task) => {
     const pending = new Set(L.strand(c).tray.map((t) => t.key));
+    for (const t of L.pendingEntry(c)?.clips ?? []) pending.add(t.key);
     const attempts = L.attempts(c);
     const used = new Set();
     // In a 2.0.1 cold task the last two attempts can already have been
@@ -131,17 +133,20 @@
     const earlier = new Set(
       log.slice(0, boundary).flatMap((e) => e.clips.map((t) => t.key)),
     );
-    // A local recording can predate the task without ever having been
-    // sent. Reusing it in a later question does not make it a new take.
-    if (task) for (const t of attempts) if (t.at <= task.at) earlier.add(t.key);
+    const recorded = new Map(attempts.map((t) => [t.key, t.at]));
     let lastAudioQuestion;
-    for (const e of log.slice(boundary)) {
-      // A cancelled take can prove it already existed before the task,
-      // but only an adopted reply can supersede a local take afterwards.
+    for (let i = boundary; i < log.length; i++) {
+      const e = log[i];
       if (e.status !== "done" && !e.adopted) continue;
-      const before = used.size;
-      for (const t of e.clips) if (!earlier.has(t.key)) used.add(t.key);
-      if (used.size > before) lastAudioQuestion = e;
+      // Every previous request, even a cancelled one, is a time boundary.
+      // A take that already existed then is being reused in this question.
+      const previous = log[i - 1];
+      for (const t of e.clips) {
+        if (used.has(t.key) || earlier.has(t.key)) continue;
+        if (task && recorded.get(t.key) <= previous?.at) continue;
+        used.add(t.key);
+        lastAudioQuestion = e;
+      }
     }
     // Reattaching an older take does not change when it was recorded.
     // A pending recording made after the question cannot establish an
@@ -154,7 +159,8 @@
     // 2.0.1 did not distinguish reattachment from a new recording. Where
     // ambiguous keep its local last-two view; this grants no upload scope.
     const pool = task && prior.length < 2 ? attempts : prior;
-    return asPair(pool.filter((t) => !pending.has(t.key)));
+    const pair = asPair(pool.filter((t) => !pending.has(t.key)));
+    return { pair, local: pair.filter((t) => !used.has(t.key)) };
   };
   L.playbackTurn = (c) => {
     const s = L.strand(c);

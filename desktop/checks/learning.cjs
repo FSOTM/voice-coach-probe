@@ -3526,7 +3526,10 @@ for (const newer of [
   "finish",
   "cancelled",
   "cancelled before",
+  "cancelled before with A",
   "cancelled then reused",
+  "cancelled then earlier",
+  "cancelled then same",
 ])
   test(
     "upgrading a 2.0.1 cold text task retains " +
@@ -3539,8 +3542,14 @@ for (const newer of [
         await decide({ action: "record" });
         await say("先录两遍", "#learnGoal");
         await idle();
-        const reuseBoth = newer === "cancelled then reused";
-        for (let i = 0; i < (reuseBoth ? 1 : 2); i++) {
+        const reselectLater = newer.startsWith("cancelled then");
+        const beforeTask = newer === "cancelled then reused";
+        const withA = newer === "cancelled before with A";
+        if (withA)
+          await p.evaluate(() =>
+            Learn.pickClip(Learn.here, Learn.clip(byId("ref-morning"), true)),
+          );
+        for (let i = 0; i < (reselectLater || withA ? 1 : 2); i++) {
           await p.evaluate((n) => {
             Learn.pickClip(Learn.here, Learn.clip(recordings()[n]));
             render();
@@ -3563,22 +3572,24 @@ for (const newer of [
             Learn.pickClip(c, Learn.attempts(c).at(n));
             render();
           }, index);
-        if (newer !== "cancelled before" && !reuseBoth) await coldTask();
+        const coldAfterCancellation = newer.startsWith("cancelled before");
+        if (!coldAfterCancellation && !beforeTask) await coldTask();
         if (newer) {
-          await p.evaluate(() => {
-            Learn.pickClip(Learn.here, {
-              ...Learn.clip(recordings()[1]),
-              from: 0.2,
-              to: 1.1,
-            });
+          await p.evaluate((withA) => {
+            if (!withA)
+              Learn.pickClip(Learn.here, {
+                ...Learn.clip(recordings()[1]),
+                from: 0.2,
+                to: 1.1,
+              });
             Learn.pickClip(Learn.here, {
               ...Learn.clip(recordings()[0]),
               from: 0.6,
               to: 2.3,
             });
             render();
-          });
-          if (reuseBoth) {
+          }, withA);
+          if (beforeTask) {
             await click("remove", "B");
             await coldTask();
             await reselect(-2);
@@ -3597,9 +3608,9 @@ for (const newer of [
             });
           }
           await click("remove", "B");
-          if (newer === "cancelled before" || reuseBoth) {
-            if (!reuseBoth) await coldTask();
-            await reselect(-1);
+          if (coldAfterCancellation || reselectLater) {
+            if (coldAfterCancellation) await coldTask();
+            await reselect(newer === "cancelled then earlier" ? -2 : -1);
             await decide({ action: "reply", task: "" });
             await say("单独说说这遍");
             await idle();
