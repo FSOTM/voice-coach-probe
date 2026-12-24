@@ -3651,3 +3651,97 @@ for (const part of ["goal", "material"]) {
       }),
   );
 }
+
+test(
+  "after a reply with history open the next computer take still follows the active grant",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, idle, wait, check }) => {
+      await say("再试一下", "#learnGoal");
+      await idle();
+      await click("auto");
+      await click("enable", "computer");
+      await wait(() => Learn.armed(Learn.here));
+      await p.evaluate(() => (window.hold = true));
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await wait(() => !!window.finishMock);
+      await click("log");
+      await wait(() => modal.open);
+      await p.evaluate(() => {
+        window.hold = false;
+        finishMock();
+      });
+      await idle();
+      await check(
+        () =>
+          modal.open &&
+          Learn.enabled(Learn.here) &&
+          !Learn.armed(Learn.here) &&
+          calls.length === 2,
+      );
+      await p.keyboard.press("Escape");
+      await wait(() => !modal.open && Learn.armed(Learn.here));
+      await check(() => Learn.armed(Learn.here) && !!Learn.capture()?.ticket);
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await check(
+        () =>
+          calls.length === 3 &&
+          calls[2].guidedSource === "mic" &&
+          calls[0].session.key === calls[2].session.key,
+      );
+    }),
+);
+for (const scenario of ["draft", "history", "multiple", "combined"]) {
+  test(
+    "an upload already complete when waiting resumes does not cancel phone practice: " +
+      scenario,
+    opts,
+    () =>
+      lesson(async ({ p, click, say, idle, wait, check }) => {
+        await say("接着练", "#learnGoal");
+        await idle();
+        await click("auto");
+        await click("enable", "phone");
+        await wait(() => Learn.armed(Learn.here));
+        if (scenario === "history") await click("log");
+        else await p.fill("#studentText", "要不要换个方向");
+        await p.waitForTimeout(30);
+        await p.evaluate(
+          (count) => {
+            window.earlier = Array.from({ length: count }, () => feed());
+          },
+          scenario === "multiple" ? 2 : 1,
+        );
+        if (scenario === "history") await p.keyboard.press("Escape");
+        else await p.fill("#studentText", "");
+        await wait(() => Learn.armed(Learn.here));
+        await p.waitForTimeout(40);
+        if (scenario !== "combined") {
+          await p.evaluate(() => sync());
+          await wait(() =>
+            earlier.every((id) => Learn.desk.inbox.includes(id)),
+          );
+          await check(() => calls.length === 1 && Learn.armed(Learn.here));
+        }
+        await p.evaluate(async () => {
+          window.latestId = feed();
+          await sync();
+        });
+        await wait(() => calls.length === 2 || !Learn.enabled(Learn.here));
+        await idle();
+        await check(
+          () =>
+            calls.length === 2 &&
+            calls[1].guidedSource === window.mark &&
+            Learn.visible(Learn.here).clips.find((t) => t.slot === "B").id ===
+              latestId &&
+            earlier.every((id) => Learn.desk.inbox.includes(id)),
+        );
+      }),
+  );
+}

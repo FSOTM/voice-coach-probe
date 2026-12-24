@@ -27,7 +27,13 @@
     L.task(c)?.advice.action === "record";
   L.enabled = (c) => live(c);
   L.phoneEnabled = (c) => live(c) && !!grant.marker;
-  L.armed = (c) => live(c) && !!ticket && !L.strand(c).draft.trim();
+  L.armed = (c) =>
+    live(c) &&
+    !modal.open &&
+    !L.busy &&
+    ticket?.c === c &&
+    ticket.rev === c.rev &&
+    !L.strand(c).draft.trim();
   L.preparing = (c) => live(c) && !!arming;
   // Keyboard input, answers and restored questions all use this transition.
   L.setDraft = (s, value) => {
@@ -173,6 +179,7 @@
       epoch = ++sequence;
     arming = epoch;
     if (grant.marker) {
+      L.refreshAuto(c);
       const now = await receipt().catch(() => null);
       if (epoch !== sequence) return;
       if (
@@ -217,7 +224,7 @@
     !starting &&
     !pendingLessons.size &&
     inView();
-  async function deliver(t, snap, fromPhone) {
+  async function deliver(t, snap, fromPhone, now) {
     const { c, rev, teacher, ticket: token } = snap;
     if (
       !L.showing(c) ||
@@ -244,7 +251,6 @@
         !t.from &&
         !t.to;
     if (approved && fromPhone) {
-      const now = await receipt().catch(() => null);
       if (
         !L.canSubmit({ ticket: token, c }) ||
         c.rev !== rev ||
@@ -301,20 +307,37 @@
   L.incoming = async (incoming, snap) => {
     if (!incoming.length) return;
     L.queueInbox(incoming.map((t) => t.id));
-    if (
-      snap?.ticket?.marker &&
-      incoming.length === 1 &&
-      (await deliver(incoming[0], snap, true))
-    ) {
-      return;
+    const token = snap?.ticket;
+    if (token?.marker && token === ticket) {
+      const now = await receipt().catch(() => null);
+      const baseline = token.marker;
+      if (token === ticket) {
+        if (!now || now.generation !== baseline.generation) {
+          L.pause("无法确认原来的手机配对，录音已保存在本机。");
+        } else if (now.raw !== baseline.raw) {
+          // An upload can finish before the ticket is issued but only reach
+          // this scan afterwards. It is already included in the baseline.
+          const candidates = incoming.filter((t) => t.id !== baseline.digest);
+          if (
+            candidates.length === 1 &&
+            (await deliver(candidates[0], snap, true, now))
+          )
+            return;
+          if (candidates.length && ticket === token)
+            L.pause("手机录音已入库，未自动发送。可选择这遍继续。");
+        }
+      }
     }
-    if (snap?.ticket?.marker && ticket === snap.ticket)
-      L.pause("手机录音已入库，未自动发送。可选择这遍继续。");
     if (page === "learn") {
       const strip = $("incomingLesson");
       if (strip) strip.innerHTML = L.inbox();
     }
   };
+  // A teacher may ask for the next take while history or preview is open.
+  // Closing it can only resume an existing live grant for this same room.
+  document.getElementById("modal").addEventListener("close", () => {
+    if (!ticket && !modal.open) void L.arm().catch(L.failed);
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) L.pause("课堂已隐藏，停止自动提交。");
   });

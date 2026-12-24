@@ -573,7 +573,10 @@ function selectTake(t) {
 const modal = $("modal");
 function showModal(title, body, footer = "") {
   modal.innerHTML = `<div class="dhead"><h2>${title}</h2>${ib("close", "X", "关闭")}</div><div class="dbody">${body}<div class="small accent" id="error"></div></div>${footer ? '<div class="dfoot">' + footer + "</div>" : ""}`;
-  if (!modal.open) modal.showModal();
+  if (!modal.open) {
+    if (page === "learn") Learn.suspendTicket();
+    modal.showModal();
+  }
   modal.scrollTop = 0;
   modal.querySelector("[autofocus]")?.focus();
 }
