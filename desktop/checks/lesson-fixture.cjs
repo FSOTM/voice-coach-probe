@@ -90,6 +90,8 @@ async function lesson(work, options = {}) {
                   {
                     id: c.id,
                     goal: c.goal,
+                    group: c.group,
+                    pastGoals: c.pastGoals,
                     teacher: c.teacher,
                     closed: c.closed,
                     count: c.takes.length,
@@ -116,6 +118,8 @@ async function lesson(work, options = {}) {
               case "sync_library": {
                 const result = fresh;
                 fresh = [];
+                for (const t of result) t.lesson = data.lesson;
+                if (result.length) keep("rows", rows);
                 if (window.delayScan)
                   await new Promise((resolve) => (window.endScan = resolve));
                 return { fresh: result, skipped: 0 };
@@ -135,7 +139,12 @@ async function lesson(work, options = {}) {
               case "import_audio":
               case "record_finish": {
                 const t = take(cmd === "record_finish" ? "电脑" : "导入");
-                t.lesson = data.lesson || "test";
+                if (cmd === "import_audio") {
+                  const size = new DataView(data.buffer).getUint32(0, true);
+                  t.lesson = JSON.parse(
+                    new TextDecoder().decode(data.subarray(4, 4 + size)),
+                  ).lesson;
+                } else t.lesson = data.lesson;
                 rows.unshift(t);
                 keep("rows", rows);
                 return cmd === "record_finish" ? t : { item: t, added: true };

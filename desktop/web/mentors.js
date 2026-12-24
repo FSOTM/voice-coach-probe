@@ -221,18 +221,26 @@
       .map((x) => x.p);
   };
   L.getMemory = (id) => L.desk.profiles[id]?.memories || [];
-  L.planFor = (c) =>
+  L.planFor = (c, group = c.group) =>
     L.desk.profiles[c.teacher]?.plans.find(
       (p) =>
-        p.id === L.strand(c).planId ||
-        (p.classId === c.id && p.group === c.group),
+        (group === c.group && p.id === L.strand(c).planId) ||
+        (p.classId === c.id && p.group === group),
     );
   L.activePlan = (c) => {
     const plan = L.planFor(c);
     return plan?.paused ? null : plan;
   };
-  L.storeIdea = async (c, field, content, id, source) => {
+  L.saveIdeas = async (teacher, field, list) => {
     if (L.savingIdea) throw Error("正在保存，请稍候");
+    L.savingIdea = true;
+    try {
+      return await L.store(null, { teacher, field, list });
+    } finally {
+      L.savingIdea = false;
+    }
+  };
+  L.storeIdea = async (c, field, content, id, source) => {
     const profile = L.profile(c.teacher);
     const list = structuredClone(profile[field]);
     const entry = list.find((item) => item.id === id);
@@ -252,14 +260,8 @@
         source,
         paused: false,
       });
-    L.savingIdea = true;
-    try {
-      const ok = await L.store(null, { teacher: c.teacher, field, list });
-      if (!ok) return false;
-      if (field === "memories" && entry) L.invalidateTeacher(c.teacher);
-      return true;
-    } finally {
-      L.savingIdea = false;
-    }
+    const saved = await L.saveIdeas(c.teacher, field, list);
+    if (saved && field === "memories" && entry) L.invalidateTeacher(c.teacher);
+    return saved;
   };
 })(Learn);

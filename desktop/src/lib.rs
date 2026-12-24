@@ -425,7 +425,22 @@ impl Library {
         } else {
             ""
         };
+        // The recording list needs historical goal labels, never prior materials,
+        // lesson HTML or a different teacher's private heading.
+        let mut past = serde_json::Map::new();
+        if let Some(groups) = body["pastGoals"].as_object() {
+            for (key, value) in groups {
+                if key.parse::<u64>().is_ok()
+                    && (value["owner"].is_null() || value["owner"] == body["teacher"])
+                {
+                    if let Some(title) = value["goal"].as_str() {
+                        past.insert(key.clone(), json!({"goal":title}));
+                    }
+                }
+            }
+        }
         let summary = json!({"id":id,"goal":goal,"updated":time,
+            "group":body["group"].as_u64().unwrap_or(1),"pastGoals":past,
             "teacher":body["teacher"],"closed":body["closed"],"count":body["takes"].as_array().map(Vec::len)});
         self.db.execute("INSERT INTO lessons(id,updated,summary,body) VALUES(?1,?2,?3,?4)
             ON CONFLICT(id) DO UPDATE SET updated=excluded.updated,summary=excluded.summary,body=excluded.body",
@@ -675,6 +690,11 @@ mod tests {
         db.lesson_save(&body.to_string()).unwrap();
         body["id"] = json!(two);
         body["updated"] = json!(2);
+        body["group"] = json!(3);
+        body["pastGoals"] = json!({
+            "1":{"goal":"old title","material":"private"},
+            "2":{"goal":"private goal","owner":"other"}
+        });
         db.lesson_save(&body.to_string()).unwrap();
         body["log"] = Value::Null;
         assert!(db.lesson_save(&body.to_string()).is_err());
@@ -684,6 +704,7 @@ mod tests {
         let summaries = db.lesson_catalog().unwrap();
         assert_eq!(summaries.len(), 2);
         assert!(summaries[0].contains(two));
+        assert!(summaries[0].contains("old title"));
         assert!(!summaries.join("").contains("private"));
         assert!(db.lesson_read(two).unwrap().contains("private"));
         assert!(db.lesson_read(one).unwrap().contains(one));

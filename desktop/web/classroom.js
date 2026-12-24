@@ -634,16 +634,22 @@ document.addEventListener("change", async (e) => {
   }
   saveSchool();
 });
+function recordingLessonFor(c) {
+  // Keep the original key for the first group. Later exercises in the same
+  // classroom must not share that group's trend or label.
+  return c ? "learn-" + c.id + (c.group > 1 ? "-g" + c.group : "") : "free";
+}
 function activeRecordingLesson() {
-  if (page === "learn")
-    return Learn.current() ? "learn-" + Learn.current().id : "free";
+  if (page === "learn") return recordingLessonFor(Learn.current());
   return prefs.lesson;
 }
 function teacherLessonName(key) {
-  if (key?.startsWith("learn-"))
-    return (
-      Learn.catalog.find((x) => "learn-" + x.id === key)?.goal || "声音练习"
-    );
+  if (key?.startsWith("learn-")) {
+    const [id, group = "1"] = key.slice(6).split("-g");
+    const course = Learn.catalog.find((x) => x.id === id);
+    const name = (course && Learn.goalAt(course, Number(group))) || "声音练习";
+    return course?.group > 1 ? name + " · 第 " + group + " 组" : name;
+  }
   if (!key?.startsWith("class-")) return;
   for (const [id, p] of Object.entries({ ...teacherPacks, ...school.custom })) {
     const n = p.units.findIndex((_, i) => key === "class-" + id + "-" + i);

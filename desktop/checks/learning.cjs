@@ -2111,3 +2111,146 @@ test(
       );
     }),
 );
+
+test(
+  "recording labels and offline trends stay with the original exercise after retarget and restart",
+  opts,
+  () =>
+    lesson(async ({ p, say, click, idle, check, wait }) => {
+      await say("原来的朗读", "#learnGoal");
+      await idle();
+      for (const next of ["不用台词", ""]) {
+        await click("mic");
+        await wait(() => !!recorder);
+        await p.click("[data-action=record]");
+        await idle();
+        if (next)
+          await p.evaluate(
+            (goal) => Learn.retarget(Learn.here, goal, ""),
+            next,
+          );
+      }
+      await p.evaluate(() => Learn.store(Learn.here));
+      const verify = () => {
+        const c = Learn.here;
+        const [one, two] = c.takes.map((t) => byId(t.id));
+        if (!one || !two || one.lesson === two.lesson) return false;
+        for (const t of [one, two])
+          measurements.set(t.id, {
+            pitch: 172,
+            duration: 2,
+            curve: [],
+            warnings: [],
+          });
+        prefs.b = one.id;
+        const html = trendPanel();
+        return (
+          html.includes("原来的朗读") &&
+          !html.includes(two.id) &&
+          html.includes(one.id) &&
+          teacherLessonName(two.lesson).includes("不用台词") &&
+          teacherLessonName("learn-" + c.id).includes("原来的朗读") &&
+          activeRecordingLesson() === two.lesson
+        );
+      };
+      await check(verify);
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await check(verify);
+    }),
+);
+test(
+  "saving a suggestion from an earlier goal never replaces the current plan",
+  opts,
+  () =>
+    lesson(async ({ p, say, click, wait, idle, decide, check }) => {
+      await decide({ plan: "每次读一句" });
+      await say("最初的朗读", "#learnGoal");
+      await idle();
+      const first = await p.evaluate(() => Learn.visible(Learn.here).id);
+      await p.evaluate(() => Learn.retarget(Learn.here, "无词呼唤", ""));
+      await decide({ plan: "观察呼唤时的节奏" });
+      await say("从哪里开始");
+      await idle();
+      await click("plan");
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      await click("log");
+      await click("plan", first);
+      await check(() => $("ideaText").value === "每次读一句");
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      await check(() => {
+        const c = Learn.here,
+          plans = Learn.profile(c.teacher).plans;
+        return (
+          plans.length === 2 &&
+          plans.find((t) => t.group === 1)?.goal === "最初的朗读" &&
+          Learn.activePlan(c).text === "观察呼唤时的节奏"
+        );
+      });
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await say("继续这个练习");
+      await idle();
+      await check(
+        () =>
+          calls[0].lesson.turn.plan === "观察呼唤时的节奏" &&
+          !JSON.stringify(calls[0]).includes("每次读一句"),
+      );
+    }),
+);
+
+test(
+  "incoming phone and imported sounds use the group selected at intake",
+  opts,
+  () =>
+    lesson(async ({ p, check, wait, say, idle, click }) => {
+      await say("节奏", "#learnGoal");
+      await idle();
+      await p.evaluate(async () => {
+        Learn.retarget(Learn.here, "无词", "");
+        window.expectedGroup = activeRecordingLesson();
+        window.freshPhone = feed();
+        await sync();
+      });
+      await check(
+        () =>
+          byId(freshPhone).lesson === expectedGroup &&
+          teacherLessonName(expectedGroup).includes("无词"),
+      );
+      const picker = p.waitForEvent("filechooser");
+      await click("materials");
+      await click("import", "take");
+      await (
+        await picker
+      ).setFiles({
+        name: "training.wav",
+        mimeType: "audio/wav",
+        buffer: require("./tone.cjs")(200),
+      });
+      await wait(() => !!Learn.strand(Learn.here).tray.length);
+      await check(
+        () =>
+          byId(Learn.strand(Learn.here).tray[0].id).lesson === expectedGroup,
+      );
+    }),
+);
+test("pausing a plan is committed only on successful storage", opts, () =>
+  lesson(async ({ p, check, wait, say, idle, click, decide }) => {
+    await decide({ plan: "一天一次" });
+    await say("继续练习", "#learnGoal");
+    await idle();
+    await click("plan");
+    await click("saveIdea");
+    await wait(() => !modal.open);
+    await click("history");
+    await p.evaluate(() => (window.fullDisk = true));
+    await click("togglePlan");
+    await wait(() => !!Learn.faults.size);
+    await check(() => Learn.activePlan(Learn.here)?.text === "一天一次");
+    await p.evaluate(() => (window.fullDisk = false));
+    await click("togglePlan");
+    await wait(() => !Learn.activePlan(Learn.here) && !Learn.faults.size);
+  }),
+);

@@ -217,18 +217,25 @@
   ) {
     const plan = fieldName === "plans";
     const proposing = !!(proposal && item && source !== item.source);
+    const originClass = L.here?.id === classId ? L.here : null;
+    const group =
+      item?.group ??
+      (originClass &&
+        (L.turn(originClass, source)?.group ?? originClass.group));
     edited = {
       teacher,
       fieldName,
       item,
       source: source || item?.source || "",
       classId: item?.classId || classId,
+      group,
+      goal: item?.goal ?? (originClass ? L.goalAt(originClass, group) : ""),
     };
     const origin = L.catalog.find((s) => s.id === edited.classId);
     dialog(
       plan ? "学习计划" : "这位老师的长期记忆",
       `<small>${esc(L.mentorName(teacher))} · ${plan ? "只在这项练习中使用，可随时暂停" : "保留后会在这位老师的其他课堂使用。修改或删除后将停用含旧记忆的临时会话。"}</small>
-     ${origin ? `<small>来源 · ${brief(L.title(origin))} ${fmt(item?.at || origin.updated, true)}</small>` : ""}
+     ${origin ? `<small>来源 · ${brief(edited.goal || L.goalAt(origin, group) || "声音练习")}${group ? " · 第 " + esc(group) + " 组" : ""} ${fmt(item?.at || origin.updated, true)}</small>` : ""}
      ${proposing ? `<details><summary>已保存的版本 · 保存后会更新</summary><p>${esc(item.text)}</p></details>` : ""}
      ${field("ideaText", plan ? "想怎么继续？" : "希望老师记住什么？", proposing ? proposal : item?.text || proposal, "", 3000, 5)}`,
       (item ? link("deleteIdea", "删除", "Trash2") : "") +
@@ -432,20 +439,15 @@
         return;
       case "memory":
       case "plan": {
+        const turn = L.turn(c, id);
         const fieldName = op === "memory" ? "memories" : "plans",
           item =
             op === "plan"
-              ? L.planFor(c)
+              ? L.planFor(c, turn?.group)
               : profile(c.teacher)?.memories.find(
                   (m) => m.classId === c.id && m.source === id,
                 );
-        return editIdea(
-          c.teacher,
-          fieldName,
-          item,
-          L.turn(c, id)?.advice?.[op],
-          id,
-        );
+        return editIdea(c.teacher, fieldName, item, turn?.advice?.[op], id);
       }
       case "newMemory":
       case "editMemory":
@@ -478,8 +480,11 @@
             L.switchTo(L.here, teacher);
           return;
         }
-        item.paused = !item.paused;
-        L.store();
+        const plans = L.profile(teacher).plans.map((plan) =>
+          plan.id === id ? { ...plan, paused: !plan.paused } : plan,
+        );
+        if (!(await L.saveIdeas(teacher, "plans", plans)))
+          throw Error("未能更新计划，请重试。");
         render();
         return;
       }
@@ -487,10 +492,11 @@
       case "deleteIdea": {
         const text = read("ideaText");
         if (op === "saveIdea" && !text) throw Error("请先写点内容");
-        const { teacher, fieldName, item, source, classId } = edited;
+        const { teacher, fieldName, item, source, classId, group, goal } =
+          edited;
         if (
           !(await L.storeIdea(
-            { id: classId, teacher, group: c?.group, goal: c ? L.goal(c) : "" },
+            { id: classId, teacher, group, goal },
             fieldName,
             op === "saveIdea" ? text : "",
             item?.id,

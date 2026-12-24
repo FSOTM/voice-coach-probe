@@ -196,10 +196,11 @@ async function startMic() {
   starting = true;
   const ticket = guideTicket();
   const classroom = Learn.capture();
+  const lesson = activeRecordingLesson();
   stop();
   try {
     await invoke("record_start", { device: prefs.mic });
-    recorder = { lesson: activeRecordingLesson(), ticket, classroom };
+    recorder = { lesson, ticket, classroom };
     render();
     const signal = new Float32Array(220);
     recorder.timer = setInterval(async () => {

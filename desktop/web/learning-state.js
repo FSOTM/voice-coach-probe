@@ -42,6 +42,11 @@ const Learn = (() => {
     task: (c) => L.turn(c, L.strand(c).task),
     key: (t) => [t.id, t.from, t.to].join("/"),
     goal: (c) => (c.owner && c.owner !== c.teacher ? "" : c.goal),
+    goalAt: (c, group) => {
+      if (group === (c.group || 1)) return L.goal(c);
+      const old = c.pastGoals?.[group];
+      return old && (!old.owner || old.owner === c.teacher) ? old.goal : "";
+    },
     material: (c) => (c.owner && c.owner !== c.teacher ? "" : c.material),
     title: (c) =>
       L.goal(c) ||
@@ -99,6 +104,12 @@ const Learn = (() => {
   const summary = (c) => ({
     id: c.id,
     goal: L.goal(c),
+    group: c.group,
+    pastGoals: Object.fromEntries(
+      Object.entries(c.pastGoals || {}).filter(
+        ([, old]) => !old.owner || old.owner === c.teacher,
+      ),
+    ),
     closed: c.closed,
     teacher: c.teacher,
     count: c.takes.length,
@@ -284,6 +295,7 @@ const Learn = (() => {
   };
   L.retarget = (c, goal, material) => {
     if (goal === L.goal(c) && material === L.material(c)) return;
+    (c.pastGoals ??= {})[c.group] = { goal: c.goal, owner: c.owner };
     if (c.owner && c.owner !== c.teacher) c.owner = c.teacher;
     c.rev++;
     c.group++;

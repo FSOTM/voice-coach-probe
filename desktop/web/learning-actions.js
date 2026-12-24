@@ -352,7 +352,12 @@
         }
         return;
       case "import":
-        L.fileChoice = { ref: id === "ref", c, rev: c?.rev };
+        L.fileChoice = {
+          ref: id === "ref",
+          c,
+          rev: c?.rev,
+          lesson: recordingLessonFor(c),
+        };
         modal.close();
         $("lessonFile").value = "";
         $("lessonFile").click();
@@ -608,7 +613,7 @@
     files,
     choice = { c: L.current(), rev: L.current()?.rev, ref: false },
   ) => {
-    const { c, rev, ref } = choice;
+    const { c, rev, ref, lesson = recordingLessonFor(c) } = choice;
     let first = null;
     for (const f of files) {
       const tmp = { id: L.uid(), blob: f };
@@ -618,7 +623,7 @@
       stats.delete(tmp.id);
       const { item } = await persist(f, {
         id: "",
-        lesson: c ? "learn-" + c.id : "free",
+        lesson,
         source: "导入",
         time: Date.now(),
         name: f.name.replace(/\.[^.]+$/, "") || "导入音频",
