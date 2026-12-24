@@ -165,9 +165,11 @@ const Learn = (() => {
     writes = writes.then(async () => {
       try {
         // Snapshot the shared desk only at the head of the queue. A pending
-        // memory or plan must never be visible to another save or model turn.
+        // teacher, memory or plan cannot appear in another save or model turn.
         let desk = L.desk;
-        if (change) {
+        if (change?.newTeacher) {
+          desk = { ...desk, custom: [change.newTeacher, ...desk.custom] };
+        } else if (change) {
           const { teacher, field, list } = change;
           const profiles = { ...desk.profiles };
           profiles[teacher] = { ...profiles[teacher], [field]: list };
@@ -175,7 +177,9 @@ const Learn = (() => {
         }
         const data = snapshot || JSON.stringify(desk);
         await invoke("learning_save", { desk: !c, data });
-        if (change) L.desk.profiles[change.teacher][change.field] = change.list;
+        if (change?.newTeacher) L.desk.custom = desk.custom;
+        else if (change)
+          L.desk.profiles[change.teacher][change.field] = change.list;
         L.faults.delete(key);
         return true;
       } catch {

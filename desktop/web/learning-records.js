@@ -254,6 +254,29 @@
     }
     throw Error("没有找到该计划");
   }
+  let creating = false;
+  // The application reuses one dialog. Escape may dismiss this editor while
+  // a write is in flight, and a new editor can use the very same field IDs.
+  async function saveEditor(write, failure) {
+    const body = modal.querySelector(".dbody"),
+      foot = modal.querySelector(".dfoot");
+    const current = () => modal.open && body.isConnected;
+    body.inert = foot.inert = true;
+    try {
+      if (!(await write())) throw Error(failure);
+      if (current()) return true;
+      if (page === "learn" && !modal.open) render();
+      else if ($("vlPeople")) $("vlPeople").innerHTML = people();
+      notify("上一项更改已保存");
+      return false;
+    } catch (error) {
+      if (current()) throw error;
+      notify("上一项更改未能保存");
+      return false;
+    } finally {
+      body.inert = foot.inert = false;
+    }
+  }
   L.manage = async (op, id) => {
     const c = L.here,
       s = c && L.strand(c);
@@ -296,6 +319,7 @@
         $("pagesEditor").lastElementChild.querySelector("input").focus();
         return;
       case "createNow": {
+        if (creating) throw Error("正在保存上一位老师，请稍候");
         const g = L.normalize({
           name: read("mentorName"),
           focus: read("mentorFocus"),
@@ -316,12 +340,19 @@
         )
           throw Error("已经有同名老师了，请换个名字。");
         g.id = L.uid();
-        L.desk.custom.unshift(g);
-        if (!(await L.store())) {
-          L.desk.custom = L.desk.custom.filter((t) => t !== g);
-          throw Error("预设保存失败");
+        creating = true;
+        try {
+          if (
+            await saveEditor(
+              () => L.store(null, { newTeacher: g }),
+              "预设保存失败",
+            )
+          )
+            return choose(g.id);
+        } finally {
+          creating = false;
         }
-        return choose(g.id);
+        return;
       }
       case "usePage": {
         const g = L.getTeacher(which),
@@ -510,15 +541,19 @@
           goalOwner,
         } = edited;
         if (
-          !(await L.storeIdea(
-            { id: classId, teacher, group, goal, goalOwner },
-            fieldName,
-            op === "saveIdea" ? text : "",
-            item?.id,
-            source,
+          !(await saveEditor(
+            () =>
+              L.storeIdea(
+                { id: classId, teacher, group, goal, goalOwner },
+                fieldName,
+                op === "saveIdea" ? text : "",
+                item?.id,
+                source,
+              ),
+            "未能保存",
           ))
         )
-          throw Error("未能保存");
+          return;
         modal.close();
         render();
         notify(op === "saveIdea" ? "已保存" : "已移除");

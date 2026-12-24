@@ -4194,3 +4194,73 @@ for (const action of ["discard", "failure", "keep draft"]) {
       }),
   );
 }
+
+for (const kind of [
+  "plan",
+  "memory",
+  "failed memory",
+  "teacher",
+  "failed teacher",
+]) {
+  test("late editor save preserves the next dialog: " + kind, opts, () =>
+    lesson(async ({ p, click, say, wait, decide, idle, check }) => {
+      await decide({ plan: "先回听", memory: "记住这一句" });
+      await say("我要先练一遍", "#learnGoal");
+      await idle();
+      const teacher = kind.endsWith("teacher");
+      if (teacher) {
+        await click("mentors");
+        await click("createTeacher");
+        await p.fill("#mentorName", "第一位老师");
+        await p.fill("#mentorFocus", "测试方向");
+        await p.fill("#mentorMethod", "先提问再示范");
+      } else await click(kind === "plan" ? "plan" : "memory");
+      await p.evaluate(async (fail) => {
+        await Learn.store();
+        const raw = window.__TAURI__.core.invoke;
+        window.__TAURI__.core.invoke = async (cmd, body) => {
+          if (cmd === "learning_save" && body.desk && !window.finishSave) {
+            await new Promise((done) => (window.finishSave = done));
+            if (fail) throw Error("test disk full");
+          }
+          return raw(cmd, body);
+        };
+      }, kind.startsWith("failed"));
+      await click(teacher ? "createNow" : "saveIdea");
+      await wait(() => !!window.finishSave);
+      if (teacher)
+        await check(
+          () => !Learn.teachers().some((t) => t.name === "第一位老师"),
+        );
+      await p.keyboard.press("Escape");
+      await click(teacher ? "createTeacher" : "edit");
+      const field = teacher ? "#mentorName" : "#vlGoal";
+      await p.fill(field, "第二次输入保留");
+      await p.evaluate(async () => {
+        finishSave();
+        await Learn.store();
+      });
+      await check(
+        () => modal.open && !$("error").textContent && !Learn.savingIdea,
+      );
+      assert.equal(await p.inputValue(field), "第二次输入保留");
+      if (teacher) {
+        await check(() => Learn.screen === "mentors");
+        assert.equal(
+          await p.evaluate(
+            () =>
+              Learn.desk.custom.some((t) => t.name === "第一位老师") &&
+              sessionStorage.desk.includes("第一位老师"),
+          ),
+          kind === "teacher",
+        );
+      } else if (kind === "plan")
+        await check(() => Learn.activePlan(Learn.here)?.text === "先回听");
+      else
+        assert.equal(
+          await p.evaluate(() => Learn.getMemory(Learn.here.teacher).length),
+          kind === "memory" ? 1 : 0,
+        );
+    }),
+  );
+}
