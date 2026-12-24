@@ -221,12 +221,14 @@
       .map((x) => x.p);
   };
   L.getMemory = (id) => L.desk.profiles[id]?.memories || [];
-  L.planFor = (c, group = c.group) =>
-    L.desk.profiles[c.teacher]?.plans.find(
+  L.planFor = (c, group = c.group) => {
+    const s = L.strand(c);
+    const link = group === c.group ? s.planId : s.pastPlanIds?.[group];
+    return L.desk.profiles[c.teacher]?.plans.find(
       (p) =>
-        (group === c.group && p.id === L.strand(c).planId) ||
-        (p.classId === c.id && p.group === group),
+        (link && p.id === link) || (p.classId === c.id && p.group === group),
     );
+  };
   L.activePlan = (c) => {
     const plan = L.planFor(c);
     return plan?.paused ? null : plan;

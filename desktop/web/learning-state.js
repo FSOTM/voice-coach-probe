@@ -364,6 +364,9 @@ const Learn = (() => {
       Object.assign(s, fresh(), { draft: s.draft });
       delete s.suggestion;
       delete s.comparison;
+      // A plan used to start this class belongs to a different class.
+      // Keep its link for the old group's history, never for the next turn.
+      if (s.planId) (s.pastPlanIds ??= {})[c.group - 1] = s.planId;
       delete s.planId;
       L.clearEdit(s);
     }

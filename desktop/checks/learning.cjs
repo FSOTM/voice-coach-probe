@@ -4564,3 +4564,59 @@ test(
       );
     }),
 );
+
+test(
+  "after a new goal, history still edits the inherited plan without activating it for the new group",
+  opts,
+  () =>
+    lesson(async ({ p, click, check, decide, say, wait, idle }) => {
+      await decide({ plan: "最初的计划" });
+      await say("一起学听辨", "#learnGoal");
+      await idle();
+      await click("plan");
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      const original = await p.evaluate(() => Learn.activePlan(Learn.here).id);
+      await click("history");
+      await click("nextPlan");
+      await decide({ plan: "按新课反馈调整" });
+      await say("接下来怎么做");
+      await idle();
+      const id = await p.evaluate(() => Learn.visible(Learn.here).id);
+      await click("plan");
+      await p.fill("#ideaText", "我保存的调整版");
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      await check(
+        () => Learn.activePlan(Learn.here)?.text === "我保存的调整版",
+      );
+      await click("edit");
+      await p.fill("#vlGoal", "换练另一个目标");
+      await click("retarget");
+      await p.evaluate(() => Learn.store());
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await check(() => !Learn.activePlan(Learn.here));
+      await click("log");
+      await click("plan", id);
+      const savedText = await p.inputValue("#ideaText");
+      await p.fill("#ideaText", "最终修改版");
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      const plans = await p.evaluate(
+        () => Learn.profile(Learn.here.teacher).plans,
+      );
+      assert.equal(plans.length, 1);
+      assert.equal(plans[0].id, original);
+      assert.equal(savedText, "我保存的调整版");
+      assert.equal(plans[0].text, "最终修改版");
+      await say("请给我新目标的建议");
+      await idle();
+      await check(
+        () =>
+          !Learn.activePlan(Learn.here) &&
+          !calls[0].lesson.turn.plan &&
+          !JSON.stringify(calls[0]).includes("最终修改版"),
+      );
+    }),
+);
