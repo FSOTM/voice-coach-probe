@@ -224,6 +224,13 @@
     !starting &&
     !pendingLessons.size &&
     inView();
+  // Drafts and dialogs suspend an individual attempt, not the grant. An
+  // explicit pause, teacher switch or expired scope cannot pass this check.
+  L.deferred = (auto) =>
+    auto.ticket !== ticket &&
+    auto.grant === grant &&
+    live(auto.c) &&
+    matches(auto.task, grant);
   async function deliver(t, snap, fromPhone, now) {
     const { c, rev, teacher, ticket: token } = snap;
     if (
@@ -285,7 +292,14 @@
         (!fromPhone || grant.marker) &&
         matches(task, grant)
       ) {
-        const automatic = { c, phone: fromPhone, origin, ticket: token, task };
+        const automatic = {
+          c,
+          phone: fromPhone,
+          origin,
+          ticket: token,
+          task,
+          grant,
+        };
         renew();
         await L.submit(task, automatic);
         if (ticket === token) L.suspendTicket();

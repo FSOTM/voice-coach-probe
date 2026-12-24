@@ -350,10 +350,12 @@
     L.retrySingle = null;
     if (mode !== "once") c.log.push(entry);
     const draft = s.draft;
+    const clearSelection = () => {
+      s.tray = s.tray.filter((t) => !selected.some((v) => v.key === t.key));
+    };
     // A private retry owns its earlier snapshot, never the current composer.
     if (!job.retry && draft.trim() === entry.student) L.setDraft(s, "");
-    if (mode === "once" && !job.retry)
-      s.tray = s.tray.filter((t) => !selected.some((v) => v.key === t.key));
+    if (mode === "once" && !job.retry) clearSelection();
     s.notice = "";
     modal.close();
     L.stopClip();
@@ -380,15 +382,24 @@
         !valid(job) ||
         job.forgotten ||
         !L.showing(c) ||
-        modal.open ||
-        (automatic && !L.canSubmit(automatic)) ||
         (mode !== "once" && ctx !== activeFor(c, c.teacher))
       )
+        throw Error(abortMessage(job));
+      if (automatic && L.deferred(automatic)) {
+        entry.uploaded = [];
+        entry.status = "cancelled";
+        if (!automatic.phone) clearSelection();
+        s.notice = entry.error = automatic.phone
+          ? "本次未提交，录音仍在收件区。"
+          : "本次未提交，可以从课堂记录选用这遍录音。";
+        return;
+      }
+      if (modal.open || (automatic && !L.canSubmit(automatic)))
         throw Error(abortMessage(job));
       entry.status = "sending";
       job.sent = true;
       if (selected.length && mode !== "metrics" && mode !== "once")
-        s.tray = s.tray.filter((t) => !selected.some((v) => v.key === t.key));
+        clearSelection();
       const pending = invoke("coach_ask", packet);
       render();
       const result = await pending;

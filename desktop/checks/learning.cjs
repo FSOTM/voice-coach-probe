@@ -3846,3 +3846,109 @@ test(
       );
     }),
 );
+
+for (const during of ["history", "draft", "fast return"]) {
+  test(
+    "an interruption during phone preparation only defers the current take: " +
+      during,
+    opts,
+    () =>
+      lesson(async ({ p, click, say, idle, check, wait }) => {
+        await say("试一下", "#learnGoal");
+        await idle();
+        await click("auto");
+        await click("enable", "phone");
+        await wait(() => Learn.armed(Learn.here));
+        await p.waitForTimeout(30);
+        await p.evaluate(async () => {
+          const raw = window.__TAURI__.core.invoke;
+          window.__TAURI__.core.invoke = async (cmd, args) => {
+            if (cmd === "guide_ready" && !window.resumeCheck)
+              await new Promise((done) => (window.resumeCheck = done));
+            return raw(cmd, args);
+          };
+          window.heldTake = feed();
+          await sync();
+        });
+        await wait(() => !!window.resumeCheck);
+        if (during === "draft") await p.fill("#studentText", "先等等");
+        else await click("log");
+        if (during === "fast return") await p.keyboard.press("Escape");
+        await p.evaluate(() => resumeCheck());
+        await idle();
+        await check(
+          () =>
+            Learn.newest === heldTake &&
+            calls.length === 1 &&
+            !Learn.strand(Learn.here).tray.length &&
+            Learn.enabled(Learn.here) &&
+            !Learn.here.log.at(-1).uploaded.length,
+        );
+        if (during === "draft") await p.fill("#studentText", "");
+        if (during === "history") await p.keyboard.press("Escape");
+        await wait(() => Learn.armed(Learn.here));
+        await p.waitForTimeout(30);
+        await p.evaluate(async () => {
+          window.nextTake = feed();
+          await sync();
+        });
+        await wait(() => calls.length === 2 && !Learn.busy);
+        await check(
+          () =>
+            calls[0].session.key === calls[1].session.key &&
+            Learn.desk.inbox.includes(heldTake) &&
+            Learn.visible(Learn.here).clips[0].id === nextTake,
+        );
+      }),
+  );
+}
+
+test(
+  "a deferred computer recording stays in the log and never blocks the next automatic take",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, idle, check, wait }) => {
+      await say("听听这个", "#learnGoal");
+      await idle();
+      await click("auto");
+      await click("enable", "computer");
+      await wait(() => Learn.armed(Learn.here));
+      await p.evaluate(() => {
+        const raw = window.__TAURI__.core.invoke;
+        window.__TAURI__.core.invoke = async (cmd, args) => {
+          if (cmd === "guide_ready" && !window.resumeMic)
+            await new Promise((done) => (window.resumeMic = done));
+          return raw(cmd, args);
+        };
+      });
+      const record = async () => {
+        await click("mic");
+        await wait(() => !!recorder);
+        await p.click("[data-action=record]");
+      };
+      await record();
+      await wait(() => !!window.resumeMic);
+      await click("log");
+      await p.evaluate(() => resumeMic());
+      await idle();
+      await check(
+        () =>
+          calls.length === 1 &&
+          Learn.attempts(Learn.here).length === 1 &&
+          !Learn.strand(Learn.here).tray.length &&
+          Learn.here.log.at(-1).clips[0].id ===
+            Learn.attempts(Learn.here)[0].id,
+      );
+      await p.keyboard.press("Escape");
+      await wait(() => Learn.armed(Learn.here));
+      await record();
+      await idle();
+      await check(
+        () =>
+          calls.length === 2 &&
+          calls[1].guidedSource === "mic" &&
+          Learn.visible(Learn.here).clips[0].id ===
+            Learn.attempts(Learn.here)[1].id,
+      );
+    }),
+);
