@@ -247,17 +247,14 @@
       : job.ctx
         ? "老师仍能使用本会话已经收到的材料。取消后续发送不会撤回旧内容。"
         : "新会话只用下方内容衔接，不会自动重传旧音频。";
-    const list = job.available
-      .map((t, i) => {
-        return `<p>${esc(t.slot)} · ${esc(L.fileName(t))} · ${esc(L.range(t))}<br><strong>${esc(turn.available[i].source)}</strong></p>`;
+    const list = L.ordered(job.playback || job.available)
+      .map((t) => {
+        const track = turn.available.find((v) => v.slot === t.slot);
+        const usage = track
+          ? `<strong>${esc(track.source)}</strong>`
+          : "只在本机课件中回听，不发送原音或测量。";
+        return `<p>${esc(t.slot)} · ${esc(L.fileName(t))} · ${esc(L.range(t))}<br>${usage}</p>`;
       })
-      .join("");
-    const local = (job.playback || [])
-      .filter((t) => !job.available.some((x) => x.slot === t.slot))
-      .map(
-        (t) =>
-          `<p>${esc(t.slot)} · ${esc(L.fileName(t))} · ${esc(L.range(t))}<br>只在本机课件中回听，不发送原音或测量。</p>`,
-      )
       .join("");
     const modes = Object.entries(choices)
       .map(([id, name]) =>
@@ -276,7 +273,7 @@
    <div class="vl-chips">${modes}</div>
    <p>${context}</p>
    <p>${esc(student)}</p>
-   ${list || "<p>本轮没有新附音频。</p>"}${local}
+   ${job.available.length ? "" : "<p>本轮没有新附音频。</p>"}${list}
    ${mode === "metrics" ? "<p>只查询所选片段的测量。不附新原音，测量不可用时不会发送。</p>" : ""}
    <details><summary>展开本轮文字与已选老师的资料</summary><pre>${scopeText(job.lesson)}</pre></details>
    <small>使用 WSL 中已登录的 Codex，可能消耗账户额度。原音发送范围与选区一致。测量由本机计算，老师可以按需查询。</small>
@@ -402,6 +399,7 @@
   }
   let blind;
   function audition(c) {
+    L.stopClip();
     const clips = L.localClips(c).slice();
     if (clips.length !== 2) throw Error("请先选两条声音。");
     if (crypto.getRandomValues(new Uint8Array(1))[0] % 2) clips.reverse();
@@ -533,15 +531,10 @@
         return use(byId(id), op === "takeAsRef");
       case "play": {
         const clip = clipList(id, c);
-        return L.play([clip], { key: L.key(clip) });
+        return L.playTracks([clip]);
       }
       case "compare":
-        return L.play(
-          L.localClips(c)
-            .slice()
-            .sort((a, b) => a.slot.localeCompare(b.slot)),
-          { key: "compare" },
-        );
+        return L.playTracks(L.localClips(c));
       case "range":
         if (L.pendingEntry(c) || L.solo) return;
         return segment(c, clipList(id, c));
@@ -560,6 +553,7 @@
         return;
       }
       case "remove":
+        L.stopClip();
         L.disarm();
         s.tray = s.tray.filter((t) => t.slot !== id);
         c.rev++;

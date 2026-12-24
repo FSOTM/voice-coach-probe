@@ -486,14 +486,48 @@
   min-width: 0;
 }
 .vl-track {
+  display: block;
   border-radius: 12px;
   font-size: 13px;
   background: var(--pale);
   color: var(--primary);
-  padding: 10px 11px;
+  padding: 7px 11px;
   flex: 1;
   min-width: 0;
-  gap: 9px;
+}
+.vl-track-name,
+.vl-track-wave {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+.vl-track-name {
+  line-height: 1.5;
+  font-weight: 600;
+}
+.vl-track-name .clip {
+  flex: 1;
+  color: var(--dim);
+  font-weight: 400;
+}
+.vl-track-wave {
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.vl-track-wave .play-icon {
+  display: flex;
+}
+.vl-track-wave > span:last-child {
+  max-width: 70%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.vl-now {
+  display: none;
+}
+.vl-track[aria-pressed="true"] .vl-now {
+  display: inline;
 }
 .vl-track canvas {
   flex: 1;
@@ -501,9 +535,20 @@
   min-width: 30px;
   height: 26px;
 }
-.vl-track:hover,
-.vl-track[aria-pressed="true"] {
+.vl-track:hover {
   box-shadow: inset 0 0 0 1px var(--primary);
+}
+.vl-track[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--primary) 14%, var(--card));
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+[data-action="learn-listenTake"][aria-pressed="true"] {
+  color: var(--primary);
+  background: var(--pale);
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+[data-action="learn-listenTake"][aria-pressed="true"]::after {
+  content: "播放中";
 }
 .vl-meta {
   justify-content: space-between;

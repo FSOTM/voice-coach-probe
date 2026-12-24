@@ -775,6 +775,207 @@ test("one-off answer cannot surface after leaving a classroom", opts, () =>
 );
 
 test(
+  "track order matches alternating playback and highlights only the currently audible slot",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, check }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general", goal: "对比两段" });
+        const t = items.find((v) => v.source === "手机");
+        Learn.pickClip(c, { ...Learn.clip(t), to: 0.6 });
+        Learn.pickClip(c, { ...Learn.clip(t, true), to: 0.85 });
+        render();
+        const start = AudioBufferSourceNode.prototype.start;
+        window.playEvents = [];
+        AudioBufferSourceNode.prototype.start = function (...args) {
+          start.apply(this, args);
+          queueMicrotask(() => {
+            const playing = document.querySelectorAll(
+              '.vl-track[aria-pressed="true"]',
+            );
+            playEvents.push([
+              args[2],
+              Array.from(playing, (el) => el.dataset.id).join(),
+            ]);
+          });
+        };
+      });
+      await click("compare");
+      await wait(() => playEvents.length === 2 && !Learn.playing);
+      assert.deepEqual(await p.evaluate(() => playEvents), [
+        [0.85, "A"],
+        [0.6, "B"],
+      ]);
+      await check(
+        () => !document.querySelector('.vl-track[aria-pressed="true"]'),
+      );
+      await check(
+        () =>
+          Array.from(
+            document.querySelectorAll(".vl-track"),
+            (el) => el.dataset.id,
+          ).join() === "A,B",
+      );
+      await click("blind");
+      await click("blindPlay", "pair");
+      await wait(() => playEvents.length === 4);
+      await check(
+        () => playEvents.slice(2).every(([, slot]) => !slot) && !calls.length,
+      );
+    }),
+);
+
+test(
+  "track highlighting distinguishes equal selections, stops on demand and follows the summary pair",
+  opts,
+  () =>
+    lesson(async ({ p, check, click, wait }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general", goal: "听开头" });
+        const t = items.find((t) => t.source === "手机");
+        Learn.pickClip(c, { ...Learn.clip(t), to: 1.1 });
+        Learn.pickClip(c, { ...Learn.clip(t, true), to: 1.1 });
+        render();
+      });
+      await click("compare");
+      await wait(() =>
+        document.querySelector('.vl-track[aria-pressed="true"]'),
+      );
+      assert.deepEqual(
+        await p
+          .locator(".vl-track")
+          .evaluateAll((rows) =>
+            rows.map((n) => n.getAttribute("aria-pressed")),
+          ),
+        ["true", "false"],
+      );
+      await p.getByRole("button", { name: "停止对比" }).click();
+      await check(
+        () =>
+          !Learn.playing &&
+          !document.querySelector('.vl-track[aria-pressed="true"]'),
+      );
+      await p.evaluate(() => {
+        const c = Learn.current();
+        Learn.pickClip(c, {
+          ...Learn.clip(items.find((t) => t.source === "电脑")),
+          to: 1,
+        });
+        render();
+      });
+      await click("finish");
+      await click("replay");
+      await wait(() =>
+        document
+          .querySelector('[data-action=learn-listenTake][aria-pressed="true"]')
+          ?.textContent.includes("第 1 遍"),
+      );
+      await wait(() =>
+        document
+          .querySelector('[data-action=learn-listenTake][aria-pressed="true"]')
+          ?.textContent.includes("第 2 遍"),
+      );
+      await click("replay");
+      await check(
+        () =>
+          !Learn.playing &&
+          !document.querySelector(
+            '[data-action=learn-listenTake][aria-pressed="true"]',
+          ),
+      );
+    }),
+);
+
+test(
+  "track identity survives a text reply after reload including a retained reference",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, decide, wait, idle, check }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general", goal: "先后听" });
+        const take = items.find((t) => t.source === "手机");
+        const reference = items.find((t) => t.source === "电脑");
+        Learn.pickClip(c, Learn.clip(take));
+        Learn.pickClip(c, Learn.clip(reference, true));
+        render();
+      });
+      await decide({ action: "compare" });
+      await click("send");
+      await idle();
+      const visible = () =>
+        p
+          .locator(".vl-track")
+          .evaluateAll((nodes) =>
+            nodes.map((n) => [
+              n.dataset.id,
+              n.querySelector("canvas").dataset.wave,
+            ]),
+          );
+      const trackIds = await visible();
+      assert.deepEqual(
+        trackIds.map(([slot]) => slot),
+        ["A", "B"],
+      );
+      assert.match(await p.locator(".vl-track").last().innerText(), /第 1 遍/);
+      await check(() => calls[0].lesson.turn.attached.join() === "B,A");
+      await click("log");
+      const past = await p
+        .locator("dialog [data-action=learn-pastAudio]")
+        .allInnerTexts();
+      assert.deepEqual(
+        past.map((text) => text.trim()[0]),
+        ["A", "B"],
+      );
+      await p.getByRole("dialog").locator('[data-action="close"]').click();
+      await p.reload();
+      await wait(() => window.report?.ready);
+      assert.deepEqual(await visible(), trackIds);
+      await decide({ action: "finish" });
+      await say("先只回复我一个重点");
+      await idle();
+      assert.deepEqual(await visible(), trackIds);
+      await check(
+        () =>
+          !calls[0].lengths.length && !calls[0].lesson.turn.available.length,
+      );
+    }),
+);
+
+test(
+  "track labels keep both attempts in order across restart without reordering the model packet",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, idle, decide, wait, check }) => {
+      await say("这句怎么读更有层次", "#learnGoal");
+      await idle();
+      for (let i = 0; i < 2; i++) {
+        await click("mic");
+        await wait(() => !!recorder);
+        await p.click("[data-action=record]");
+        await idle();
+        await decide({ action: "compare" });
+        await click("send");
+        await idle();
+      }
+      const order = () => p.locator(".vl-track").allInnerTexts();
+      const before = await order();
+      assert.match(before[0], /A[\s\S]*第 1 遍/);
+      assert.match(before[1], /B[\s\S]*第 2 遍/);
+      await check(
+        () =>
+          calls[2].lesson.turn.attached.join() === "B" &&
+          calls[2].lengths.length === 1,
+      );
+      await p.reload();
+      await wait(() => window.report?.ready);
+      await say("不传录音，只讲停顿");
+      await idle();
+      assert.deepEqual(await order(), before);
+      await check(() => !calls[0].lengths.length);
+    }),
+);
+
+test(
   "student materials, selected waveform, blind playback and no uploads from a local tool",
   opts,
   () =>

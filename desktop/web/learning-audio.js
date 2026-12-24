@@ -40,20 +40,36 @@
         " – " +
         (clip.to == null ? "结尾" : Number(clip.to.toFixed(6)) + " 秒");
   L.fileName = (clip) => byId(clip.id)?.name || "原音不在录音库";
-  L.localClips = (c) => {
+  // Slots describe the listener's A/B controls, not the order in which
+  // attachments were selected or sent. Never sort the packet or log in place.
+  L.ordered = (list) =>
+    list.slice().sort((a, b) => a.slot.localeCompare(b.slot));
+  L.trackKey = (t) => t.slot + "/" + L.key(t);
+  L.localClips = (c) => L.ordered(localSelection(c));
+  function localSelection(c) {
     const pending = L.pendingEntry(c);
     if (pending) return pending.clips;
     if (L.solo) return L.solo.clips;
-    const s = L.strand(c),
-      last = L.visible(c),
-      task = L.task(c);
+    const s = L.strand(c);
     if (s.tray.length) return s.tray;
-    const source = last?.clips.length ? last : task;
-    if (source?.group === c.group && source.clips.length) return source.clips;
+    const last = L.visible(c);
+    if (last?.group === c.group && last.clips.length) return last.clips;
+    // A cold text-only turn has no model tracks. Keep the last local
+    // comparison (including a reference or trim) without attaching it.
+    const board = L.boardTurn(c);
+    if (board?.group === c.group && board.clips.length) return board.clips;
+    const prior = c.log.findLast(
+      (e) =>
+        e.teacher === c.teacher &&
+        e.group === c.group &&
+        (e.status === "done" || e.adopted) &&
+        e.clips.length,
+    );
+    if (prior) return prior.clips;
     return L.attempts(c)
       .slice(-2)
       .map((t, i, list) => ({ ...t, slot: i === list.length - 1 ? "B" : "A" }));
-  };
+  }
   async function decodeClip(clip) {
     const item = byId(clip.id);
     if (!item) throw Error("找不到原音。可以改用其他录音或只发文字。");
@@ -147,15 +163,31 @@
   let audioContext,
     player,
     volume,
+    sounding = "",
     serial = 0;
-  function updateButtons() {
-    for (const el of document.querySelectorAll("[data-clip-key]")) {
-      const on = el.dataset.clipKey === L.playing;
+  L.refreshPlayback = () => {
+    for (const el of document.querySelectorAll(
+      "[data-clip-key], [data-action=learn-listenTake]",
+    )) {
+      const on = (el.dataset.clipKey ?? el.dataset.id) === sounding;
       el.setAttribute("aria-pressed", String(on));
       const glyph = el.querySelector(".play-icon");
-      if (glyph) glyph.innerHTML = icon(on ? "Pause" : "Play", 14, true);
+      if (glyph) glyph.innerHTML = icon(on ? "Square" : "Play", 14, true);
     }
-  }
+    for (const compare of document.querySelectorAll(
+      "[data-action=learn-compare], [data-action=learn-replay]",
+    )) {
+      const primary = compare.dataset.action === "learn-compare";
+      const active = L.playing === (primary ? "compare" : "pair");
+      const label = active ? "停止对比" : primary ? "交替回听" : "交替听";
+      compare.innerHTML = icon(active ? "Square" : "Headphones", 16) + label;
+      compare.title = primary && !active ? "先听 A，再听 B" : label;
+    }
+  };
+  L.playTracks = (list) => {
+    const cues = list.map(L.trackKey);
+    return L.play(list, { key: list.length > 1 ? "compare" : cues[0], cues });
+  };
   L.stopClip = () => {
     serial++;
     if (player) {
@@ -168,12 +200,12 @@
       volume.disconnect();
       volume = null;
     }
-    L.playing = "";
-    updateButtons();
+    L.playing = sounding = "";
+    L.refreshPlayback();
   };
   L.play = async (list, opts = {}) => {
     if (!list.length || recorder || starting) return;
-    const same = L.playing === opts.key && opts.key;
+    const same = opts.key && (L.playing === opts.key || sounding === opts.key);
     L.stopClip();
     stop();
     if (same) return;
@@ -207,10 +239,13 @@
         if (serial !== stamp) return;
         player.disconnect();
         player = null;
+        sounding = "";
+        L.refreshPlayback();
         setTimeout(() => next(i + 1), i + 1 < list.length ? 300 : 0);
       };
       L.playing = opts.key || L.key(list[i]);
-      updateButtons();
+      sounding = opts.cues?.[i] ?? L.playing;
+      L.refreshPlayback();
       player.start(0, start, end - start);
     };
     next(0);

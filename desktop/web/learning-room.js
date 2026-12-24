@@ -83,13 +83,31 @@
      <div class="vl-caption">${g?.id === "free" ? "自由练习仅在本机保存" : "点「开始练习」或「还没想好」会把上方文字交给 Codex，可能消耗额度。"} ${link("homeScope", "预览发送范围")}</div>
    </section>`;
   }
+  function trackLabel(c, t) {
+    const take = L.attempts(c).findIndex((item) => item.key === t.key);
+    const role =
+      take >= 0
+        ? "第 " + (take + 1) + " 遍"
+        : t.slot === "A"
+          ? "参考音"
+          : "本次录音";
+    const file = byId(t.id);
+    const source =
+      file && ["手机", "电脑"].includes(file.source)
+        ? file.source + " · " + fmt(file.time, true)
+        : L.fileName(t);
+    return `<span class="vl-track-name"><b>${esc(t.slot)}</b><span>${role}</span><span class="clip">${esc(source)}</span><span class="vl-now">播放中</span></span>`;
+  }
   function tracks(c, list, editable) {
     if (!list.length) return "";
     const readOnly = L.pendingEntry(c) || L.solo;
     return `<div class="vl-sound"><div class="vl-tracks">${list
       .map(
         (t) => `<div class="vl-audio">
-    ${b("play", `<span class="play-icon">${icon("Play", 14, true)}</span><b>${esc(t.slot)}</b><canvas data-wave="${esc(t.id)}" data-local="1" data-from="${esc(t.from)}" data-to="${esc(t.to)}" width="200" height="26"></canvas><span>${t.to == null && !t.from ? esc(byId(t.id) ? dur(byId(t.id)) : "缺失") : esc(L.range(t))}</span>`, "", "vl-track", t.slot, L.fileName(t)).replace("<button ", `<button data-clip-key="${esc(L.key(t))}" `)}
+    <button ${attrs("learn-play", t.slot)} class="vl-track" title="${esc(L.fileName(t))}" data-clip-key="${esc(L.trackKey(t))}" aria-pressed="false">
+      ${trackLabel(c, t)}
+      <span class="vl-track-wave"><span class="play-icon">${icon("Play", 14, true)}</span><canvas data-wave="${esc(t.id)}" data-local="1" data-from="${esc(t.from)}" data-to="${esc(t.to)}" width="200" height="26"></canvas><span>${t.to == null && !t.from ? esc(byId(t.id) ? dur(byId(t.id)) : "缺失") : esc(L.range(t))}</span></span>
+    </button>
     ${readOnly ? "" : ico("range", "SlidersHorizontal", "选取播放与发送片段", t.slot)}${readOnly ? "" : editable ? ico("remove", "X", "取消附带", t.slot) : L.busy || c.teacher === "free" ? "" : ico("attach", "Plus", "附上这一遍", t.slot)}</div>`,
       )
       .join("")}</div>
@@ -220,12 +238,21 @@
         <div class="vl-subject"><h2>独立提问</h2>${b("back", "回到原课堂", "ArrowLeft", "primary")}</div>
         <section class="vl-panel vl-body"><small>这次问答仅在此显示，离开后不保留。${s.tray.length ? "原课堂的待发录音已保留，返回后可检查。" : ""}</small>
         <p class="vl-me">${esc(L.solo.student)}</p>${response(c, L.solo)}
-        ${board(c)}${tracks(c, L.solo.clips, false)}</section></div>`;
+        ${board(c)}${tracks(c, L.localClips(c), false)}</section></div>`;
     if (L.pastBoard) {
       const past = L.pastBoard;
       return `<div class="vl-room"><div class="vl-subject"><h2>回看旧目标课件</h2>${b("leaveBoard", "回到当前练习", "ArrowLeft", "primary")}</div>
         <section class="vl-panel vl-body">${response(c, past)}${board(c)}
-        <div class="vl-chips">${past.clips.map((t) => link("pastAudio", t.slot + " · " + L.range(t), "Play", past.id + "/" + t.slot)).join("")}</div>
+        <div class="vl-chips">${L.ordered(past.clips)
+          .map((t) =>
+            link(
+              "pastAudio",
+              t.slot + " · " + L.range(t),
+              "Play",
+              past.id + "/" + t.slot,
+            ),
+          )
+          .join("")}</div>
         </section></div>`;
     }
     const busy = L.pendingEntry(c);
@@ -321,6 +348,7 @@
     }
     redraw();
     L.syncBoard();
+    L.refreshPlayback();
     if ($("boardHost") && reset) L.showBoard();
   };
 })(Learn);

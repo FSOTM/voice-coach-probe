@@ -133,7 +133,16 @@
     return `<article><small>${fmt(e.at, true)} · ${esc(L.mentorName(e.teacher))} ${esc(states[e.status])}</small>
     <p class="vl-user-line">${esc(e.student)}</p>
     ${!c.closed && ["failed", "interrupted", "cancelled"].includes(e.status) ? link("restoreQuestion", "放回输入框", "Pencil", e.id) : ""}
-    <div class="vl-chips">${e.clips.map((t) => link("pastAudio", t.slot + " · " + L.range(t), "Play", e.id + "/" + t.slot)).join("")}</div>
+    <div class="vl-chips">${L.ordered(e.clips)
+      .map((t) =>
+        link(
+          "pastAudio",
+          t.slot + " · " + L.range(t),
+          "Play",
+          e.id + "/" + t.slot,
+        ),
+      )
+      .join("")}</div>
     ${
       a
         ? `<p>${esc(a.message)}</p><strong>${esc(a.task)}</strong>${a.evidence ? `<p>${esc(a.evidence)}</p>` : ""}
@@ -435,9 +444,11 @@
       }
       case "replay": {
         const list = L.attempts(c),
-          t = list.find((t) => t.key === id);
-        return L.play([t === list[0] ? list.at(-1) : list[0], t], {
+          t = list.find((t) => t.key === id),
+          pair = [t === list[0] ? list.at(-1) : list[0], t];
+        return L.play(pair, {
           key: "pair",
+          cues: pair.map((shot) => shot.key),
         });
       }
       case "chooseBest":
