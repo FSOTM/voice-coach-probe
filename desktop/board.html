@@ -32,6 +32,7 @@ function install(inputs) {
     if ((data.kind === "play" || data.kind === "answer") && !interacted()) return;
     post(encodeMessage(plain(data, null)));
   };
+  const later = window.setTimeout.bind(window), cancel = window.clearTimeout.bind(window);
   let timer;
   window.VL = Object.freeze({
     tracks: inputs.tracks,
@@ -42,8 +43,8 @@ function install(inputs) {
     },
     stop() { emit({kind:"stop"}); },
     save(state) {
-      clearTimeout(timer);
-      timer = setTimeout(() => emit({kind:"save", state}), 100);
+      cancel(timer);
+      timer = later(() => emit({kind:"save", state}), 100);
     },
     submit(text) { emit({kind:"answer", text:String(text)}); },
   });
@@ -54,7 +55,8 @@ function install(inputs) {
   // Only the lesson itself can tell the watchdog it is still responsive.
   setInterval(() => post('{"kind":"alive"}'), 800);
 }
-let budget = 24, answerBudget = 4, ready = false, channel;
+let budget = 18, answerBudget = 4, saveBudget = 8;
+let ready = false, failed = false, channel;
 addEventListener("message", (e) => {
   if (channel || e.origin !== "null" || e.source !== frame.contentWindow ||
       e.data !== "lesson-port" || e.ports.length !== 1) return;
@@ -62,7 +64,7 @@ addEventListener("message", (e) => {
   channel.onmessage = receive;
 });
 function receive(e) {
-  if (typeof e.data !== "string" || e.data.length > 8192) return;
+  if (failed || typeof e.data !== "string" || e.data.length > 8192) return;
   // Dragging a slider may exhaust the playback budget. The heartbeat,
   // lifecycle and saved answers must still be delivered.
   if (e.data === '{"kind":"alive"}') return send({kind:"alive"});
@@ -71,14 +73,17 @@ function receive(e) {
     if (!["play","stop","save","answer","failed","ready"].includes(msg.kind)) return;
     if (["play","stop"].includes(msg.kind) && budget-- <= 0) return;
     if (msg.kind === "answer" && !answerBudget) return;
+    if (msg.kind === "save" && saveBudget-- <= 0) return;
+    if (msg.kind === "failed") failed = true;
     // Re-opening an old exercise must not submit an answer or start playback.
+    if (msg.kind === "ready" && ready) return;
     if (msg.kind === "ready") ready = true;
     if (["play","answer"].includes(msg.kind) && (!ready || !navigator.userActivation.isActive)) return;
     if (msg.kind === "answer") answerBudget--;
     send(msg);
   } catch {}
 }
-setInterval(() => { budget = 24; answerBudget = 4; }, 800);
+setInterval(() => { budget = 18; answerBudget = 4; saveBudget = 8; }, 800);
 const {source, tracks, state} = payload;
 frame.srcdoc = '<!doctype html><meta charset=utf-8>' +
   '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\'; frame-src \'none\'">' +

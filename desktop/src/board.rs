@@ -117,7 +117,7 @@ impl Inbox {
         if !visible
             || self
                 .last_visible_poll
-                .is_none_or(|t| t.elapsed() > Duration::from_secs(8))
+                .is_none_or(|t| t.elapsed() > Duration::from_secs(3))
         {
             self.created = now;
             self.beat = now;
@@ -434,6 +434,11 @@ mod tests {
         inbox.drain(true).unwrap();
         inbox.beat = earlier;
         inbox.last_visible_poll = Some(earlier);
+        inbox.push("about:blank", r#"{"kind":"answer","text":"old"}"#);
+        assert_eq!(inbox.drain(true).unwrap(), json!([]));
+        // Resume between two ticks. The last poll was newer than the last beat.
+        inbox.beat = Instant::now() - Duration::from_millis(8250);
+        inbox.last_visible_poll = Some(Instant::now() - Duration::from_millis(7500));
         inbox.push("about:blank", r#"{"kind":"answer","text":"old"}"#);
         assert_eq!(inbox.drain(true).unwrap(), json!([]));
         inbox.beat = earlier;

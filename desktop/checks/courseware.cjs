@@ -99,6 +99,19 @@ test("lesson surface restores interaction state and never replays on open", asyn
       assert(messages.filter((e) => e.kind === "stop").length < 60);
       await p.evaluate(() => (window.events = []));
       await waitFor(p, () => events.some((e) => e.kind === "alive"));
+      if (initial) {
+        await f.locator("#caption").evaluate(() => {
+          for (let i = 0; i < 3; i++) window.dispatchEvent(new Event("error"));
+        });
+        await waitFor(p, () => events.some((e) => e.kind === "failed"));
+        await p.waitForTimeout(100);
+        assert.equal(
+          await p.evaluate(
+            () => events.filter((e) => e.kind === "failed").length,
+          ),
+          1,
+        );
+      }
       // Removing the inner document must stop the native watchdog heartbeat.
       await p.evaluate(() => document.querySelector("iframe").remove());
       await p.waitForTimeout(100);
