@@ -4,7 +4,7 @@ VoiceLink 是一间可以自由录音，也可以请 AI 老师带练的声音练
 
 | 组件 | 能做什么 | 从哪里开始 |
 | --- | --- | --- |
-| Windows x64 · Studio 2.0.0 | 自适应练习室、老师库、互动课件、录音与分析 | [桌面端指南](desktop/README.md) · [Windows 构建](.github/workflows/windows.yml) |
+| Windows x64 · Studio 2.0.1 | 自适应练习室、老师库、互动课件、录音与分析 | [桌面端指南](desktop/README.md) · [Windows 构建](.github/workflows/windows.yml) |
 | Android · 录音 0.4.0 | 扫码配对、录音、回放和自动传到电脑 | [第一次连接](#第一次连接) · [Android 构建](.github/workflows/android.yml) |
 
 ## 开始练习
