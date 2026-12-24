@@ -202,6 +202,7 @@ test(
       await click("send");
       await idle();
       await click("auto");
+      await check(() => modal.textContent.includes("补传"));
       await click("enable", "phone");
       await wait(() => Learn.armed(Learn.here));
       await p.waitForTimeout(30);
@@ -1157,5 +1158,129 @@ test(
       await check(() => window.board.action.document.state.order[0] === 1);
       await p.evaluate(() => Learn.retarget(Learn.here, "不用台词练习", ""));
       await check(() => !$("boardHost") && !Learn.boardTurn(Learn.here));
+    }),
+);
+
+test(
+  "re-selecting and trimming audio preserves the previous attempt",
+  opts,
+  () =>
+    lesson(async ({ p, click, idle, check, wait }) => {
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await click("join");
+      await click("send");
+      await idle();
+      await click("attach", "B");
+      await click("range", "B");
+      await p.fill("#vlFrom", "0.3");
+      await p.fill("#vlTo", "0.8");
+      await click("setRange");
+      await check(
+        () => Learn.here.takes[0].from === 0 && Learn.here.takes[0].to === null,
+      );
+      await check(
+        () =>
+          Learn.here.takes.length === 2 &&
+          Learn.here.takes[0].key !== Learn.here.takes[1].key,
+      );
+      await click("send");
+      await idle();
+      await check(
+        () =>
+          packetPCM.length === 24000 && Learn.here.log[0].clips[0].from === 0,
+      );
+    }),
+);
+test(
+  "selected courseware revision is retained for preview text and metrics only",
+  opts,
+  () =>
+    lesson(async ({ p, click, idle, say, check, decide, wait }) => {
+      await decide({ action: "interact", html: "<b>version one</b>" });
+      await say("练听辨", "#learnGoal");
+      await idle();
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await decide({ action: "reply", task: "", html: "" });
+      await click("editBoard");
+      await click("ask");
+      await idle();
+      await check(
+        () =>
+          !calls.at(-1).lesson.turn.revise &&
+          Learn.strand(Learn.here).editBoard,
+      );
+      for (const mode of ["text", "metrics"]) {
+        await click("editBoard");
+        await p.fill("#studentText", "请调整位置");
+        await click("preview");
+        await click("mode", mode);
+        await idle();
+        await check(
+          () =>
+            calls.at(-1).lesson.turn.revise?.html === "<b>version one</b>" &&
+            !calls.at(-1).lengths.length &&
+            !Learn.strand(Learn.here).editBoard,
+        );
+      }
+    }),
+);
+test(
+  "a late reply cannot overwrite whether that teacher received the plan",
+  opts,
+  () =>
+    lesson(async ({ p, click, say, wait, check, idle, decide }) => {
+      await decide({ action: "reply", plan: "先练两周" });
+      await say("想练配音", "#learnGoal");
+      await idle();
+      await click("plan");
+      await click("saveIdea");
+      await wait(() => !modal.open);
+      await p.evaluate(() => (window.hold = true));
+      await say("我今天从哪里开始");
+      await wait(() => !!window.finishMock);
+      await check(() => calls.at(-1).lesson.turn.plan === "先练两周");
+      await click("mentors");
+      await click("select", "song");
+      await p.evaluate(() => {
+        window.hold = false;
+        window.finishMock();
+      });
+      await idle();
+      await click("mentors");
+      await click("select", "acting");
+      await p.evaluate(() => (Learn.activePlan(Learn.here).paused = true));
+      await say("改一下练法");
+      await idle();
+      await check(() => calls.at(-1).lesson.turn.plan?.includes("暂停"));
+    }),
+);
+test(
+  "file drop during microphone startup stays out of the classic library flow",
+  opts,
+  () =>
+    lesson(async ({ p, check }) => {
+      await p.evaluate(() => {
+        window.routes = [];
+        processFiles = () => routes.push("classic");
+        Learn.importFiles = () => {
+          routes.push("learn");
+          return Promise.resolve();
+        };
+        const drop = () =>
+          document.dispatchEvent(
+            new DragEvent("drop", { dataTransfer: new DataTransfer() }),
+          );
+        starting = true;
+        drop();
+        starting = false;
+        drop();
+      });
+      await check(() => routes.join() === "learn");
     }),
 );

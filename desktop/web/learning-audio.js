@@ -220,12 +220,19 @@
     )
       throw Error("请选取 0.1 至 120 秒");
     const t = L.strand(c).tray.find((t) => t.key === shot.key);
-    if (t) {
+    const recorded = c.log.some((e) =>
+      e.clips.some((item) => item.key === shot.key),
+    );
+    if (t && !recorded) {
       t.from = from;
       t.to = to;
       const take = c.takes.find((item) => item.key === shot.key);
       if (take) Object.assign(take, { from, to });
-    } else L.pickClip(c, { ...shot, from, to });
+    } else {
+      L.disarm();
+      L.pickClip(c, { ...shot, from, to }, shot.origin);
+      return;
+    }
     L.disarm();
     c.rev++;
     L.store(c);

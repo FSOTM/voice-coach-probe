@@ -232,9 +232,9 @@
     show(
       "这节课自动提交新录音",
       `<p>仅当 ${esc(L.mentorName(c.teacher))} 正在等你录音，才将一遍新原音和测量交给 Codex。适用于本课后续录音任务，使用账户额度。</p>
-     <p>不会自动发送旧文件或导入素材。切到其他页面、隐藏窗口、换老师或闲置一小时会暂停。可随时关闭，课堂仍保留。</p>
+     <p>不会自动提交电脑录音库里的旧文件或导入素材。离开练习室、隐藏窗口、换老师或闲置一小时会暂停。课堂仍保留。</p>
      <div class="picklist">${pick("learn-enable", "computer", "此电脑", "当前录音任务中，停止录音后自动提交", "Mic")}
-     ${pick("learn-enable", "phone", "此电脑和配对手机", "还包括等待期间手机发来的下一遍", "Smartphone")}</div>`,
+     ${pick("learn-enable", "phone", "此电脑和配对手机", "按上传时间接收下一遍，可能包括手机断网后的补传。请先确认手机没有待重传录音。", "Smartphone")}</div>`,
     );
   }
   let blind;
@@ -414,9 +414,9 @@
         return L.say(c, q, id || "lesson");
       }
       case "answer":
-        return L.say(c, e.advice.choices[Number(id)], "text");
+        return L.say(c, e.advice.choices[Number(id)], "aside");
       case "ask":
-        return L.say(c, id, "text");
+        return L.say(c, id, "aside");
       case "preview":
         if (L.busy) return notify("请稍等，上一条正在处理。");
         return details(c);

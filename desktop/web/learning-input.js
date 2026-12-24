@@ -202,7 +202,7 @@
       const task = L.outline(
         c,
         "这是按当前任务录的新一遍。请听后决定下一步。",
-        "lesson",
+        "auto",
         [shot],
       );
       if (task.attached.length === 1 && (!fromPhone || grant.marker)) {

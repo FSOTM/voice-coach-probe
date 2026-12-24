@@ -1373,16 +1373,11 @@ document.addEventListener("dragleave", (e) => {
 document.addEventListener("drop", (e) => {
   e.preventDefault();
   $("drop").classList.remove("show");
-  if (
-    settingsReady &&
-    !modal.open &&
-    page === "learn" &&
-    !recorder &&
-    !starting
-  )
+  if (!settingsReady || modal.open) return;
+  if (recorder || starting) return notify("请先停止录音");
+  if (page === "learn")
     return Learn.importFiles([...e.dataTransfer.files]).catch(Learn.failed);
-  if (settingsReady && !modal.open)
-    processFiles([...e.dataTransfer.files], page === "refs");
+  processFiles([...e.dataTransfer.files], page === "refs");
 });
 document.addEventListener("keydown", (e) => {
   if (

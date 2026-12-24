@@ -65,22 +65,24 @@
     const ctx = solo ? null : activeFor(c, c.teacher);
     const profile = L.packetProfile(c);
     const pages = L.materials(c, student);
-    const selected = mode === "text" ? [] : clips.map((t) => ({ ...t }));
+    const selected = ["text", "aside"].includes(mode)
+      ? []
+      : clips.map((t) => ({ ...t }));
     const available = scope(c, ctx, selected, mode);
     const attached = selected.filter(
       (t) => mode !== "metrics" && (!ctx || !ctx.sent.has(L.key(t))),
     );
     const turn = { student, attached: attached.map((t) => t.slot) };
+    const plan = !solo && L.activePlan(c);
     if (!solo) {
       const memories = L.getMemory(c.teacher).map((m) => m.text);
-      const plan = L.activePlan(c);
       turn.goal = L.goal(c);
       turn.exercise = c.group;
       if (c.intake && c.teacher === "general" && !L.visible(c) && turn.goal)
         turn.candidates = L.shortlist(turn.goal);
       if (L.material(c)) turn.material = L.material(c);
       const edit = s.editBoard && L.turn(c, s.editBoard);
-      if (edit?.board && mode === "lesson")
+      if (edit?.board && mode !== "aside" && mode !== "auto")
         turn.revise = { revision: edit.board.revision, html: edit.advice.html };
       const task = L.task(c);
       if (task?.advice?.task) turn.currentTask = task.advice.task;
@@ -122,6 +124,7 @@
       available,
       attached,
       mode,
+      hasPlan: !!plan,
       teacher: c.teacher,
       rev: c.rev,
       slot: L.slot(c),
@@ -164,7 +167,7 @@
     return bytes;
   }
   function retain(job, result) {
-    const { ctx, session, lesson, c, slot, teacher, available, attached } = job;
+    const { ctx, session, lesson, slot, available, attached } = job;
     if (!session.key || result.active !== true || job.forgotten) {
       if (job.forgotten && session.key && result.active)
         invoke("coach_forget", session).catch(() => {});
@@ -179,7 +182,7 @@
     };
     next.round = result.round;
     next.group = job.entry.group;
-    next.plan = !!L.activePlan(c) && c.teacher === teacher;
+    next.plan = job.hasPlan;
     if (lesson.turn.memory) next.memories = JSON.stringify(lesson.turn.memory);
     for (const t of attached) next.sent.set(L.key(t), result.round);
     next.clips = available;
