@@ -1561,6 +1561,63 @@ for (const source of ["log", "library"])
   );
 
 test(
+  "classic lanes show the chosen playback length across swaps and clearing the trim",
+  opts,
+  () =>
+    lesson(async ({ p, check }) => {
+      await p.setViewportSize({ width: 880, height: 600 });
+      await p.getByRole("button", { name: "录音库", exact: true }).click();
+      const menu = async (name, action) => {
+        await p
+          .locator(".take")
+          .filter({ hasText: name })
+          .first()
+          .locator("[data-action=options]")
+          .click();
+        await p
+          .getByRole("dialog")
+          .locator("[data-action=" + action + "]")
+          .click();
+      };
+      await menu("电脑录音", "setA");
+      await p.click('aside [data-id="library"]');
+      await menu("手机录音", "trim");
+      await p.fill("#start", "0.4");
+      await p.fill("#end", "1.2");
+      await p.click("[data-action=saveTrim]");
+      await menu("手机录音", "setB");
+      const lane = (slot) => p.locator(".lane." + slot + " small");
+      assert.match(await lane("B").innerText(), /选段\s*0\.80/);
+      assert.match(
+        await lane("B").getAttribute("title"),
+        /0\.40.*1\.20.*3\.50/,
+      );
+      assert.equal(await lane("A").innerText(), "3.50s");
+      // A compressed recording may have saved bounds before its first decode.
+      assert.match(
+        await p.evaluate(() =>
+          laneDuration({ from: 0, to: 1.2, duration: 0 }, false),
+        ),
+        /选段.*1\.20s/,
+      );
+      await p.click("[data-action=swap]");
+      assert.match(await lane("A").innerText(), /选段\s*0\.80/);
+      assert.equal(await lane("B").innerText(), "3.50s");
+      await check(() =>
+        [...document.querySelectorAll(".lane")].every(
+          (row) => row.scrollWidth <= row.clientWidth,
+        ),
+      );
+      await p.click('aside [data-id="library"]');
+      await menu("手机录音", "trim");
+      await p.click("[data-action=clearTrim]");
+      await menu("手机录音", "setA");
+      assert.equal(await lane("A").innerText(), "3.50s");
+      await check(() => !calls.length && !Learn.here);
+    }),
+);
+
+test(
   "library from home keeps imports unassigned until selection and explicit classic choices stay separate",
   opts,
   () =>

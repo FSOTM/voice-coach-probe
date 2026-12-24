@@ -62,6 +62,15 @@ function lessonSelect() {
   );
   return `<select id="teacherUnit" aria-label="当前课程" ${recorder || starting ? "disabled" : ""}>${professional() ? "" : "<option selected disabled>" + esc(lesson()[1]) + "</option>"}${lessonOptions(options, professional() ? room().unit : -1)}</select>`;
 }
+function laneDuration(t, live) {
+  if (live) return `<small class="num" id="clock">${clock(0)}</small>`;
+  if (t?.from || t?.to) {
+    const [from, to] = parts(t);
+    if (to > from && (from > 0 || !t.duration || to < t.duration))
+      return `<small class="num" title="播放区间 ${from.toFixed(2)} – ${to.toFixed(2)} 秒，原音 ${dur(t)}">选段<br>${(to - from).toFixed(2)}s</small>`;
+  }
+  return `<small class="num">${t ? dur(t) : "—"}</small>`;
+}
 function lane(letter) {
   const a = letter === "A",
     t = byId(a ? prefs.a : prefs.b),
@@ -69,7 +78,7 @@ function lane(letter) {
   return `<div class="lane ${letter}"><b>${letter}</b><button class="pickAudio" ${attrs("choose" + letter)} title="${esc(t?.name || "选择音轨")}"><span class="clip">${esc(t?.name || (a ? "选择参考" : "选择录音"))}</span>${icon("ChevronDown", 14)}</button>
  ${playButton(t?.id, "miniplay", 14)}
  ${live ? '<canvas class="wave" id="meter"></canvas>' : t ? waveform(t.id, a ? "#22b6a4" : "violet", true) : '<span class="unfilled">' + (a ? "可选参考音或录音" : "录音后在这里回听") + "</span>"}
- <small class="num" ${live ? 'id="clock"' : ""}>${live ? clock(0) : t ? dur(t) : "—"}</small></div>`;
+ ${laneDuration(t, live)}</div>`;
 }
 function studio() {
   const [, name, , line, translation] = lesson(),
