@@ -3682,7 +3682,13 @@ for (const newer of [
         );
       }),
   );
-for (const reselect of ["", "older take", "late board"])
+for (const reselect of [
+  "",
+  "older take",
+  "late board",
+  "saved draft",
+  "saved fourth take",
+])
   test(
     "reopening a legacy text board keeps its last local take when staging a new one" +
       (reselect ? " with " + reselect : ""),
@@ -3711,6 +3717,8 @@ for (const reselect of ["", "older take", "late board"])
             await idle();
           }
         }
+        if (reselect === "saved draft") await pick(5);
+        if (reselect === "saved fourth take") await pick(4);
         await p.evaluate(async (late) => {
           const c = Learn.here,
             s = Learn.strand(c);
@@ -3731,7 +3739,19 @@ for (const reselect of ["", "older take", "late board"])
             false,
           );
           await pick(5);
-        } else if (reselect) await pick(2);
+        } else if (reselect === "older take") await pick(2);
+        if (reselect === "saved draft") {
+          await click("range", "B");
+          await p.fill("#vlFrom", "0.65");
+          await p.fill("#vlTo", "1.28");
+          await click("setRange");
+          assert.deepEqual(
+            await p.evaluate(() =>
+              Learn.attempts(Learn.here).map((t) => t.from),
+            ),
+            [0.1, 0.2, 0.3, 0.4, 0.65],
+          );
+        }
         await click("log");
         await click("restoreBoard", board);
         const pair = () =>
@@ -3745,16 +3765,15 @@ for (const reselect of ["", "older take", "late board"])
           await wait(() => window.report?.ready);
         }
         assert.deepEqual(await pair(), [0.3, 0.4]);
-        await pick(reselect === "late board" ? 6 : 5);
+        const next =
+          reselect === "late board" || reselect === "saved draft" ? 6 : 5;
+        await pick(next);
         assert.equal(
           await p.evaluate(() => Learn.materialTrack(Learn.here, "A")?.from),
           0.4,
         );
         await click("remove", "B");
-        assert.deepEqual(await pair(), [
-          0.4,
-          reselect === "late board" ? 0.6 : 0.5,
-        ]);
+        assert.deepEqual(await pair(), [0.4, next / 10]);
       }),
   );
 for (const legacy of ["", "text", "audio", "linked"])

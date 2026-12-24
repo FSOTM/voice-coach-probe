@@ -117,8 +117,23 @@
     delete task.playbackFrom;
     if (!L.visible(c)?.clips.length) s.lastPlayback = task.id;
   };
-  // The tray belongs to the active task, never to a different board.
-  L.historicalPair = (c) => asPair(L.attempts(c));
+  L.historicalPair = (c) => {
+    const attempts = L.attempts(c);
+    const last = attempts.at(-1);
+    const staged = L.strand(c).tray.find((t) => t.slot === "B");
+    // A draft is added to takes immediately. Do not bind its unedited
+    // range to older boards. A previously used take can be selected again.
+    if (last && staged?.key === last.key) {
+      const matches = (t) => t.key === last.key;
+      const shared = L.logFor(c).some(
+        (e) =>
+          e.group === c.group &&
+          (e.clips.some(matches) || e.localPair?.some(matches)),
+      );
+      if (!shared) return asPair(attempts.slice(0, -1));
+    }
+    return asPair(attempts);
+  };
   // A new lesson can start with local takes before the first reply.
   // For a 2.0.1 task without a snapshot, use its actual last-two view.
   // The order of submissions cannot tell us which takes were rehearsed.
