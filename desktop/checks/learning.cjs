@@ -1203,6 +1203,37 @@ test("one-off answer cannot surface after leaving a classroom", opts, () =>
 );
 
 test(
+  "courseware playback highlights the matching classroom track and stops from that track",
+  opts,
+  () =>
+    lesson(async ({ p, click, decide, idle, check, wait }) => {
+      await p.evaluate(() => {
+        const c = Learn.create({ teacher: "general", goal: "同一句话" });
+        const item = recordings()[0];
+        Learn.pickClip(c, Learn.clip(item));
+        Learn.pickClip(c, Learn.clip(item, true));
+        render();
+      });
+      await decide({ action: "interact", html: "<button>listen</button>" });
+      await click("send");
+      await idle();
+      await wait(() => !!$("boardHost")?.dataset.ready);
+      await p.evaluate(() =>
+        pendingBoards.push({ kind: "play", slot: "B", start: 0.2, end: 2.5 }),
+      );
+      await wait(() => !!Learn.playing);
+      assert.deepEqual(
+        await p
+          .locator('.vl-track[aria-pressed="true"]')
+          .evaluateAll((els) => els.map((el) => el.dataset.id)),
+        ["B"],
+      );
+      await click("play", "B");
+      await check(() => !Learn.playing && calls.length === 1);
+    }),
+);
+
+test(
   "track order matches alternating playback and highlights only the currently audible slot",
   opts,
   () =>

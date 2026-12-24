@@ -264,7 +264,8 @@
         L.refreshPlayback();
         setTimeout(() => next(i + 1), i + 1 < list.length ? 300 : 0);
       };
-      L.playing = opts.key || L.key(list[i]);
+      // Courseware supplies a slot and a range, never a UI control key.
+      L.playing = opts.key || L.trackKey(list[i]);
       sounding = opts.cues?.[i] ?? L.playing;
       L.refreshPlayback();
       player.start(0, start, end - start);
