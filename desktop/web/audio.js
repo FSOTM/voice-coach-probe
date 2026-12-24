@@ -60,9 +60,13 @@ async function decode(item) {
     decoding.delete(item.id);
   }
 }
-function drawWave(canvas, fraction = 0, live = null) {
-  const width = canvas.clientWidth,
-    height = canvas.clientHeight;
+function drawWave(
+  canvas,
+  fraction = 0,
+  live = null,
+  width = canvas.clientWidth,
+  height = canvas.clientHeight,
+) {
   if (!width || !height) return;
   const key = canvas.dataset.wave,
     info = stats.get(key);
@@ -141,11 +145,18 @@ function drawWave(canvas, fraction = 0, live = null) {
   }
 }
 function redraw() {
-  document.querySelectorAll("[data-wave]").forEach((c) => {
+  // Changing a canvas's backing dimensions invalidates layout. Read all
+  // sizes in one pass before painting, then remeasure any asynchronous draw.
+  const waves = Array.from(document.querySelectorAll("[data-wave]"), (c) => [
+    c,
+    c.clientWidth,
+    c.clientHeight,
+  ]);
+  for (const [c, width, height] of waves) {
     const id = c.dataset.wave,
       item = byId(id);
-    if (!item) return;
-    drawWave(c, id === seekId ? pos / item.duration : 0);
+    if (!item) continue;
+    drawWave(c, id === seekId ? pos / item.duration : 0, null, width, height);
     if (!stats.has(id))
       decode(item)
         .then(() => {
@@ -155,7 +166,7 @@ function redraw() {
         .catch(() => {
           c.title = "无法解码此音频";
         });
-  });
+  }
 }
 function updateProgress() {
   if (!playing) return;

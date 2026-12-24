@@ -4899,3 +4899,54 @@ for (const selection of [
       }),
   );
 }
+
+test(
+  "library redraw sizes all waveforms before changing their backing stores",
+  opts,
+  () =>
+    lesson(async ({ p, check }) => {
+      await p.evaluate(async () => {
+        const original = items.find((t) => t.source === "电脑");
+        const cached = stats.get(original.id) || (await decode(original));
+        for (let i = 0; i < 64; i++) {
+          const t = { ...original, id: crypto.randomUUID() };
+          stats.set(t.id, cached);
+          items.push(t);
+        }
+        navigate("library");
+      });
+      const session = await p.context().newCDPSession(p);
+      await session.send("Performance.enable");
+      const layouts = async () =>
+        (await session.send("Performance.getMetrics")).metrics.find(
+          (m) => m.name === "LayoutCount",
+        ).value;
+      await p.evaluate(() => {
+        const list = [...document.querySelectorAll(".take canvas[data-wave]")];
+        if (list.length < 64) throw Error("Missing test rows");
+        for (const c of list) c.width = 1;
+        void $("main").scrollHeight;
+      });
+      const start = await layouts();
+      await p.evaluate(() => {
+        redraw();
+        void $("main").scrollHeight;
+      });
+      const count = (await layouts()) - start;
+      await session.detach();
+      assert(
+        count < 16,
+        "Expected shared layout reads for 64+ rows, observed " +
+          count +
+          " layouts",
+      );
+      await check(() =>
+        [...document.querySelectorAll(".take canvas[data-wave]")].every(
+          (c) =>
+            c.clientWidth > 1 &&
+            c.width === Math.round(c.clientWidth * devicePixelRatio) &&
+            c.height === Math.round(c.clientHeight * devicePixelRatio),
+        ),
+      );
+    }),
+);
