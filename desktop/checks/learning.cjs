@@ -3519,52 +3519,75 @@ for (const withTake of [true, false])
         );
       }),
   );
-test(
-  "upgrading a 2.0.1 cold text task retains its two earlier learner attempts",
-  opts,
-  () =>
-    lesson(async ({ p, check, click, wait, say, decide, idle }) => {
-      await decide({ action: "record" });
-      await say("先录两遍", "#learnGoal");
-      await idle();
-      for (let i = 0; i < 2; i++) {
-        await p.evaluate((n) => {
-          Learn.pickClip(Learn.here, Learn.clip(recordings()[n]));
-          render();
-        }, i);
-        await decide({ action: i ? "compare" : "record" });
-        await click("send");
+for (const newer of [false, true])
+  test(
+    "upgrading a 2.0.1 cold text task retains " +
+      (newer ? "two newer local attempts" : "its two earlier learner attempts"),
+    opts,
+    () =>
+      lesson(async ({ p, check, click, wait, say, decide, idle }) => {
+        await decide({ action: "record" });
+        await say("先录两遍", "#learnGoal");
         await idle();
-      }
-      await p.reload();
-      await wait(() => window.report?.ready);
-      await decide({ action: "record" });
-      await say("想继续练习");
-      await idle();
-      await check(() => !Learn.task(Learn.here).clips.length);
-      const original = await p.evaluate(async () => {
-        const c = Learn.here,
-          s = Learn.strand(c);
-        delete s.lastPlayback;
-        delete s.lastBoard;
-        for (const e of c.log) {
-          delete e.playbackFrom;
-          delete e.localPair;
+        for (let i = 0; i < 2; i++) {
+          await p.evaluate((n) => {
+            Learn.pickClip(Learn.here, Learn.clip(recordings()[n]));
+            render();
+          }, i);
+          await decide({ action: i ? "compare" : "record" });
+          await click("send");
+          await idle();
         }
-        await Learn.store(c);
-        return Learn.attempts(c)
-          .slice(-2)
-          .map((t) => t.id);
-      });
-      assert.equal(original.length, 2);
-      await p.reload();
-      await wait(() => window.report?.ready);
-      assert.deepEqual(
-        await p.evaluate(() => Learn.localClips(Learn.here).map((t) => t.id)),
-        original,
-      );
-    }),
-);
+        await p.reload();
+        await wait(() => window.report?.ready);
+        await decide({ action: "record" });
+        await say("想继续练习");
+        await idle();
+        await check(() => !Learn.task(Learn.here).clips.length);
+        if (newer) {
+          await p.evaluate(() => {
+            Learn.pickClip(Learn.here, {
+              ...Learn.clip(recordings()[1]),
+              from: 0.2,
+              to: 1.1,
+            });
+            Learn.pickClip(Learn.here, {
+              ...Learn.clip(recordings()[0]),
+              from: 0.6,
+              to: 2.3,
+            });
+            render();
+          });
+          await click("remove", "B");
+        }
+        const original = await p.evaluate(async () => {
+          const c = Learn.here,
+            s = Learn.strand(c);
+          delete s.lastPlayback;
+          delete s.lastBoard;
+          for (const e of c.log) {
+            delete e.playbackFrom;
+            delete e.localPair;
+          }
+          await Learn.store(c);
+          return Learn.attempts(c)
+            .slice(-2)
+            .map((t) => [t.id, t.from, t.to]);
+        });
+        assert.equal(original.length, 2);
+        await p.reload();
+        await wait(() => window.report?.ready);
+        assert.deepEqual(
+          await p.evaluate(() =>
+            Learn.localClips(Learn.here).map((t) => [t.id, t.from, t.to]),
+          ),
+          original,
+        );
+        await check(
+          () => !calls.length && Learn.here.log[1].clips[0].from === 0,
+        );
+      }),
+  );
 for (const legacy of ["", "text", "audio", "linked"])
   test(
     "returning to an earlier courseware revision persists that revision and its audio through finish and a cold text question" +

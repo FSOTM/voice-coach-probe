@@ -292,12 +292,20 @@ const Learn = (() => {
         const previous = history
           .slice(0, history.indexOf(task))
           .findLast((e) => e.clips.length);
+        const local = L.initialPair({ ...c, teacher }, task);
+        // Do not let an inherited reference displace attempts made for
+        // this task after the earlier submission.
+        const practiced = local.some(
+          (t) =>
+            t.at > task.at &&
+            !history.some((e) => e.clips.some((clip) => clip.key === t.key)),
+        );
         if (linked?.board && linked.clips.length) task.playbackFrom = linked.id;
-        else if (previous?.clips.some((t) => t.slot === "A"))
+        else if (!practiced && previous?.clips.some((t) => t.slot === "A"))
           task.playbackFrom = previous.id;
         // Freeze the teacher's local takes before a later side question
         // can reuse one of their keys and change the inferred pair.
-        else task.localPair = L.initialPair({ ...c, teacher }, task);
+        else task.localPair = local;
       }
       // A task without attached audio can have two purely local takes.
       // Do not substitute a later question just because it has audio.
