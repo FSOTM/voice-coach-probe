@@ -312,6 +312,8 @@
   };
   L.pickClip = (c, clip, origin = "已有录音") => {
     L.stopClip();
+    // Correct a legacy assignment only when the learner selects it again.
+    if (clip.key && L.bundled(clip)) clip = { ...clip, slot: "A" };
     const s = L.strand(c);
     const shot = L.takeFor(c, clip, origin);
     L.addTake(c, shot);

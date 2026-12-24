@@ -833,6 +833,78 @@ test(
 );
 
 test(
+  "bundled samples are references, not attempts, from the library and the classroom",
+  opts,
+  () =>
+    lesson(async ({ p, click, check }) => {
+      await p.evaluate(() =>
+        Learn.create({ teacher: "general", goal: "问一句。" }),
+      );
+      await click("materials");
+      await click("browse");
+      await click("pick", "ref-morning");
+      const dialog = p.getByRole("dialog");
+      assert(!/。。|我的录音 B/.test(await dialog.innerText()));
+      await click("takeAsRef");
+      await check(() => !Learn.attempts(Learn.here).length);
+      assert.equal(
+        await p.locator('[data-action="learn-mic"]').innerText(),
+        "开始录音",
+      );
+      await click("materials");
+      await click("browse");
+      await click("pick", await p.evaluate(() => recordings()[0].id));
+      await click("take");
+      const id = await p.evaluate(() => Learn.attempts(Learn.here)[0].id);
+      await p.getByRole("button", { name: "录音库", exact: true }).click();
+      await p.click('aside [data-id="refs"]');
+      await click("pick", "ref-night");
+      assert(!/我的录音 B/.test(await dialog.innerText()));
+      await click("takeAsRef");
+      assert.deepEqual(
+        await p.evaluate(() => Learn.localClips(Learn.here).map((t) => t.id)),
+        ["ref-night", id],
+      );
+      await check(
+        () => Learn.attempts(Learn.here).length === 1 && !calls.length,
+      );
+      await click("finish");
+      assert.match(await p.locator(".vl-report").innerText(), /本目标 1 遍/);
+    }),
+);
+
+test(
+  "selecting a legacy example again leaves the old take and the current recording intact",
+  opts,
+  () =>
+    lesson(async ({ p, click, check }) => {
+      const key = await p.evaluate(() => {
+        const c = Learn.create({ teacher: "free" });
+        const old = Learn.takeFor(c, Learn.clip(byId("ref-night")), "旧课示范");
+        Learn.addTake(c, old);
+        Learn.pickClip(c, Learn.clip(recordings()[0]));
+        render();
+        return old.key;
+      });
+      await click("log");
+      await click("reuse", key);
+      await check(() => {
+        const c = Learn.here,
+          [a, b] = Learn.localClips(c);
+        return (
+          c.takes[0].slot === "B" &&
+          a?.slot === "A" &&
+          a.id === "ref-night" &&
+          b?.id === recordings()[0].id &&
+          Learn.attempts(c).length === 1
+        );
+      });
+      await click("finish");
+      assert.match(await p.locator(".vl-report").innerText(), /本目标 1 遍/);
+    }),
+);
+
+test(
   "library from home keeps imports unassigned until selection and explicit classic choices stay separate",
   opts,
   () =>
@@ -3162,7 +3234,7 @@ test(
         await idle();
         await click("materials");
         await click("browse");
-        await click("pick");
+        await click("pick", await p.evaluate(() => recordings()[0].id));
         await click("take");
         await p.fill("#studentText", "想问一下刚才的课件");
         await click("inspect");
@@ -5293,7 +5365,7 @@ for (const cancel of [false, true])
         await wait(() => !!window.finishMock);
         await click("materials");
         await click("browse");
-        await click("pick");
+        await click("pick", await p.evaluate(() => recordings()[0].id));
         await click("take");
         await p.fill("#studentText", "回原课再听");
         await check(
@@ -5353,7 +5425,7 @@ test(
       await idle();
       await click("materials");
       await click("browse");
-      await click("pick");
+      await click("pick", await p.evaluate(() => recordings()[0].id));
       await click("take");
       await p.evaluate(() => {
         const prepare = Learn.prepare;

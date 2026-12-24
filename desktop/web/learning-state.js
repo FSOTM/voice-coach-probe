@@ -42,11 +42,15 @@ const Learn = (() => {
     teacher: (c) => L.getTeacher(c.teacher),
     logFor: (c) => c.log.filter((e) => e.teacher === c.teacher),
     slot: (c, id = c.teacher) => c.id + "/" + id,
+    // Older classrooms could store a bundled example as a learner's B.
+    // Hiding demo recordings in settings must not turn those into attempts.
+    bundled: (t) => items.some((item) => item.id === t.id && item.file),
     attempts: (c) =>
       c.takes.filter(
         (t) =>
           t.group === c.group &&
           !t.ref &&
+          !L.bundled(t) &&
           (!t.teacher || t.teacher === c.teacher),
       ),
     turn: (c, id) => c.log.find((e) => e.id === id && e.teacher === c.teacher),

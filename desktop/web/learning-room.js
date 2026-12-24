@@ -88,7 +88,7 @@
     const role =
       take >= 0
         ? "第 " + (take + 1) + " 遍"
-        : t.slot === "A"
+        : t.slot === "A" || L.bundled(t)
           ? "参考音"
           : "本次录音";
     const file = byId(t.id);
@@ -202,7 +202,7 @@
     return `${boundary(c) || (canAuto && !attach ? link("auto", "录完自动交给老师", "Repeat") : "")}
     <span class="grow"></span>
     ${link("materials", "素材", "FolderPlus")}
-    ${attach || (!free && !canAuto) ? link("mic", c.takes.length ? "再录一遍" : "开始录音", "Mic") : ""}
+    ${attach || (!free && !canAuto) ? link("mic", L.attempts(c).length ? "再录一遍" : "开始录音", "Mic") : ""}
     ${
       attach
         ? b("send", "请老师听", "Headphones", "primary")

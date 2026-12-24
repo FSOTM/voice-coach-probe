@@ -668,7 +668,7 @@ function actionsDialog(t) {
   showModal(
     esc(t.name),
     `<div class="legend">${esc(t.source)}　·　${dur(t)}　·　${t.time ? fmt(t.time, true) : "本地合成示范"}</div><div class="picklist">
- ${pick("learn-pick", t.id, "带入练习室", "选作自己的录音或参考素材", "AudioLines")}
+ ${pick("learn-pick", t.id, "带入练习室", t.file ? "内置示范 · 选作参考 A" : "选作自己的录音或参考素材", "AudioLines")}
  ${pick("inspectTake", t.id, "查看声学分析", "用这条录音作为 B", "Activity")}
  ${pick("setA", t.id, "经典练习 · 设为参考 A", "", "Headphones")}${pick("setB", t.id, "经典练习 · 设为对比 B", "", "AudioLines")}
  ${!t.ref ? pick("markRef", t.id, t.asRef ? "从参考库移除" : "同时显示在参考库", "保留原录音", "BookMarked") : ""}

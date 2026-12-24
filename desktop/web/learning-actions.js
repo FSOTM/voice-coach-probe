@@ -64,6 +64,7 @@
   }
   function use(t, ref) {
     if (!t) throw Error("该录音暂不可用");
+    if (t.file && !ref) throw Error("内置示范只能用作参考 A。");
     const c = L.materialTarget() || L.enterNew(roomForAudio(ref));
     if (page !== "learn") L.route("room", c);
     L.disarm();
@@ -513,13 +514,21 @@
         return;
       case "pick": {
         if (L.error) throw Error("练习室资料暂时无法读取，请重启后再试。");
-        const target = L.materialTarget();
+        const target = L.materialTarget(),
+          t = byId(id);
+        if (!t) throw Error("该录音暂不可用");
         return show(
           "如何使用这段声音？",
-          `<p>${esc(byId(id)?.name)}</p>
-          <small>${target ? "带回当前练习 · " + brief(L.title(target), 64) : "开始一节新练习"}。选用后先留在本机。</small>`,
-          b("takeAsRef", "设为参考 A", "Headphones", "outline", id) +
-            b("take", "我的录音 B", "Mic", "primary", id),
+          `<p>${esc(t.name)}</p>
+          <div>${target ? "带回当前练习 · " + brief(L.title(target), 64) : "开始一节新练习"}</div>
+          <small>${t.file ? "内置示范只作参考，不计入练习遍数。" : ""}选用后先留在本机。</small>`,
+          b(
+            "takeAsRef",
+            "设为参考 A",
+            "Headphones",
+            t.file ? "primary" : "outline",
+            id,
+          ) + (t.file ? "" : b("take", "我的录音 B", "Mic", "primary", id)),
         );
       }
       case "takeAsRef":
