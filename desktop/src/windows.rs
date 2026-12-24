@@ -218,8 +218,11 @@ async fn coach_ask(
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("缺少教学请求".into());
     };
-    let (mut packet, reservation) =
-        voicelink_studio::reserve_and_pack(bytes, crate::coach::reserve)?;
+    let voicelink_studio::CoachFrame::Ready(mut packet, reservation) =
+        voicelink_studio::reserve_and_pack(bytes, crate::coach::reserve)?
+    else {
+        return Ok(crate::coach::stopped_before_submission());
+    };
     if let Some(source) = packet
         .as_object_mut()
         .and_then(|obj| obj.remove("guidedSource"))

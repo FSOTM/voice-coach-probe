@@ -43,20 +43,23 @@ impl Drop for Reservation {
         }
     }
 }
-pub fn reserve(id: &str) -> Res<Reservation> {
+pub fn stopped_before_submission() -> Value {
+    serde_json::json!({"advice":{},"cancelled":true,"submitted":false})
+}
+pub fn reserve(id: &str) -> Res<Option<Reservation>> {
     let mut slot = FLIGHT.lock().map_err(err)?;
     if slot.current.is_some() {
         return Err("本机拦截：老师正在处理上一条消息".into());
     }
     if slot.early_stop.take().as_deref() == Some(id) {
-        return Err("本机拦截：本轮已取消。".into());
+        return Ok(None);
     }
     slot.current = Some(Flight {
         id: id.to_string(),
         writer: None,
         cancelled: false,
     });
-    Ok(Reservation)
+    Ok(Some(Reservation))
 }
 #[tauri::command]
 pub fn coach_cancel(id: String) -> Res<bool> {
@@ -156,7 +159,7 @@ impl Bridge {
                 .filter(|f| packet["lesson"]["requestId"] == f.id)
                 .ok_or(LOST)?;
             if f.cancelled {
-                return Ok(serde_json::json!({"advice":{},"cancelled":true,"submitted":false}));
+                return Ok(stopped_before_submission());
             }
             tx.send(frame).map_err(|_| LOST)?;
             f.writer = Some(tx.clone());
@@ -198,8 +201,9 @@ fn cancellation_before_and_during_packaging_is_request_scoped() {
     let id = "00000000-0000-0000-0000-000000000001";
     let other = "00000000-0000-0000-0000-000000000002";
     assert!(coach_cancel(id.to_owned()).unwrap());
-    assert!(reserve(id).is_err());
-    let guard = reserve(other).unwrap();
+    assert!(reserve(id).unwrap().is_none());
+    assert_eq!(stopped_before_submission()["submitted"], false);
+    let guard = reserve(other).unwrap().unwrap();
     assert!(!coach_cancel(id.to_owned()).unwrap());
     assert!(!FLIGHT.lock().unwrap().current.as_ref().unwrap().cancelled);
     assert!(coach_cancel(other.to_owned()).unwrap());
