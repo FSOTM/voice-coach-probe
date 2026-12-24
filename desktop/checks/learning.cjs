@@ -985,6 +985,57 @@ for (const state of ["paused", "looping", "loading"])
 
 for (const shelf of ["library", "refs"])
   test(
+    "a long " +
+      shelf +
+      " keeps the selected player and its action visible without covering the last item",
+    opts,
+    () =>
+      lesson(
+        async ({ p, check }) => {
+          await p.evaluate((name) => {
+            const base = recordings()[0];
+            for (let i = 0; i < 70; i++)
+              items.push({
+                ...base,
+                id: (500 + i).toString(16).padStart(64, "0"),
+                ref: name === "refs",
+              });
+            navigate(name);
+          }, shelf);
+          await p.keyboard.press("ArrowRight");
+          await check(() => {
+            const btn = $("sticky").querySelector(
+              "button[data-action=learn-pick]",
+            );
+            const r = btn.getBoundingClientRect(),
+              main = $("main");
+            return (
+              main.scrollHeight > innerHeight * 2 &&
+              main.scrollTop === 0 &&
+              r.top > 0 &&
+              r.bottom <= innerHeight &&
+              r.right <= innerWidth
+            );
+          });
+          await p.evaluate(() => {
+            $("main").scrollTop = $("main").scrollHeight;
+          });
+          await check(() => {
+            const last = Array.from(
+              $("results").querySelectorAll(".take,.ref"),
+            ).at(-1);
+            return (
+              last.getBoundingClientRect().bottom <=
+              $("sticky").getBoundingClientRect().top + 1
+            );
+          });
+        },
+        { w: 880, h: 600 },
+      ),
+  );
+
+for (const shelf of ["library", "refs"])
+  test(
     "shared keyboard playback and selection stay local to " + shelf,
     opts,
     () =>
