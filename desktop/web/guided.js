@@ -104,7 +104,9 @@ function pauseGuide(reason) {
   }
   if (page === "studio") render();
 }
-function guideStatus() {
+function guideStatus(header = false) {
+  if (header && guide?.phone && guide.state === "painting")
+    return "等待新录音 · 手机确认中";
   const status = {
     arming: "正在准备，请稍后再录",
     painting: "等待新录音",
@@ -119,7 +121,18 @@ function guideBar() {
   if (guide.once)
     return `<div class="row guideBar"><b id="guideStatus" role="status">${guideStatus()}</b>${guide.sent ? button("finishGuide", "结束课堂", "Square", "outline") : button("pauseGuide", "取消本次提交", "X", "outline")}</div>`;
   const paused = guide.state === "paused";
-  return `<div class="row guideBar"><b id="guideStatus" role="status">${guide.phone && guide.state === "painting" ? "等待新录音 · 手机确认中" : guideStatus()}</b>${button(paused ? "resumeGuide" : "pauseGuide", paused ? "继续上课" : "暂停送审", paused ? "Play" : "Pause", "pale")}${button("finishGuide", "结束课堂", "Square", "outline")}</div>`;
+  return `<div class="row guideBar"><b id="guideStatus" role="status">${guideStatus(true)}</b>${button(paused ? "resumeGuide" : "pauseGuide", paused ? "继续上课" : "暂停送审", paused ? "Play" : "Pause", "pale")}${button("finishGuide", "结束课堂", "Square", "outline")}</div>`;
+}
+function refreshGuideWait() {
+  // Arming already rendered the whole lesson. While waiting for a paint
+  // and the phone receipt, keep the tracks, scroll position and list intact.
+  const status = $("guideStatus"),
+    task = $("guideTaskStatus"),
+    controls = document.querySelector(".mentor .coachActions");
+  if (!status || !task || !controls) return render();
+  status.textContent = guideStatus(true);
+  task.textContent = guideStatus();
+  controls.innerHTML = guideControls();
 }
 function guideInView() {
   return [
@@ -154,7 +167,7 @@ function guidePrompt(u) {
         : "首轮原音不可用，请回听最后一遍。"
       : steps.at(-1)?.advice.exercise || first;
   return `<div class="objective"><b>${icon("Target", 17)}本轮任务 · ${Math.min(n + 1, 3)} / 3</b><p>${esc(action)}</p>
- <progress max="3" value="${n}"></progress><small>${guideStatus()}</small></div>
+ <progress max="3" value="${n}"></progress><small id="guideTaskStatus">${guideStatus()}</small></div>
  ${guide?.reason ? '<p class="measureNotes">' + esc(guide.reason) + "</p>" : ""}
  ${!guide && n ? "<p>上次未完成 · 已完成 " + n + " / 3 轮。继续前请确认发送范围。</p>" : !guide ? "<p>三轮带练。第一次尝试后听老师的建议，再练两遍，最后对比首尾。授权前录音只保存在本机。</p>" : ""}`;
 }
@@ -385,7 +398,7 @@ async function armGuide(g) {
     ticket.paint = new Promise((resolve) => {
       resolveGate = resolve;
     });
-    render();
+    refreshGuideWait();
     await new Promise((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(resolve)),
     );
@@ -404,7 +417,7 @@ async function armGuide(g) {
     ticket.opened = Math.max(beforePaint, Date.now());
     if (!checkGuideContext(g)) return;
     g.state = "ready";
-    render();
+    refreshGuideWait();
   } catch (e) {
     if (guide === g && ticket === g.ticket) pauseGuide(String(e));
   } finally {

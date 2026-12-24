@@ -674,6 +674,7 @@ const tone = require("./tone.cjs");
         if (++queries === 2) {
           window.confirmStatus =
             document.getElementById("guideStatus").textContent;
+          window.waitingRows = document.querySelector(".takebox");
           feed(activeRecordingLesson());
           receipt = original;
         }
@@ -681,6 +682,17 @@ const tone = require("./tone.cjs");
       };
     });
     await startLead();
+    assert(
+      await p.evaluate(
+        () =>
+          waitingRows?.isConnected &&
+          waitingRows === document.querySelector(".takebox") &&
+          $("guideStatus").textContent === "等待新录音 · 手机和电脑" &&
+          document.querySelector(".objective small").textContent ===
+            guideStatus(),
+      ),
+      "Confirming the phone should not replace the recording list",
+    );
     await p.evaluate(() => {
       window.holdUploads = false;
       return sync();
@@ -692,14 +704,12 @@ const tone = require("./tone.cjs");
     // Let an upload start while the ready message is in the DOM but still unpainted.
     await p.evaluate(() => {
       window.holdUploads = true;
-      const original = render;
-      render = (...args) => {
-        original(...args);
+      const observer = new MutationObserver(() => {
         if (
           document.querySelector(".objective small")?.textContent ===
           "等待新录音"
         ) {
-          render = original;
+          observer.disconnect();
           const before = Date.now();
           while (Date.now() === before) {}
           window.atPaint = !!guideTicket();
@@ -710,7 +720,8 @@ const tone = require("./tone.cjs");
             ":" + (Date.now() + 60000) + ":$1",
           );
         }
-      };
+      });
+      observer.observe($("app"), { childList: true, subtree: true });
     });
     await startLead();
     assert.equal(await p.evaluate(() => window.atPaint), false);
@@ -725,19 +736,20 @@ const tone = require("./tone.cjs");
     // catches up before the next scan. Only the post-paint sequence is reliable.
     await p.evaluate(() => {
       window.holdUploads = true;
-      const original = render;
-      render = (...args) => {
-        original(...args);
+      const observer = new MutationObserver(() => {
         if (guide?.state === "painting") {
-          render = original;
+          observer.disconnect();
+          window.observedPaint = true;
           const now = Date.now;
           Date.now = () => now() + 200;
           feed(activeRecordingLesson());
           Date.now = now;
         }
-      };
+      });
+      observer.observe($("app"), { childList: true, subtree: true });
     });
     await startLead();
+    assert(await p.evaluate(() => window.observedPaint));
     await p.waitForTimeout(250);
     await p.evaluate(() => {
       window.holdUploads = false;
