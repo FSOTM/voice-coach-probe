@@ -26,21 +26,32 @@ struct Flight {
     writer: Option<mpsc::Sender<Vec<u8>>>,
     cancelled: bool,
 }
-static FLIGHT: Mutex<Option<Flight>> = Mutex::new(None);
+struct FlightState {
+    current: Option<Flight>,
+    // A small stop command may overtake the audio IPC before header decoding.
+    early_stop: Option<String>,
+}
+static FLIGHT: Mutex<FlightState> = Mutex::new(FlightState {
+    current: None,
+    early_stop: None,
+});
 pub struct Reservation;
 impl Drop for Reservation {
     fn drop(&mut self) {
         if let Ok(mut slot) = FLIGHT.lock() {
-            *slot = None;
+            slot.current = None;
         }
     }
 }
 pub fn reserve(id: &str) -> Res<Reservation> {
     let mut slot = FLIGHT.lock().map_err(err)?;
-    if slot.is_some() {
+    if slot.current.is_some() {
         return Err("本机拦截：老师正在处理上一条消息".into());
     }
-    *slot = Some(Flight {
+    if slot.early_stop.take().as_deref() == Some(id) {
+        return Err("本机拦截：本轮已取消。".into());
+    }
+    slot.current = Some(Flight {
         id: id.to_string(),
         writer: None,
         cancelled: false,
@@ -50,9 +61,16 @@ pub fn reserve(id: &str) -> Res<Reservation> {
 #[tauri::command]
 pub fn coach_cancel(id: String) -> Res<bool> {
     let mut slot = FLIGHT.lock().map_err(err)?;
-    let Some(f) = slot.as_mut().filter(|f| f.id == id) else {
-        return Ok(false);
+    let Some(f) = slot.current.as_mut() else {
+        if id.len() != 36 {
+            return Ok(false);
+        }
+        slot.early_stop = Some(id);
+        return Ok(true);
     };
+    if f.id != id {
+        return Ok(false);
+    }
     if f.cancelled {
         return Ok(true);
     }
@@ -133,6 +151,7 @@ impl Bridge {
         if packet["lesson"]["protocol"] == "studio.v2" {
             let mut slot = FLIGHT.lock().map_err(err)?;
             let f = slot
+                .current
                 .as_mut()
                 .filter(|f| packet["lesson"]["requestId"] == f.id)
                 .ok_or(LOST)?;
@@ -172,6 +191,21 @@ impl Drop for Bridge {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+#[test]
+fn cancellation_before_and_during_packaging_is_request_scoped() {
+    let id = "00000000-0000-0000-0000-000000000001";
+    let other = "00000000-0000-0000-0000-000000000002";
+    assert!(coach_cancel(id.to_owned()).unwrap());
+    assert!(reserve(id).is_err());
+    let guard = reserve(other).unwrap();
+    assert!(!coach_cancel(id.to_owned()).unwrap());
+    assert!(!FLIGHT.lock().unwrap().current.as_ref().unwrap().cancelled);
+    assert!(coach_cancel(other.to_owned()).unwrap());
+    assert!(FLIGHT.lock().unwrap().current.as_ref().unwrap().cancelled);
+    drop(guard);
+    assert!(FLIGHT.lock().unwrap().current.is_none());
 }
 
 #[test]

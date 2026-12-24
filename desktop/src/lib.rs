@@ -94,6 +94,15 @@ fn validate_adaptive(lesson: &Value, sizes: &[usize], automatic: bool) -> Res<()
 
 // IPC carries a JSON envelope, then current audio and up to two approved historical takes.
 pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
+    reserve_and_pack(bytes, |_| Ok(())).map(|(packet, _)| packet)
+}
+
+/// Register a validated request before allocating or converting audio.
+/// The guard lives through sending; every early return releases it.
+pub fn reserve_and_pack<T>(
+    bytes: &[u8],
+    reserve: impl FnOnce(&str) -> Res<T>,
+) -> Res<(Value, Option<T>)> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -130,7 +139,7 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
         return Err("课堂标识无效".into());
     }
     let history = header.history_count;
-    if header.lesson["protocol"] == "studio.v2" {
+    let guard = if header.lesson["protocol"] == "studio.v2" {
         if history != 0
             || (header.session.key.is_empty()
                 && (header.lesson["要求原会话"] == true
@@ -143,7 +152,12 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
             &header.lengths,
             header.guided_source.is_some(),
         )?;
-    }
+        Some(reserve(
+            header.lesson["requestId"].as_str().ok_or("课堂编号无效")?,
+        )?)
+    } else {
+        None
+    };
     if let Some(extra) = header.lesson.get("带练补充") {
         let rounds = extra["原音轮次"].as_array().ok_or("缺少历史轮次")?;
         let feedback = extra["反馈"].as_array().ok_or("缺少补充反馈范围")?;
@@ -198,7 +212,7 @@ pub fn coach_packet(bytes: &[u8]) -> Res<Value> {
             packet["historyCount"] = json!(history);
         }
     }
-    Ok(packet)
+    Ok((packet, guard))
 }
 pub fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -680,6 +694,15 @@ mod tests {
             buf
         };
         assert!(coach_packet(&frame(&payload, 24000)).is_ok());
+        let mut incomplete = frame(&payload, 24000);
+        incomplete.pop();
+        let denied: Res<(Value, Option<()>)> = reserve_and_pack(&incomplete, |id| {
+            assert_eq!(id, payload["requestId"]);
+            Err("cancelled before encoding".into())
+        });
+        assert_eq!(denied.unwrap_err(), "cancelled before encoding");
+        let (_, guard) = reserve_and_pack(&frame(&payload, 24000), |id| Ok(id.to_owned())).unwrap();
+        assert_eq!(guard.unwrap(), payload["requestId"]);
         assert!(coach_packet(&frame(&payload, 48000)).is_err());
         payload["turn"]["attached"] = json!(["A"]);
         assert!(coach_packet(&frame(&payload, 24000)).is_err());
