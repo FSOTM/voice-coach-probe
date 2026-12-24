@@ -1762,6 +1762,78 @@ test(
     }),
 );
 
+for (const phase of ["playing", "preparing", "gap"])
+  test(
+    "continuing the last board cancels the previous pair while " + phase,
+    opts,
+    () =>
+      lesson(async ({ p, click, decide, wait, idle, check }) => {
+        await p.evaluate(() => {
+          const c = Learn.create({ teacher: "general", goal: "听两遍" });
+          Learn.pickClip(c, { ...Learn.clip(recordings()[0]), to: 1.2 });
+          render();
+        });
+        await decide({ action: "interact", html: "<button>one</button>" });
+        await click("send");
+        await idle();
+        await p.evaluate(() => {
+          Learn.pickClip(Learn.here, Learn.clip(recordings()[1]));
+          render();
+        });
+        await decide({ action: "record", html: "", task: "再试一遍" });
+        await click("send");
+        await idle();
+        await click("finish");
+        await click("home");
+        await click("open");
+        await wait(() => !!Learn.current());
+        await p.evaluate((stage) => {
+          window.startedSounds = 0;
+          const start = AudioBufferSourceNode.prototype.start;
+          AudioBufferSourceNode.prototype.start = function (...args) {
+            startedSounds++;
+            return start.apply(this, args);
+          };
+          const play = Learn.play;
+          Learn.play = (...args) => (window.pairTask = play(...args));
+          if (stage === "preparing") {
+            const resume = AudioContext.prototype.resume;
+            AudioContext.prototype.resume = async function (...args) {
+              await new Promise((r) => (window.releasePlay = r));
+              return resume.apply(this, args);
+            };
+          } else if (stage === "gap") {
+            const delay = window.setTimeout;
+            window.setTimeout = (fn, ms, ...args) => {
+              if (ms === 300 && Learn.playing === "compare") {
+                window.releasePlay = () => fn(...args);
+                return 0;
+              }
+              return delay(fn, ms, ...args);
+            };
+          }
+        }, phase);
+        await click("compare");
+        if (phase === "playing") await wait(() => !!Learn.playing);
+        else await wait(() => !!window.releasePlay);
+        await p.getByRole("button", { name: "继续上次课件" }).click();
+        await p.evaluate(async () => {
+          window.releasePlay?.();
+          await pairTask;
+        });
+        await check(
+          () =>
+            !Learn.playing &&
+            !!Learn.boardTurn(Learn.here) &&
+            calls.length === 2,
+        );
+        assert.equal(
+          await p.evaluate(() => startedSounds),
+          phase === "preparing" ? 0 : 1,
+        );
+      }),
+  );
+
 test(
   "track order matches alternating playback and highlights only the currently audible slot",
   opts,

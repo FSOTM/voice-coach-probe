@@ -436,6 +436,9 @@
       case "restoreBoard": {
         const turn = L.turn(c, id);
         if (!turn?.board || L.busy || c.closed) return;
+        // The resume shortcut can replace a playing comparison even when
+        // no board is mounted yet. Cancel both decoding and the next cue.
+        L.stopClip();
         L.disarm();
         L.solo = null;
         if (turn.group !== c.group) {

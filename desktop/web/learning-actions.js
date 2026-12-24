@@ -733,9 +733,9 @@
         return L.switchTo(c, next);
       }
       case "back":
+        L.stopClip();
         if (L.solo) {
           L.solo = null;
-          L.stopClip();
         } else {
           const task = L.task(c);
           if (task) L.activateTurn(s, task);
