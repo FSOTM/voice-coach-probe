@@ -268,7 +268,12 @@ async function endMic() {
   } finally {
     recorder = null;
     if (taken) await Learn.recorded(taken, session);
-    else render();
+    else {
+      render();
+      // A draft or dialog can suspend waiting during a take. Only after
+      // releasing the recorder can an existing grant wait for a new one.
+      if (session && Learn.showing(session.c)) await Learn.arm();
+    }
   }
 }
 async function verifyBoard() {

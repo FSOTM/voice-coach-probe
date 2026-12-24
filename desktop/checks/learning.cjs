@@ -4131,3 +4131,66 @@ test(
       );
     }),
 );
+
+for (const action of ["discard", "failure", "keep draft"]) {
+  test(
+    "editing during a computer take respects automatic waiting after " + action,
+    opts,
+    () =>
+      lesson(async ({ p, click, say, check, idle, wait }) => {
+        await say("先听听我的练习", "#learnGoal");
+        await idle();
+        await click("auto");
+        await click("enable", "computer");
+        await wait(() => Learn.armed(Learn.here));
+        await p.evaluate(() => {
+          window.beforeTake = Learn.capture().ticket;
+        });
+        await click("mic");
+        await wait(() => !!recorder);
+        await p.fill("#studentText", "先提问");
+        if (action !== "keep draft") await p.fill("#studentText", "");
+        if (action === "failure") {
+          await p.evaluate(() => {
+            const raw = window.__TAURI__.core.invoke;
+            window.__TAURI__.core.invoke = async (cmd, args) => {
+              if (cmd === "record_finish") {
+                window.__TAURI__.core.invoke = raw;
+                throw Error("fixture unavailable");
+              }
+              return raw(cmd, args);
+            };
+          });
+          await p.click("[data-action=record]");
+        } else await click("discard");
+        await idle();
+        await check(
+          () =>
+            Learn.enabled(Learn.here) &&
+            calls.length === 1 &&
+            !Learn.here.takes.length,
+        );
+        if (action === "keep draft") {
+          await check(
+            () =>
+              !Learn.armed(Learn.here) && $("studentText").value === "先提问",
+          );
+          await p.fill("#studentText", "");
+        }
+        await check(
+          () =>
+            Learn.armed(Learn.here) && Learn.capture().ticket !== beforeTake,
+        );
+        await click("mic");
+        await wait(() => !!recorder);
+        await p.click("[data-action=record]");
+        await wait(() => calls.length === 2 && !Learn.busy);
+        await check(
+          () =>
+            calls[0].session.key === calls[1].session.key &&
+            calls[1].lengths.length === 1 &&
+            Learn.here.takes.length === 1,
+        );
+      }),
+  );
+}
