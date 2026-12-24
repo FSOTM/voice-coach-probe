@@ -1575,10 +1575,9 @@ test(
     }),
 );
 
-for (const action of ["row", "space"])
+for (const action of ["row", "space", "waveform", "own waveform"])
   test(
-    "cancel a full library shortcut while the opposite track is loading by " +
-      action,
+    "cancel a full library shortcut while the track is loading by " + action,
     opts,
     () =>
       lesson(async ({ p, check, wait }) => {
@@ -1594,16 +1593,17 @@ for (const action of ["row", "space"])
             window.starts++;
           };
           source = async (t) => {
-            if (t.id === "ref-morning")
-              await new Promise((resolve) => (window.loaded = resolve));
+            await new Promise((resolve) => (window.loaded = resolve));
             return load(t);
           };
           playList = (...args) => (window.pendingPlayback = play(...args));
         });
-        await p.keyboard.press("a");
+        await p.keyboard.press(action === "own waveform" ? "b" : "a");
         await wait(() => !!window.loaded);
         if (action === "row")
           await p.locator(".take.selected .takename").click();
+        else if (action.endsWith("waveform"))
+          await p.locator(".take.selected [data-wave]").click();
         else await p.keyboard.press("Space");
         await p.evaluate(async () => {
           loaded();
@@ -1612,6 +1612,14 @@ for (const action of ["row", "space"])
         await check(
           () => !playing && !starts && !!$("when") && !Learn.libraryClip,
         );
+        if (action.endsWith("waveform"))
+          await check(
+            () =>
+              seekId === picked &&
+              pos > 1 &&
+              pos < 2 &&
+              $("when").textContent === clock(pos),
+          );
       }),
   );
 

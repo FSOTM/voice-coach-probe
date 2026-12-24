@@ -208,6 +208,7 @@ function updatePlayers() {
       (inCompare ? "停止对比" : "交替播放");
   if ($("clock") && !recorder)
     $("clock").textContent = clock(seekId === picked ? pos : 0);
+  if ($("when")) $("when").textContent = clock(seekId === picked ? pos : 0);
   if ($("playerState"))
     $("playerState").textContent = inCompare
       ? "A/B 对比中"
@@ -330,7 +331,7 @@ function seek(canvas, event) {
     audio.currentTime = Math.max(parts(item)[0], Math.min(t, parts(item)[1]));
     return;
   }
-  if (playing) stop();
+  if (playing || loadingLibraryTrack) stop();
   seekId = item.id;
   pos = t;
   updatePlayers();
