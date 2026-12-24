@@ -659,7 +659,7 @@ function restoreTracks(key) {
 function selectTake(t) {
   if (!t) return;
   if (page === "studio" && receivingFeedback()) guide.keepSelection = true;
-  if (t.id !== picked || Learn.libraryClip) stop();
+  if (t.id !== picked || libraryCue()) stop();
   if (librarySlot()) picked = t.id;
   else {
     selectComparison(t.id);

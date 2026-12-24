@@ -1207,6 +1207,15 @@ for (const shelf of ["library", "refs"])
               !$("when") &&
               byId(picked).source === "电脑",
           );
+          await p.locator(".takename").filter({ hasText: "电脑录音" }).click();
+          await check(
+            () =>
+              !playing &&
+              !!$("when") &&
+              $("sticky").innerText.includes("带入练习室"),
+          );
+          await p.keyboard.press("a");
+          await wait(() => playing === "ref-morning");
           await p.locator("#sticky").getByText("停止回听").click();
           await check(
             () =>
