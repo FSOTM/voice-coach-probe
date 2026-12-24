@@ -229,9 +229,31 @@
     };
     if (solo) discardPrivateDialog();
   }
+  function trackTeacherText(input) {
+    if (!input?.value) return;
+    const original = input.value.trim();
+    let replacing = false;
+    input.dataset.teacherText = "true";
+    input.addEventListener("beforeinput", () => {
+      replacing =
+        input.selectionStart === 0 && input.selectionEnd === input.value.length;
+    });
+    input.addEventListener("input", (event) => {
+      if (
+        input.value.includes(original) ||
+        event.inputType?.startsWith("history")
+      )
+        input.dataset.teacherText = "true";
+      else if (replacing || !input.value.trim())
+        delete input.dataset.teacherText;
+      replacing = false;
+    });
+  }
   function edit(c, onlyText = false) {
     const title = onlyText ? "我的文字素材" : "调整这次练习";
     const goal = L.desk.draft.trim();
+    const ownGoal = c && !onlyText && c.goalOwner === c.teacher;
+    const ownText = c && c.materialOwner === c.teacher;
     show(
       title,
       (onlyText
@@ -245,11 +267,16 @@
           5000,
           5,
         ) +
+        (ownGoal || ownText
+          ? "<small>老师的原文和局部修改仅供这位老师使用。清空或全选后换成自己的文字，换老师时也会保留。</small>"
+          : "") +
         (c
           ? "<small>修改后从新的一组开始比较，原录音与对话仍在课堂记录里。老师会在你下次发送时收到变化。</small>"
           : ""),
       accept("retarget", c ? "继续练习" : "带入练习室"),
     );
+    if (ownGoal) trackTeacherText($("vlGoal"));
+    if (ownText) trackTeacherText($("vlText"));
   }
   const pending = () => L.busy || recorder || starting;
   async function start(explore = false) {
@@ -356,7 +383,10 @@
             : L.desk.draft.trim();
         const material = read("vlText");
         if (c) {
-          L.retarget(c, goal, material);
+          L.retarget(c, goal, material, {
+            goal: !!$("vlGoal")?.dataset.teacherText,
+            material: !!$("vlText")?.dataset.teacherText,
+          });
           modal.close();
         } else L.create({ goal, material });
         return;

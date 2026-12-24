@@ -49,13 +49,14 @@ const Learn = (() => {
     turn: (c, id) => c.log.find((e) => e.id === id && e.teacher === c.teacher),
     visible: (c) => L.turn(c, L.strand(c).last),
     task: (c) => L.turn(c, L.strand(c).task),
-    goal: (c) => (c.owner && c.owner !== c.teacher ? "" : c.goal),
+    goal: (c) => (c.goalOwner && c.goalOwner !== c.teacher ? "" : c.goal),
     goalAt: (c, group) => {
       if (group === (c.group || 1)) return L.goal(c);
       const old = c.pastGoals?.[group];
       return old && (!old.owner || old.owner === c.teacher) ? old.goal : "";
     },
-    material: (c) => (c.owner && c.owner !== c.teacher ? "" : c.material),
+    material: (c) =>
+      c.materialOwner && c.materialOwner !== c.teacher ? "" : c.material,
     title: (c) =>
       L.goal(c) ||
       (c.teacher === "free" ? "我的录音" : L.mentorName(c.teacher) + "练习"),
@@ -191,6 +192,11 @@ const Learn = (() => {
     if (L.rooms.has(id)) return L.rooms.get(id);
     const c = JSON.parse(await invoke("learning_read", { id }));
     check(c, id);
+    // Earlier candidate builds kept one owner for the whole exercise.
+    if (c.owner) {
+      c.goalOwner = c.materialOwner = c.owner;
+      delete c.owner;
+    }
     for (const e of c.log)
       if (["pending", "sending"].includes(e.status)) {
         e.status = "interrupted";
@@ -291,7 +297,8 @@ const Learn = (() => {
       closed: 0,
     };
     c.intake = automatic && teacher === "general";
-    if (dedicated) c.owner = teacher;
+    if (dedicated && goal) c.goalOwner = teacher;
+    if (dedicated && material) c.materialOwner = teacher;
     L.strand(c).planId = planId;
     return c;
   };
@@ -310,7 +317,8 @@ const Learn = (() => {
     // would undo a later trim or reattach a take that was already sent.
     if (c.teacher === "free" && id !== "free" && L.strand(c).tray.length) {
       const pending = L.strand(c).tray.splice(0);
-      L.strand(c, id).tray = pending.map((t) => L.revisePending(c, t, id));
+      for (const t of pending)
+        L.placeInTray(L.strand(c, id), L.revisePending(c, t, id));
     }
     c.rev++;
     c.intake = false;
@@ -319,12 +327,14 @@ const Learn = (() => {
     L.store(c);
     L.route("room", c);
   };
-  L.retarget = (c, goal, material) => {
+  L.retarget = (c, goal, material, retained = {}) => {
     if (goal === L.goal(c) && material === L.material(c)) return;
-    (c.pastGoals ??= {})[c.group] = { goal: c.goal, owner: c.owner };
-    // Another teacher or free practice sees blank inputs for a dedicated
-    // exercise. Their replacement text was provided by the student.
-    if (c.owner && c.owner !== c.teacher) delete c.owner;
+    (c.pastGoals ??= {})[c.group] = { goal: c.goal, owner: c.goalOwner };
+    // A private goal and a private source can be replaced independently.
+    // Changed fields from a blank (other teacher's) view belong to the student.
+    if (!goal || (!retained.goal && goal !== L.goal(c))) delete c.goalOwner;
+    if (!material || (!retained.material && material !== L.material(c)))
+      delete c.materialOwner;
     c.rev++;
     c.group++;
     c.goal = goal;

@@ -234,11 +234,15 @@
     };
     return shot;
   };
+  L.placeInTray = (strand, shot) => {
+    const keep = strand.tray.filter((t) => t.slot !== shot.slot);
+    strand.tray = [...keep, { ...shot }];
+  };
   L.pickClip = (c, clip, origin = "已有录音") => {
     const s = L.strand(c);
     const shot = L.takeFor(c, clip, origin);
     if (!c.takes.includes(shot)) c.takes.push(shot);
-    s.tray = [...s.tray.filter((t) => t.slot !== shot.slot), { ...shot }];
+    L.placeInTray(s, shot);
     s.notice = "";
     c.rev++;
     L.store(c);

@@ -419,7 +419,14 @@ impl Library {
         {
             return Err(invalid.into());
         }
-        let shared = body["owner"].is_null() || body["owner"] == body["teacher"];
+        // Early v2 rooms used one owner for both fields. A new student title
+        // may be shared even if the original material remains teacher-only.
+        let owner = if body["owner"].is_null() {
+            &body["goalOwner"]
+        } else {
+            &body["owner"]
+        };
+        let shared = owner.is_null() || owner == &body["teacher"];
         let goal = if shared {
             body["goal"].as_str().unwrap_or_default()
         } else {
@@ -708,6 +715,33 @@ mod tests {
         assert!(!summaries.join("").contains("private"));
         assert!(db.lesson_read(two).unwrap().contains("private"));
         assert!(db.lesson_read(one).unwrap().contains(one));
+    }
+    #[test]
+    fn lesson_catalog_shares_only_student_or_current_teacher_goals() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Library::open(dir.path().join("studio")).unwrap();
+        let mut body = json!({
+            "version":2, "id":"11111111-0000-1111-2222-333333333333", "updated":1,
+            "teacher":"local", "goal":"student goal", "materialOwner":"other",
+            "material":"private page", "threads":{}, "log":[], "takes":[]
+        });
+        for (field, owner, visible) in [
+            ("owner", "other", false),
+            ("goalOwner", "other", false),
+            ("goalOwner", "local", true),
+            ("materialOwner", "other", true),
+        ] {
+            body[field] = json!(owner);
+            db.lesson_save(&body.to_string()).unwrap();
+            let summary = db.lesson_catalog().unwrap().pop().unwrap();
+            assert_eq!(
+                summary.contains("student goal"),
+                visible,
+                "{field}: {owner}"
+            );
+            assert!(!summary.contains("private page"));
+            body.as_object_mut().unwrap().remove(field);
+        }
     }
     #[test]
     fn teacher_can_only_receive_the_selected_segment() {

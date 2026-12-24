@@ -3421,3 +3421,150 @@ for (const source of ["blind", "suggestion", "history"]) {
       }),
   );
 }
+
+for (const carry of ["A", "B"]) {
+  test(
+    "free handoff of " + carry + " preserves the teacher's other pending track",
+    opts,
+    () =>
+      lesson(async ({ p, click, check, idle, wait }) => {
+        await p.evaluate(async (carry) => {
+          const c = Learn.create({ teacher: "general", goal: "对照试听" });
+          const [, second] = items.filter((t) => !t.ref);
+          Learn.pickClip(c, Learn.clip(byId("ref-night"), true));
+          await Learn.say(c, "先听参考");
+          const a = Learn.clip(byId("ref-morning"), true);
+          const b = Learn.clip(second);
+          if (carry === "B") Learn.pickClip(c, a);
+          else Learn.pickClip(c, b);
+          Learn.switchTo(c, "free");
+          Learn.pickClip(c, carry === "B" ? b : a);
+          window.finalPair = [a.id, b.id];
+          render();
+        }, carry);
+        await click("mentors");
+        await click("select", "general");
+        await click("preview");
+        await wait(() => modal.open);
+        await click("send");
+        await idle();
+        await check(() => {
+          const clips = Learn.here.log[1].clips;
+          return (
+            calls.length === 2 &&
+            calls[1].lengths.length === 2 &&
+            clips.find((t) => t.slot === "A")?.id === finalPair[0] &&
+            clips.find((t) => t.slot === "B")?.id === finalPair[1] &&
+            clips.every((t) => t.teacher === "general") &&
+            !Learn.strand(Learn.here, "free").tray.length
+          );
+        });
+      }),
+  );
+}
+for (const part of ["both", "goal", "material"]) {
+  test(
+    "editing " +
+      part +
+      " of a dedicated lesson shares only the student's replacements",
+    opts,
+    () =>
+      lesson(async ({ p, click, idle, wait, check }) => {
+        await click("mentors");
+        await click("profile", "actor");
+        await p.locator("dialog summary").first().click();
+        await click("usePage", "0");
+        await p.evaluate(() => {
+          window.oldTitle = Learn.here.goal;
+          window.oldText = Learn.here.material;
+        });
+        await p.locator("[data-action=learn-edit]").first().click();
+        if (part !== "material") await p.fill("#vlGoal", "我自己的新目标");
+        if (part !== "goal") await p.fill("#vlText", "我自己的新素材");
+        await click("retarget");
+        await click("mentors");
+        await click("select", "free");
+        await click("mentors");
+        await click("select", "song");
+        await p.fill("#studentText", "请听听我的想法");
+        await click("preview");
+        await wait(() => modal.open);
+        const preview = await p.locator("dialog pre").textContent();
+        await click("send");
+        await idle();
+        const turn = await p.evaluate(() => calls[0].lesson.turn);
+        assert.equal(turn.goal, part === "material" ? "" : "我自己的新目标");
+        assert.equal(
+          turn.material,
+          part === "goal" ? undefined : "我自己的新素材",
+        );
+        assert.equal(preview.includes("我自己的新目标"), part !== "material");
+        assert.equal(preview.includes("我自己的新素材"), part !== "goal");
+        await check(
+          () =>
+            !Learn.goalAt(Learn.here, 1) &&
+            !JSON.stringify(calls[0]).includes(oldText) &&
+            !JSON.stringify(calls[0].lesson.turn).includes(oldTitle),
+        );
+        await p.reload();
+        await wait(() => window.report?.ready);
+        assert.deepEqual(
+          await p.evaluate(() => [
+            Learn.goal(Learn.here),
+            Learn.material(Learn.here),
+            Learn.catalog[0].goal,
+            Learn.goalAt(Learn.catalog[0], 1),
+          ]),
+          [turn.goal, turn.material || "", turn.goal, ""],
+        );
+      }),
+  );
+}
+
+for (const kind of ["append", "paste"]) {
+  test(
+    "legacy course keeps its original page private after " +
+      kind +
+      " and a new title",
+    opts,
+    () =>
+      lesson(async ({ p, click, wait, check }) => {
+        await p.evaluate(async () => {
+          const c = Learn.create({
+            teacher: "actor",
+            goal: "原老师的课题",
+            material: "原教师的独有讲义",
+            dedicated: true,
+          });
+          c.owner = c.teacher;
+          delete c.goalOwner;
+          delete c.materialOwner;
+          await Learn.store(c);
+        });
+        await p.reload();
+        await wait(() => window.report?.ready);
+        await p.locator("[data-action=learn-edit]").first().click();
+        await p.fill("#vlGoal", "我的标题");
+        if (kind === "append") {
+          await p.press("#vlText", "End");
+          await p.keyboard.insertText(" 附注");
+        } else await p.fill("#vlText", "原教师的独有讲义 附注");
+        await click("retarget");
+        await click("mentors");
+        await click("select", "song");
+        await check(
+          () =>
+            Learn.goal(Learn.here) === "我的标题" &&
+            !Learn.material(Learn.here) &&
+            !Learn.goalAt(Learn.here, 1),
+        );
+        await click("mentors");
+        await click("select", "actor");
+        await check(
+          () =>
+            Learn.material(Learn.here) === "原教师的独有讲义 附注" &&
+            Learn.goalAt(Learn.here, 1) === "原老师的课题",
+        );
+      }),
+  );
+}

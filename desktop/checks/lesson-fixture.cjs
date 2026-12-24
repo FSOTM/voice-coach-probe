@@ -86,12 +86,17 @@ async function lesson(work, options = {}) {
                 }
                 const c = JSON.parse(data.data);
                 store.setItem("c-" + c.id, data.data);
+                const owner = c.owner ?? c.goalOwner;
                 keep("catalog", [
                   {
                     id: c.id,
-                    goal: c.goal,
+                    goal: !owner || owner === c.teacher ? c.goal : "",
                     group: c.group,
-                    pastGoals: c.pastGoals,
+                    pastGoals: Object.fromEntries(
+                      Object.entries(c.pastGoals || {})
+                        .filter(([, v]) => !v.owner || v.owner === c.teacher)
+                        .map(([key, v]) => [key, { goal: v.goal }]),
+                    ),
                     teacher: c.teacher,
                     closed: c.closed,
                     count: c.takes.length,

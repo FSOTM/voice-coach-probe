@@ -250,7 +250,7 @@
      ${L.retrySingle ? `<div class="vl-notice"><div class="grow">独立提问未完成。${esc(L.retrySingle.error)}<details><summary>查看临时保留的问题</summary><p>${esc(L.retrySingle.question)}</p>${L.retrySingle.selected.map((t) => `<small>${esc(L.fileName(t))} · ${esc(L.range(t))}</small>`).join("")}</details></div>${link("retrySingle", "独立重试")}${link("dismissSingle", "放弃")}</div>` : ""}
      ${!e && s.note ? `<div class="vl-notice">上次记下 · ${brief(s.note, 150)}</div>` : ""}
      <div class="vl-panel">
-      ${L.material(c) ? `<section class="vl-material"><small>${c.owner ? "本课资料" : "我的素材"} ${ico("edit", "Pencil", "编辑素材")}</small><p dir="auto">${esc(L.material(c))}</p></section>` : ""}
+      ${L.material(c) ? `<section class="vl-material"><small>${c.materialOwner ? "本课资料" : "我的素材"} ${ico("edit", "Pencil", "编辑素材")}</small><p dir="auto">${esc(L.material(c))}</p></section>` : ""}
       <section class="vl-body">
       ${e?.student && e.student !== L.goal(c) && !e.generated && e.mode !== "auto" ? `<div class="vl-me">${brief(e.student, 180)}</div>` : ""}
       <div class="vl-teaching">
