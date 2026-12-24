@@ -446,8 +446,22 @@ const tone = require("./tone.cjs");
       actorKey,
     );
     await p.fill("#teacherQuestion", "only-on-course-zero");
+    // This upload is deferred during editing. The following navigation
+    // already includes it, so a later empty scan must not replace the menu.
+    await p.evaluate(async () => {
+      feed(activeRecordingLesson());
+      await sync();
+    });
     await p.selectOption("#sendMode", "listen");
     await p.selectOption("#teacherUnit", "1");
+    assert(
+      await p.evaluate(async () => {
+        const picker = $("teacherUnit");
+        await sync();
+        return picker.isConnected && picker === $("teacherUnit");
+      }),
+      "An empty scan replaced the course picker after navigation",
+    );
     assert.equal(await p.inputValue("#teacherQuestion"), "");
     assert.equal(await p.inputValue("#sendMode"), "text");
     assert(

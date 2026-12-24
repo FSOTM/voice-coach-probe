@@ -472,6 +472,9 @@ function settings() {
 <div class="legend">${esc(home)}</div><div class="row" style="margin-top:14px">${button("reveal", "打开录音文件夹", "FolderOpen", "outline")}${button("sync", "同步历史录音", "RefreshCw", "outline")}</div></section></div>`;
 }
 function render(reset = false) {
+  // A full render already includes every recording received so far.
+  // Don't replace a newly displayed control on the next empty phone scan.
+  libraryRefreshPending = false;
   const y = reset ? 0 : $("main")?.scrollTop || 0;
   document.documentElement.className = [
     prefs.friend ? "friend" : "",

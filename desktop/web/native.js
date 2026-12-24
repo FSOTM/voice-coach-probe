@@ -115,10 +115,7 @@ async function sync(full = false) {
           ? "未能读取 " + skipped + " 个文件，原音未变"
           : "已同步，未发现新录音",
       );
-    if (libraryRefreshPending && canRefresh) {
-      render();
-      libraryRefreshPending = false;
-    }
+    if (libraryRefreshPending && canRefresh) render();
   } catch (e) {
     notify("同步失败 · " + e);
   } finally {
