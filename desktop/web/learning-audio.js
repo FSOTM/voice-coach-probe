@@ -126,15 +126,16 @@
     const used = new Set();
     // In a 2.0.1 cold task the last two attempts can already have been
     // submitted. Exclude only material introduced after that task.
-    const log = L.logFor(c).filter(
-      (e) => e.group === c.group && (e.status === "done" || e.adopted),
-    );
+    const log = L.logFor(c).filter((e) => e.group === c.group);
     const boundary = log.indexOf(task) + 1;
     const earlier = new Set(
       log.slice(0, boundary).flatMap((e) => e.clips.map((t) => t.key)),
     );
     let lastAudioQuestion;
     for (const e of log.slice(boundary)) {
+      // A cancelled take can prove it already existed before the task,
+      // but only an adopted reply can supersede a local take afterwards.
+      if (e.status !== "done" && !e.adopted) continue;
       const before = used.size;
       for (const t of e.clips) if (!earlier.has(t.key)) used.add(t.key);
       if (used.size > before) lastAudioQuestion = e;

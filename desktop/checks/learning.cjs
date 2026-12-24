@@ -3519,7 +3519,14 @@ for (const withTake of [true, false])
         );
       }),
   );
-for (const newer of ["", "direct", "record", "finish", "cancelled"])
+for (const newer of [
+  "",
+  "direct",
+  "record",
+  "finish",
+  "cancelled",
+  "cancelled before",
+])
   test(
     "upgrading a 2.0.1 cold text task retains " +
       (newer
@@ -3540,12 +3547,15 @@ for (const newer of ["", "direct", "record", "finish", "cancelled"])
           await click("send");
           await idle();
         }
-        await p.reload();
-        await wait(() => window.report?.ready);
-        await decide({ action: "record" });
-        await say("想继续练习");
-        await idle();
-        await check(() => !Learn.task(Learn.here).clips.length);
+        const coldTask = async () => {
+          await p.reload();
+          await wait(() => window.report?.ready);
+          await decide({ action: "record" });
+          await say("想继续练习");
+          await idle();
+          await check(() => !Learn.task(Learn.here).clips.length);
+        };
+        if (newer !== "cancelled before") await coldTask();
         if (newer) {
           await p.evaluate(() => {
             Learn.pickClip(Learn.here, {
@@ -3560,7 +3570,7 @@ for (const newer of ["", "direct", "record", "finish", "cancelled"])
             });
             render();
           });
-          if (newer === "cancelled") {
+          if (newer.startsWith("cancelled")) {
             await p.evaluate(() => {
               window.beforeSend = window.hold = true;
             });
@@ -3571,7 +3581,18 @@ for (const newer of ["", "direct", "record", "finish", "cancelled"])
             await check(() => Learn.here.log.at(-1).uploaded.length === 0);
           }
           await click("remove", "B");
-          if (newer !== "direct" && newer !== "cancelled") {
+          if (newer === "cancelled before") {
+            await coldTask();
+            await p.evaluate(() => {
+              const c = Learn.here;
+              Learn.pickClip(c, Learn.attempts(c).at(-1));
+              render();
+            });
+            await decide({ action: "reply", task: "" });
+            await say("单独说说这遍");
+            await idle();
+            await click("back");
+          } else if (newer === "record" || newer === "finish") {
             await decide({ action: newer, html: "" });
             await say("刚才自己练了两遍");
             await idle();
