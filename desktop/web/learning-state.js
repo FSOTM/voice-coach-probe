@@ -276,7 +276,8 @@ const Learn = (() => {
           e.group === c.group &&
           (e.status === "done" || e.adopted),
       );
-      const turn = (id) => id && history.find((e) => e.id === id);
+      // Unused teachers persist an empty string for both turn IDs.
+      const turn = (id) => (id ? history.find((e) => e.id === id) : undefined);
       const last = turn(s.last),
         task = turn(s.task);
       const owner = last?.advice?.action === "reply" ? task : last;

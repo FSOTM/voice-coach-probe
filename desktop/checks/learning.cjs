@@ -3358,6 +3358,55 @@ for (const route of ["reply", "back", "silent board"])
       }),
   );
 
+for (const empty of ["current", "other"])
+  test(
+    "an unused " + empty + " teacher in a 2.0.1 lesson cannot block reopening",
+    opts,
+    () =>
+      lesson(async ({ p, click, check, idle, wait }) => {
+        await p.evaluate(() => {
+          const c = Learn.create({ teacher: "general" });
+          Learn.pickClip(c, Learn.clip(recordings()[0]));
+          render();
+        });
+        if (empty === "other") {
+          await click("send");
+          await idle();
+        }
+        const id = await p.evaluate(async () => {
+          const c = Learn.here;
+          Learn.strand(c, "free");
+          for (const s of Object.values(c.threads)) {
+            delete s.lastPlayback;
+            delete s.lastBoard;
+          }
+          for (const e of c.log) {
+            delete e.localPair;
+            delete e.playbackFrom;
+          }
+          await Learn.store(c);
+          return c.id;
+        });
+        await p.reload();
+        await wait(() => window.report?.ready);
+        await check(
+          () => !!Learn.current() && !Learn.resumeError && !calls.length,
+        );
+        assert.equal(await p.evaluate(() => Learn.here.id), id);
+        await check(
+          () =>
+            Learn.localClips(Learn.here).length === 1 &&
+            !Learn.strand(Learn.here, "free").last,
+        );
+        await click("home");
+        await p.reload();
+        await wait(() => window.report?.ready);
+        await click("open");
+        await wait(() => !!Learn.current());
+        assert.equal(await p.evaluate(() => Learn.here.id), id);
+      }),
+  );
+
 for (const withTake of [true, false])
   test(
     "upgrading a 2.0.1 cold text task keeps its earlier reference " +
