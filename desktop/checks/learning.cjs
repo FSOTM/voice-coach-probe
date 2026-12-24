@@ -2804,13 +2804,77 @@ test(
     }),
 );
 
-for (const reference of [true, false])
+for (const route of [
+  "remove B first",
+  "return before attempts",
+  "practice while reading reply",
+])
   test(
-    "local attempts survive an intervening " +
-      (reference ? "reference question" : "B question and restart"),
+    "a local task owns its attempts across side questions: " + route,
     opts,
     () =>
       lesson(async ({ p, click, decide, say, idle, wait, check }) => {
+        await decide({ action: "record" });
+        await say("自己听两遍", "#learnGoal");
+        await idle();
+        if (route !== "remove B first") {
+          await decide({ action: "reply", task: "" });
+          await say("先解释一下");
+          await idle();
+          if (route === "return before attempts") await click("back");
+        }
+        await p.evaluate(() => {
+          const c = Learn.here;
+          Learn.pickClip(c, {
+            ...Learn.clip(recordings()[0]),
+            from: 0.3,
+            to: 1.3,
+          });
+          Learn.pickClip(c, {
+            ...Learn.clip(recordings()[1]),
+            from: 1,
+            to: 2.5,
+          });
+          render();
+        });
+        if (route === "return before attempts")
+          await check(() => Learn.materialTrack(Learn.here, "A")?.from === 0.3);
+        if (route === "remove B first") {
+          await p.evaluate(() => {
+            Learn.pickClip(Learn.here, Learn.clip(byId("ref-morning"), true));
+            render();
+          });
+        }
+        await click("remove", "B");
+        if (route === "remove B first") {
+          await decide({ action: "reply", task: "" });
+          await say("问一下参考");
+          await idle();
+        }
+        if (route !== "return before attempts") await click("back");
+        await p.reload();
+        await wait(() => window.report?.ready);
+        assert.deepEqual(
+          await p.evaluate(() =>
+            Learn.localClips(Learn.here).map((t) => [t.slot, t.from, t.to]),
+          ),
+          [
+            ["A", 0.3, 1.3],
+            ["B", 1, 2.5],
+          ],
+        );
+      }),
+  );
+
+for (const question of ["reference", "B", "legacy B"])
+  test(
+    "local attempts survive an intervening " +
+      question +
+      " question and restart",
+    opts,
+    () =>
+      lesson(async ({ p, click, decide, say, idle, wait, check }) => {
+        const reference = question === "reference";
         const pair = () =>
           p.evaluate(() =>
             Learn.localClips(Learn.here).map((t) => [t.slot, t.from, t.to]),
@@ -2838,6 +2902,17 @@ for (const reference of [true, false])
           ["B", 1, 2.25],
         ];
         assert.deepEqual(await pair(), original);
+        if (question === "legacy B") {
+          await p.evaluate(async () => {
+            const c = Learn.here;
+            delete Learn.task(c).localPair;
+            delete Learn.strand(c).lastPlayback;
+            await Learn.store(c);
+          });
+          await p.reload();
+          await wait(() => window.report?.ready);
+          assert.deepEqual(await pair(), original);
+        }
         await p.evaluate((ref) => {
           Learn.pickClip(Learn.here, {
             ...Learn.clip(recordings()[0], ref),
@@ -2849,15 +2924,20 @@ for (const reference of [true, false])
         await decide({ action: "reply", task: "" });
         await say("单独说说这一段");
         await idle();
-        await check(
-          () =>
-            !calls[0].lengths.length && calls[1].lengths.join() === "120000",
-        );
+        if (question !== "legacy B")
+          await check(() => !calls[0].lengths.length);
+        await check(() => calls.at(-1).lengths.join() === "120000");
         if (!reference) {
           await p.reload();
           await wait(() => window.report?.ready);
         }
         await click("back");
+        assert.deepEqual(await pair(), original);
+        await p.evaluate(() => {
+          Learn.pickClip(Learn.here, Learn.clip(byId("ref-morning"), true));
+          render();
+        });
+        await click("remove", "A");
         assert.deepEqual(await pair(), original);
         await decide({ action: "interact", html: "<p>听前面的本机两遍</p>" });
         await say("给原任务做个课件");

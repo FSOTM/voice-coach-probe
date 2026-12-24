@@ -69,24 +69,43 @@
   // the comparison. Playback and re-selection must use the same bounds.
   function savedComparison(c) {
     const prior = L.playbackTurn(c);
-    return prior?.clips ?? recentAttempts(c);
+    if (!prior) return asPair(L.attempts(c));
+    if (!prior.local) return prior.clips;
+    return withPendingTake(prior.clips, L.strand(c));
   }
-  function recentAttempts(c) {
-    return L.attempts(c)
+  function asPair(attempts) {
+    return attempts
       .slice(-2)
       .map((t, i, list) => ({ ...t, slot: i === list.length - 1 ? "B" : "A" }));
   }
-  // Cancelling the last attachment reveals a local pair. Freeze the two
-  // ranges with the text task before a side question can add another take.
-  L.keepLocalPair = (c) => {
+  function withPendingTake(pair, s) {
+    const take = s.tray.find((t) => t.slot === "B" && !t.ref && !L.bundled(t));
+    if (!take || pair.some((t) => t.key === take.key)) return pair;
+    return asPair([...pair, take]);
+  }
+  // A take belongs to the local task when the student sets it aside or
+  // replaces it. Sending it in a side question must not change that task.
+  L.keepLocalTake = (c) => {
     const s = L.strand(c);
-    const task = L.visible(c);
-    if (s.tray.length || !task || task.clips.length) return;
-    const prior = L.playbackTurn(c);
-    if (prior && !prior.local) return;
-    task.localPair = recentAttempts(c);
+    const task = L.task(c);
+    if (!task || task.group !== c.group || task.clips.length) return;
+    const prior = task.playbackFrom ? L.turn(c, task.playbackFrom) : task;
+    if (prior?.group !== c.group || prior.clips.length) return;
+    const saved = prior.localPair ?? L.initialPair(c);
+    const next = withPendingTake(saved, s);
+    if (saved === next) return;
+    task.localPair = next;
     delete task.playbackFrom;
-    s.lastPlayback = task.id;
+    if (!L.visible(c)?.clips.length) s.lastPlayback = task.id;
+  };
+  // A lesson can begin with local takes before the first teacher reply.
+  // Older tasks also lack a snapshot. Never infer the local pair from a
+  // pending selection or clips belonging to a later question.
+  L.initialPair = (c) => {
+    const used = new Set(L.strand(c).tray.map((t) => t.key));
+    for (const e of L.logFor(c))
+      if (e.group === c.group) for (const t of e.clips) used.add(t.key);
+    return asPair(L.attempts(c).filter((t) => !used.has(t.key)));
   };
   L.playbackTurn = (c) => {
     const s = L.strand(c);
@@ -103,7 +122,7 @@
       (e) => e.id === s.lastPlayback || e.clips.length,
     );
     return origin && !origin.clips.length
-      ? { local: true, clips: origin.localPair || [] }
+      ? { local: true, clips: origin.localPair ?? L.initialPair(c) }
       : origin;
   };
   async function decodeClip(clip) {
@@ -383,6 +402,7 @@
     if (clip.key && L.bundled(clip)) clip = { ...clip, slot: "A" };
     const s = L.strand(c);
     const shot = L.takeFor(c, clip, origin);
+    if (shot.slot === "B") L.keepLocalTake(c);
     L.addTake(c, shot);
     L.placeInTray(s, shot);
     s.notice = "";
@@ -397,7 +417,11 @@
     const next = L.takeFor(c, { ...shot, from, to }, shot.origin, teacher);
     if (prior === next) return { ...prior };
     const shared =
-      c.log.some((e) => e.clips.some((v) => v.key === shot.key)) ||
+      c.log.some(
+        (e) =>
+          e.clips.some((v) => v.key === shot.key) ||
+          e.localPair?.some((v) => v.key === shot.key),
+      ) ||
       Object.entries(c.threads).some(
         ([id, s]) =>
           s.favorite === shot.key ||

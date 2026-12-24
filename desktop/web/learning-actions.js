@@ -611,8 +611,8 @@
       case "remove":
         L.stopClip();
         L.disarm();
+        if (id === "B") L.keepLocalTake(c);
         s.tray = s.tray.filter((t) => t.slot !== id);
-        L.keepLocalPair(c);
         c.rev++;
         L.store(c);
         render();

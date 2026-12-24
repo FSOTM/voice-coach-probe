@@ -104,6 +104,10 @@ const Learn = (() => {
       s.lastPlayback = entry.id;
     else if (job.board && job.playback?.length) s.lastPlayback = job.board;
     else if (!s.lastPlayback && entry.clips.length) s.lastPlayback = entry.id;
+    if (!s.task && !s.lastPlayback) {
+      entry.localPair = L.initialPair(job.c);
+      s.lastPlayback = entry.id;
+    }
     if (s.lastPlayback && s.lastPlayback !== entry.id)
       entry.playbackFrom = s.lastPlayback;
   };
@@ -155,7 +159,17 @@ const Learn = (() => {
           e &&
           typeof e.id === "string" &&
           typeof e.teacher === "string" &&
-          Array.isArray(e.clips),
+          Array.isArray(e.clips) &&
+          (e.localPair === undefined ||
+            (Array.isArray(e.localPair) &&
+              e.localPair.length <= 2 &&
+              e.localPair.every(
+                (t) =>
+                  t &&
+                  typeof t.id === "string" &&
+                  t.group === e.group &&
+                  (!t.teacher || t.teacher === e.teacher),
+              ))),
       ) ||
       !c.takes.every((t) => t && typeof t.id === "string")
     )
