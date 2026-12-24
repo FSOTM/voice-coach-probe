@@ -69,6 +69,7 @@ async function sync(full = false) {
       // Keep the displayed label and the selected audio in sync during editing and consent.
       if (
         page !== "learn" &&
+        !Learn.inspected &&
         canRefresh &&
         !receivingFeedback() &&
         guide?.state !== "done" &&

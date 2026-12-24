@@ -2254,3 +2254,107 @@ test("pausing a plan is committed only on successful storage", opts, () =>
     await wait(() => !Learn.activePlan(Learn.here) && !Learn.faults.size);
   }),
 );
+
+test(
+  "a pending selection cannot expand or return after passing through free practice",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, idle, check }) => {
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await click("join");
+      await click("range", "B");
+      await p.fill("#vlFrom", ".5");
+      await p.fill("#vlTo", "1");
+      await click("setRange");
+      const cycle = async () => {
+        await click("mentors");
+        await click("select", "free");
+        await click("mentors");
+        await click("select", "general");
+      };
+      await cycle();
+      await check(
+        () =>
+          Learn.strand(Learn.here).tray.length === 1 &&
+          Learn.strand(Learn.here).tray[0].from === 0.5 &&
+          Learn.strand(Learn.here).tray[0].to === 1,
+      );
+      await click("send");
+      await idle();
+      await check(() => calls.at(-1).lengths[0] === 24000);
+      await cycle();
+      await check(() => !Learn.strand(Learn.here).tray.length);
+    }),
+);
+test(
+  "importing a first file from home creates the recording with the same lesson as the next take",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, check, idle }) => {
+      await p.fill("#learnGoal", "带来的第一条声音");
+      const files = p.waitForEvent("filechooser");
+      await click("materials");
+      await click("import", "take");
+      await (
+        await files
+      ).setFiles({
+        name: "first.wav",
+        mimeType: "audio/wav",
+        buffer: require("./tone.cjs")(200),
+      });
+      await wait(() => Learn.current()?.takes.length === 1);
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await check(
+        () =>
+          Learn.here.takes.length === 2 &&
+          Learn.here.takes.every(
+            (t) => byId(t.id).lesson === activeRecordingLesson(),
+          ) &&
+          !calls.length,
+      );
+    }),
+);
+test(
+  "analysis to trends retains the studio selection and restores classic tracks only on return",
+  opts,
+  () =>
+    lesson(async ({ p, click, wait, check, idle }) => {
+      await p.evaluate(() => {
+        window.oldSelection = items.find((t) => !t.ref).id;
+        prefs.b = picked = oldSelection;
+      });
+      await click("mic");
+      await wait(() => !!recorder);
+      await p.click("[data-action=record]");
+      await idle();
+      await click("inspect");
+      await wait(() => page === "analysis");
+      await p.locator("[data-action=nav][data-id=growth]").last().click();
+      await wait(() => page === "growth");
+      await check(
+        () =>
+          prefs.b === Learn.here.takes[0].id &&
+          Learn.inspected?.b === oldSelection,
+      );
+      await click("return");
+      await check(() => prefs.b === oldSelection && !Learn.inspected);
+    }),
+);
+test("returning to the classroom stops classic looping audio", opts, () =>
+  lesson(async ({ p, click, wait, check }) => {
+    await p.evaluate(async () => {
+      navigate("library");
+      prefs.loop = true;
+      await playList([items.find((t) => !t.ref).id]);
+    });
+    await wait(() => !!playing);
+    await click("return");
+    await check(() => page === "learn" && !playing && audio.paused);
+  }),
+);

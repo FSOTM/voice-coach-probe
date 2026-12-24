@@ -43,19 +43,20 @@
         .join("") || empty("没有找到录音，试试导入素材")
     );
   }
+  function startWithAudio(ref) {
+    return L.create({
+      teacher:
+        L.desk.choice === "auto" && !L.desk.draft.trim() && !ref
+          ? "free"
+          : L.desk.choice,
+    });
+  }
   function use(t, ref) {
-    let c = L.current();
-    if (!c)
-      c = L.create({
-        teacher:
-          L.desk.choice === "auto" && !L.desk.draft.trim() && !ref
-            ? "free"
-            : L.desk.choice,
-      });
-    else if (page !== "learn") L.route("room", c);
+    if (!t) throw Error("该录音暂不可用");
+    const c = L.current() || startWithAudio(ref);
+    if (page !== "learn") L.route("room", c);
     L.disarm();
     L.stopClip();
-    if (!t) throw Error("该录音暂不可用");
     L.resolveInbox(t.id);
     L.pickClip(c, L.clip(t, ref));
     modal.close();
@@ -613,7 +614,24 @@
     files,
     choice = { c: L.current(), rev: L.current()?.rev, ref: false },
   ) => {
-    const { c, rev, ref, lesson = recordingLessonFor(c) } = choice;
+    let { c, rev, lesson = recordingLessonFor(c) } = choice;
+    const { ref } = choice;
+    const originalScreen = L.screen,
+      draft = L.desk.draft,
+      teacher = L.desk.choice;
+    const canUse = () =>
+      page === "learn" &&
+      L.current() === c &&
+      rev === c?.rev &&
+      !L.busy &&
+      !L.reviewing() &&
+      !recorder &&
+      !starting &&
+      !modal.open &&
+      (c ||
+        (L.screen === originalScreen &&
+          draft === L.desk.draft &&
+          teacher === L.desk.choice));
     let first = null;
     for (const f of files) {
       const tmp = { id: L.uid(), blob: f };
@@ -621,6 +639,13 @@
         throw Error("请选择 64 MiB 以内的声音文件");
       const info = await decode(tmp);
       stats.delete(tmp.id);
+      // Validate the first file before creating a room, but bind its recording
+      // to that room before persisting the immutable library metadata.
+      if (!c && !first && canUse()) {
+        c = startWithAudio(ref);
+        rev = c.rev;
+        lesson = recordingLessonFor(c);
+      }
       const { item } = await persist(f, {
         id: "",
         lesson,
@@ -637,16 +662,7 @@
       first ??= t;
     }
     if (!first) return;
-    if (
-      page === "learn" &&
-      L.current() === c &&
-      rev === c?.rev &&
-      !L.busy &&
-      !L.reviewing() &&
-      !recorder &&
-      !modal.open
-    )
-      use(first, ref);
+    if (c && canUse()) use(first, ref);
     else {
       L.queueInbox([first.id]);
       notify("已导入，可从录音库加入当前练习。");

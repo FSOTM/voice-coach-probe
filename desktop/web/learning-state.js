@@ -284,8 +284,10 @@ const Learn = (() => {
   };
   L.switchTo = (c, id) => {
     if (!L.getTeacher(id)) throw Error("请重新选择老师。");
+    // Hand off pending takes exactly once. A second copy in free practice
+    // would undo a later trim or reattach a take that was already sent.
     if (c.teacher === "free" && id !== "free" && L.strand(c).tray.length)
-      L.strand(c, id).tray = L.strand(c).tray.map((t) => ({ ...t }));
+      L.strand(c, id).tray = L.strand(c).tray.splice(0);
     c.rev++;
     c.intake = false;
     c.teacher = id;

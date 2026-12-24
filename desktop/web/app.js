@@ -508,12 +508,15 @@ function render(reset = false) {
 function navigate(name, selection) {
   if (!pages[name] && name !== "learn") return;
   if (page === "learn" && name !== "learn") Learn.leave();
-  if (name !== "analysis" && Learn.inspected) {
+  if (!["analysis", "growth"].includes(name) && Learn.inspected) {
     ({ a: prefs.a, b: prefs.b, picked } = Learn.inspected);
     Learn.inspected = null;
     stop();
   }
-  if (name === "learn" && guide) stopGuide();
+  if (name === "learn") {
+    stop();
+    if (guide) stopGuide();
+  }
   if (name !== "studio" && page === "studio" && guide) {
     guide.selection = selection ?? { a: prefs.a, b: prefs.b };
     suspendForPage();
