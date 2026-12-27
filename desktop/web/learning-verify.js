@@ -34,9 +34,15 @@ Learn.verify = async function (online) {
       "先只回答一个问题。请原样转写这段声音，调用 voice_measure 核对 B 的时长。用 reply 回答，暂时不布置练习。",
       "reply",
     );
+    // The measurement tool can succeed on a text-only model. Both phrases
+    // must come from the recording. The prompt does not include the expected words.
+    const transcript = a.advice.message
+      .normalize("NFKC")
+      .replace(/[\s\p{P}]/gu, "");
     if (
+      a.uploaded.join() !== "B" ||
       !a.trace?.some((t) => t.tool === "voice_measure" && t.success) ||
-      !a.advice.message.includes("おやすみ")
+      !/おやすみまた(?:明日|あした)ね/.test(transcript)
     )
       throw Error("Missing audio or measurement");
     for (const prompt of [
@@ -71,6 +77,7 @@ Learn.verify = async function (online) {
     storage: true,
     online: !!online,
     actions: c.log.map((e) => e.advice?.action),
+    models: c.log.map((e) => e.model),
     uploads: c.log.map((e) => e.uploaded.length),
     cache: c.log.map((e) => e.usage?.cached),
   };
