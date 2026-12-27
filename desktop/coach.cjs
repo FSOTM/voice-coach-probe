@@ -250,7 +250,13 @@ function receive(line) {
       msg.error &&
       pending &&
       msg.id === pending.id &&
-      ["thread/start", "turn/start"].includes(pending.method)
+      [
+        "thread/start",
+        "turn/start",
+        "model/list",
+        "thread/settings/update",
+        "thread/read",
+      ].includes(pending.method)
     ) {
       const call = pending;
       pending = null;
@@ -346,6 +352,60 @@ function nearCapacity(usage) {
     used >= limit * 0.8
   );
 }
+// A settings update may succeed even if its readback fails. In that case
+// discard the stale model name, keep the thread and recheck on its next turn.
+async function readModel(s) {
+  const result = await rpc("thread/read", {
+    threadId: s.threadId,
+    includeTurns: false,
+  });
+  const actual = result?.thread;
+  return actual?.id === s.threadId &&
+    actual.modelProvider === s.modelProvider &&
+    typeof actual.model === "string" &&
+    actual.model.trim()
+    ? actual.model
+    : null;
+}
+// A successful turn/start does not imply that the model received sound.
+// Check the current provider before sending any part of an audio turn.
+async function prepareListening(s) {
+  const { threadId, modelProvider } = s;
+  if (!modelProvider || !s.model) return false;
+  let cursor, target;
+  const visited = new Set();
+  do {
+    if (activeRequest?.cancelled || visited.has(cursor) || visited.size >= 32)
+      return false;
+    visited.add(cursor);
+    const page = await rpc("model/list", { modelProvider, cursor });
+    if (!Array.isArray(page?.data)) return false;
+    for (const m of page.data) {
+      if (
+        typeof m?.model !== "string" ||
+        !m.model.trim() ||
+        !Array.isArray(m.inputModalities) ||
+        !m.inputModalities.includes("audio")
+      )
+        continue;
+      if (m.model === s.model) return true;
+      if (!m.hidden && (!target || m.isDefault)) target = m.model;
+    }
+    cursor = page.nextCursor;
+    if (cursor != null && typeof cursor !== "string") return false;
+  } while (cursor);
+  if (!target || activeRequest?.cancelled) return false;
+
+  // Change only this classroom. Keep its history and never replay an
+  // earlier recording. Confirm the effective model before turn/start.
+  const updated = await rpc("thread/settings/update", {
+    threadId,
+    model: target,
+  });
+  if (!updated) return false;
+  s.model = await readModel(s);
+  return s.model === target;
+}
 async function ask({ session, lesson, audio, historyCount = 0 }) {
   const { teacher, key } = session;
   const adaptive = lesson.protocol === "studio.v2";
@@ -423,11 +483,22 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
       adaptive,
       teacher,
       model: result.model,
+      modelProvider: result.modelProvider,
       key,
       signature,
       count: 0,
     };
     rooms.set(slot, s);
+  }
+  if (!s.model) s.model = await readModel(s);
+  if (audio.length && !(await prepareListening(s))) {
+    if (!reused) await discard(slot);
+    if (adaptive && activeRequest?.cancelled) return stopped();
+    return {
+      error:
+        "本机拦截：未确认可听录音的 Codex 模型，本轮未发送。可改发文字或测量，录音仍在本机。",
+      ended: !reused,
+    };
   }
   const delta = { 本轮输入, 测量, 问题 };
   if (带练补充) delta.带练补充 = 带练补充;
@@ -563,7 +634,7 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
   s.count++;
   if (!key || nearCapacity(usage)) await discard(slot);
   return {
-    model: s.model,
+    model: s.model || "型号未确认",
     advice,
     ...(adaptive ? { trace, requestId: lesson.requestId } : {}),
     reused,
