@@ -7,7 +7,7 @@ const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { createInterface } = require("node:readline");
 
-function fixture(t) {
+function fixture(t, audioConfig = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vl-peer-"));
   const report = path.join(dir, "report");
   fs.writeFileSync(
@@ -16,6 +16,9 @@ function fixture(t) {
 const fs=require("fs");
 const send=x=>console.log(JSON.stringify(x));
 let n=0,closed=[],tool,interrupted,delayed;
+const cfg=JSON.parse(process.env.AUDIO_CONFIG);
+const models=new Map();
+const reportRpc=(method,p)=>fs.appendFileSync(process.env.REPORT+".rpc",JSON.stringify({method,p})+"\\n");
 require("readline").createInterface({input:process.stdin}).on("line",line=>{
  const {id,method,params:p,result}=JSON.parse(line);
  if(result&&tool){const resume=tool;tool=null;return resume(result)}
@@ -23,7 +26,24 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
  if(method==="initialize")return reply({});
  if(method==="thread/start"){
    if(p.dynamicTools&&p.dynamicTools.map(x=>x.name).join(",")!=="voice_index,voice_measure,voice_material")throw Error("bad tool set");
-   return reply({thread:{id:"thread"+(++n)},model:"fixture"})
+   const threadId="thread"+(++n),model=cfg.model||"fixture";
+   models.set(threadId,model);
+   return reply({thread:{id:threadId},model,modelProvider:"provider"})
+ }
+ if(["model/list","thread/settings/update","thread/read"].includes(method)){
+    reportRpc(method,p);
+    if(cfg.reject===method)return send({id,error:{code:-1}});
+    if(method==="model/list"){
+      if(p.modelProvider!=="provider")throw Error("wrong provider");
+      const page=cfg.pages?.[p.cursor||"start"]||{data:[{model:"fixture",inputModalities:["text","audio"]}]};
+      if(!p.includeHidden)page.data=page.data.filter(m=>!m.hidden);
+      return cfg.delay?setTimeout(()=>reply(page),cfg.delay):reply(page);
+    }
+    if(!models.has(p.threadId))throw Error("unknown thread");
+    if(method==="thread/settings/update"){models.set(p.threadId,cfg.actual||p.model);return reply({})}
+    if(p.includeTurns!==false)throw Error("read history");
+    if(cfg.skipFirstRead){cfg.skipFirstRead=false;return send({id,error:{code:-1}})}
+    return reply({thread:{id:p.threadId,modelProvider:cfg.provider||"provider",model:models.get(p.threadId)}})
  }
  if(method==="turn/interrupt"){
    if(delayed){const sendAck=delayed;delayed=null;sendAck({});}
@@ -36,7 +56,7 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
  const {threadId,input}=p,turnId="turn"+id;
  const data=JSON.parse(input[0].text);
  const question=data.问题||data.student;
- fs.appendFileSync(process.env.REPORT,JSON.stringify({pid:process.pid,closed,files:fs.readdirSync("."),threadId,input,cwd:process.cwd()})+"\\n");
+ fs.appendFileSync(process.env.REPORT,JSON.stringify({pid:process.pid,closed,files:fs.readdirSync("."),threadId,model:models.get(threadId),input,cwd:process.cwd()})+"\\n");
  if(question==="denied")return send({id,error:{code:-1}});
  reply({turn:{id:turnId}});
  const emit=(method,params)=>send({method,params:{threadId,turnId,...params}});
@@ -96,6 +116,7 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
         PATH: dir + ":" + path.dirname(process.execPath),
         CLOCK: clock,
         REPORT: report,
+        AUDIO_CONFIG: JSON.stringify(audioConfig),
       },
       stdio: ["pipe", "pipe", "inherit"],
     },
@@ -137,6 +158,15 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
   return {
     ask,
     setTime,
+    stop: (id) => proc.stdin.write(JSON.stringify({ cancel: id }) + "\n"),
+    rpc: () =>
+      fs.existsSync(report + ".rpc")
+        ? fs
+            .readFileSync(report + ".rpc", "utf8")
+            .trim()
+            .split("\n")
+            .map(JSON.parse)
+        : [],
     async interrupt(id, count = 1) {
       for (let i = 0; i < 150; i++) {
         if (
@@ -181,6 +211,275 @@ const adaptive = (student, requestId, fields = {}) => ({
     ...fields,
   },
 });
+const voice = (model, settings = {}) => ({
+  model,
+  inputModalities: ["text", "audio"],
+  ...settings,
+});
+const audioPages = {
+  start: {
+    data: [
+      { model: "text", inputModalities: ["text", "image"] },
+      voice("hidden", { hidden: true }),
+      voice("other"),
+    ],
+    nextCursor: "next",
+  },
+  next: { data: [voice("listen", { isDefault: true })], nextCursor: null },
+};
+const withAudio = (id) =>
+  adaptive("say", id, { turn: { student: "say", attached: ["B"] } });
+
+test(
+  "first recording needs text and audio on the same provider",
+  opts,
+  async (t) => {
+    const { ask, close, rpc } = fixture(t, {
+      model: "text",
+      pages: {
+        start: {
+          data: [
+            voice("speech-only", {
+              inputModalities: ["audio"],
+              isDefault: true,
+            }),
+            voice("foreign", { modelProvider: "different" }),
+            voice("listen"),
+          ],
+        },
+      },
+    });
+    const result = await ask(
+      "adaptive",
+      "say",
+      "k",
+      ["Qg=="],
+      withAudio("first"),
+    );
+    assert.equal(result.model, "listen");
+    assert.equal(result.reused, false);
+    assert.deepEqual(
+      rpc()
+        .filter((r) => r.method === "thread/settings/update")
+        .map((r) => r.p.model),
+      ["listen"],
+    );
+    const rows = await close();
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].input.filter((i) => i.type === "audio").length, 1);
+  },
+);
+
+test(
+  "keep the current capable model when hidden from the picker",
+  opts,
+  async (t) => {
+    const { ask, close, rpc } = fixture(t, {
+      model: "hidden",
+      pages: audioPages,
+    });
+    const result = await ask(
+      "adaptive",
+      "say",
+      "k",
+      ["Qg=="],
+      withAudio("first"),
+    );
+    assert.equal(result.model, "hidden");
+    assert(!rpc().some((r) => r.method === "thread/settings/update"));
+    assert.equal((await close()).length, 1);
+  },
+);
+
+test(
+  "text first, then a model advertising audio within the same teacher thread",
+  opts,
+  async (t) => {
+    const { ask, close, rpc } = fixture(t, {
+      model: "text",
+      pages: audioPages,
+    });
+    const first = await ask(
+      "adaptive",
+      "start",
+      "k",
+      [],
+      adaptive("start", "first"),
+    );
+    assert.equal(first.model, "text");
+    assert.deepEqual(rpc(), []);
+    const second = await ask(
+      "adaptive",
+      "say",
+      "k",
+      ["Qg=="],
+      withAudio("second"),
+    );
+    assert.equal(second.model, "listen");
+    assert.equal(second.reused, true);
+    const third = await ask(
+      "adaptive",
+      "why",
+      "k",
+      [],
+      adaptive("why", "third"),
+    );
+    assert.equal(third.model, "listen");
+    assert.equal(third.round, 3);
+    const rows = await close();
+    assert.equal(new Set(rows.map((row) => row.threadId)).size, 1);
+    assert.deepEqual(
+      rows.map((row) => row.model),
+      ["text", "listen", "listen"],
+    );
+    assert.deepEqual(
+      rows.map((row) => row.input.filter((i) => i.type === "audio").length),
+      [0, 1, 0],
+    );
+    assert.deepEqual(
+      rpc().map((x) => x.method),
+      ["model/list", "model/list", "thread/settings/update", "thread/read"],
+    );
+    assert(!JSON.stringify(rpc()).includes("Qg=="));
+  },
+);
+test(
+  "keep an explicit capable model even when it is on a later page",
+  opts,
+  async (t) => {
+    const { ask, close, rpc } = fixture(t, {
+      model: "mine",
+      pages: { ...audioPages, next: { data: [voice("mine")] } },
+    });
+    assert.equal((await ask("classic", "hear", "k", ["Qg=="])).model, "mine");
+    assert.equal(
+      rpc().filter((x) => x.method === "thread/settings/update").length,
+      0,
+    );
+    assert.equal((await close())[0].model, "mine");
+  },
+);
+for (const [title, config] of [
+  [
+    "no advertised model",
+    {
+      pages: {
+        start: { data: [voice("hidden", { hidden: true }), { model: "text" }] },
+      },
+    },
+  ],
+  ["catalog error", { reject: "model/list" }],
+  [
+    "bad pagination",
+    { pages: { start: { data: [voice("other")], nextCursor: "start" } } },
+  ],
+  ["selection error", { reject: "thread/settings/update" }],
+  ["unconfirmed settings", { reject: "thread/read" }],
+  ["server fallback", { actual: "text" }],
+  ["unexpected provider", { provider: "other" }],
+])
+  test(
+    "reject audio without sending or losing the text thread: " + title,
+    opts,
+    async (t) => {
+      const { ask, close } = fixture(t, {
+        model: "text",
+        pages: audioPages,
+        ...config,
+      });
+      await ask("adaptive", "start", "k", [], adaptive("start", "start"));
+      const failed = await ask(
+        "adaptive",
+        "say",
+        "k",
+        ["Qg=="],
+        withAudio("rejected"),
+      );
+      assert.match(failed.error, /^本机拦截：.*未发送/);
+      assert.equal(failed.ended, false);
+      const next = await ask(
+        "adaptive",
+        "why",
+        "k",
+        [],
+        adaptive("why", "text", { 要求原会话: true }),
+      );
+      assert.equal(next.reused, true);
+      assert.equal(next.round, 2);
+      if (config.reject === "thread/read" || config.provider)
+        assert.equal(next.model, "型号未确认");
+      const rows = await close();
+      assert.equal(rows.length, 2);
+      assert(rows.every((row) => row.input.length === 1));
+    },
+  );
+test(
+  "recheck an unconfirmed switch before continuing the same text lesson",
+  opts,
+  async (t) => {
+    const { ask, close, rpc } = fixture(t, {
+      model: "text",
+      pages: audioPages,
+      skipFirstRead: true,
+    });
+    await ask("classic", "start");
+    assert.match((await ask("classic", "say", "k", ["Qg=="])).error, /未发送/);
+    const next = await ask("classic", "again");
+    assert.equal(next.model, "listen");
+    assert(next.reused);
+    assert.equal(
+      (await ask("classic", "new recording", "k", ["QQ=="])).model,
+      "listen",
+    );
+    assert.equal(
+      rpc().filter((r) => r.method === "thread/settings/update").length,
+      1,
+    );
+    const rows = await close();
+    assert.equal(rows.length, 3);
+    assert(!JSON.stringify(rows).includes("Qg=="));
+  },
+);
+test(
+  "cancel during the capability check preserves the thread and never submits the recording",
+  opts,
+  async (t) => {
+    const { ask, close, rpc, stop } = fixture(t, {
+      model: "text",
+      pages: audioPages,
+      delay: 320,
+    });
+    await ask("adaptive", "start", "k", [], adaptive("start", "start"));
+    const pending = ask("adaptive", "say", "k", ["Qg=="], withAudio("pending"));
+    for (let i = 0; i < 120 && !rpc().length; i++)
+      await new Promise((r) => setTimeout(r, 10));
+    assert.equal(rpc()[0]?.method, "model/list");
+    stop("pending");
+    const result = await pending;
+    assert(result.cancelled && result.active && result.submitted === false);
+    assert.equal(
+      (await ask("adaptive", "again", "k", [], adaptive("again", "again")))
+        .round,
+      2,
+    );
+    assert.equal(rpc().length, 1);
+    assert.equal((await close()).length, 2);
+  },
+);
+test(
+  "a rejected cold recording cannot create a phantom lesson",
+  opts,
+  async (t) => {
+    const { ask, close } = fixture(t, {
+      model: "text",
+      pages: { start: { data: [] } },
+    });
+    const result = await ask("classic", "cold", "k", ["Qg=="]);
+    assert.match(result.error, /^本机拦截：/);
+    assert.equal((await ask("classic", "text")).reused, false);
+    assert.equal((await close()).length, 1);
+  },
+);
 test(
   "adaptive scopes, idle reuse, duplicate id and separate requests",
   opts,

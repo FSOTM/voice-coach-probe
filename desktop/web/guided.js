@@ -281,6 +281,7 @@ function proposeGuide(resume = null, manual = false) {
  <p>仅提交这一次。整段录音（含截选外部分）、测量和教案将发给 Codex，消耗账户额度。确认后停止自动送审。${room().context ? "本课后续可沿用这段录音。要独立请教，请先关闭连续教学。" : "本次独立请教，不改变原会话。"}</p>`
      : `${sourcePreview(marker)}<p>接下来最多 ${3 - (resume?.turns.length || 0)} 轮。进入等待状态后，新录的整段电脑原音（含截选外部分）、所选测量和教案会自动发给 Codex，消耗账户额度。</p>`
  }
+ <small>${listeningModelNotice}</small>
  ${contextPreview(task.prior)}${rebuildPreview(proposal)}
  <p>本轮不附加其他历史、笔记或草稿。反馈留在本地课堂记录。${manual ? "发出前离开练习室将取消本次提交。发出后无法撤回，切页仍会保存反馈。" : (room().context ? "带练和 AI 辅助共用本课会话，练完仍可追问。" : "每轮单独请教，不继承上一遍录音。") + "离开练习室暂停送审，切课或空闲一小时停止自动送审，进度保留。暂停期间不补发。"}</p>
  <details><summary>查看发送的教案、问题与测量范围</summary><pre class="lessonPreview">${esc(JSON.stringify({ ...proposal.profile, 问题: questions, 测量: teacherPack().metrics.map((k) => indicators[k][0]) }, null, 2))}</pre></details>`,

@@ -295,7 +295,7 @@
    ${job.available.length ? "" : "<p>本轮没有新附音频。</p>"}${list}
    ${mode === "metrics" ? "<p>只查询所选片段的测量。不附新原音，测量不可用时不会发送。</p>" : ""}
    <details><summary>展开本轮文字与已选老师的资料</summary><pre>${scopeText(job.lesson)}</pre></details>
-   <small>使用 WSL 中已登录的 Codex，可能消耗账户额度。原音发送范围与选区一致。测量由本机计算，老师可以按需查询。</small>
+   <small>使用 WSL 中已登录的 Codex，可能消耗账户额度。${job.attached.length ? "原音发送范围与选区一致。" + listeningModelNotice : ""}测量由本机计算，老师可以按需查询。</small>
     ${job.ctx ? link("restart", "重新开始对话", "RotateCcw") : ""}`,
       accept("send", solo ? "发送独立提问" : "按当前范围发送"),
     );
@@ -409,7 +409,7 @@
     show(
       "这节课自动提交新录音",
       `<p>仅当 ${esc(L.mentorName(c.teacher))} 正在等你录音，才将一遍新原音和测量交给 Codex。适用于本课后续录音任务，使用账户额度。</p>
-     <p>${history}随附目标、当前任务及已选的素材、计划和记忆。</p>
+     <p>${history}随附目标、当前任务及已选的素材、计划和记忆。${listeningModelNotice}</p>
      <details><summary>查看随这遍发送的文字和可查阅的资料</summary><pre>${scopeText(lesson)}</pre></details>
      <small>离开练习室、隐藏窗口、换老师、会话结束或闲置一小时会暂停。课堂仍保留。</small>
      <div class="picklist">${pick("learn-enable", "computer", "此电脑", "当前录音任务中，停止录音后自动提交", "Mic")}
