@@ -378,13 +378,20 @@ async function prepareListening(s) {
     if (activeRequest?.cancelled || visited.has(cursor) || visited.size >= 32)
       return false;
     visited.add(cursor);
-    const page = await rpc("model/list", { modelProvider, cursor });
+    // Inspect hidden entries only to keep an explicitly selected model.
+    const page = await rpc("model/list", {
+      modelProvider,
+      cursor,
+      includeHidden: true,
+    });
     if (!Array.isArray(page?.data)) return false;
     for (const m of page.data) {
       if (
         typeof m?.model !== "string" ||
         !m.model.trim() ||
+        (m.modelProvider != null && m.modelProvider !== modelProvider) ||
         !Array.isArray(m.inputModalities) ||
+        !m.inputModalities.includes("text") ||
         !m.inputModalities.includes("audio")
       )
         continue;

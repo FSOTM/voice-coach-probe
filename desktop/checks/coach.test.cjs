@@ -36,6 +36,7 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
     if(method==="model/list"){
       if(p.modelProvider!=="provider")throw Error("wrong provider");
       const page=cfg.pages?.[p.cursor||"start"]||{data:[{model:"fixture",inputModalities:["text","audio"]}]};
+      if(!p.includeHidden)page.data=page.data.filter(m=>!m.hidden);
       return cfg.delay?setTimeout(()=>reply(page),cfg.delay):reply(page);
     }
     if(!models.has(p.threadId))throw Error("unknown thread");
@@ -228,6 +229,67 @@ const audioPages = {
 };
 const withAudio = (id) =>
   adaptive("say", id, { turn: { student: "say", attached: ["B"] } });
+
+test(
+  "first recording needs text and audio on the same provider",
+  opts,
+  async (t) => {
+    const { ask, close, rpc } = fixture(t, {
+      model: "text",
+      pages: {
+        start: {
+          data: [
+            voice("speech-only", {
+              inputModalities: ["audio"],
+              isDefault: true,
+            }),
+            voice("foreign", { modelProvider: "different" }),
+            voice("listen"),
+          ],
+        },
+      },
+    });
+    const result = await ask(
+      "adaptive",
+      "say",
+      "k",
+      ["Qg=="],
+      withAudio("first"),
+    );
+    assert.equal(result.model, "listen");
+    assert.equal(result.reused, false);
+    assert.deepEqual(
+      rpc()
+        .filter((r) => r.method === "thread/settings/update")
+        .map((r) => r.p.model),
+      ["listen"],
+    );
+    const rows = await close();
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].input.filter((i) => i.type === "audio").length, 1);
+  },
+);
+
+test(
+  "keep the current capable model when hidden from the picker",
+  opts,
+  async (t) => {
+    const { ask, close, rpc } = fixture(t, {
+      model: "hidden",
+      pages: audioPages,
+    });
+    const result = await ask(
+      "adaptive",
+      "say",
+      "k",
+      ["Qg=="],
+      withAudio("first"),
+    );
+    assert.equal(result.model, "hidden");
+    assert(!rpc().some((r) => r.method === "thread/settings/update"));
+    assert.equal((await close()).length, 1);
+  },
+);
 
 test(
   "text first, then a model advertising audio within the same teacher thread",
