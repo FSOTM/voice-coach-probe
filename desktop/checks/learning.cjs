@@ -118,6 +118,68 @@ test(
 );
 
 test(
+  "audio availability is disclosed and a local rejection keeps both the lesson and selected phone take",
+  opts,
+  () =>
+    lesson(
+      async ({ p, click, idle, check, say, wait }) => {
+        await click("mentors");
+        await click("select", "feminine");
+        await say("先聊聊怎么练", "#learnGoal");
+        await idle();
+        await click("auto");
+        await check(() => modal.innerText.includes("听音模型"));
+        await p.keyboard.press("Escape");
+        await p.evaluate(async () => {
+          feed();
+          await sync();
+        });
+        await click("useLatest");
+        await check(() => $("main").innerText.includes("听音模型"));
+        await p.fill("#studentText", "请听这一段");
+        await click("preview");
+        await check(
+          () =>
+            modal.innerText.includes("听音模型") &&
+            modal.innerText.includes("额度"),
+        );
+        await p.evaluate(() => {
+          const original = window.__TAURI__.core.invoke;
+          window.__TAURI__.core.invoke = async (command, payload) => {
+            if (command !== "coach_ask") return original(command, payload);
+            window.__TAURI__.core.invoke = original;
+            throw "本机拦截：未确认可听录音的 Codex 模型，本轮未发送。";
+          };
+        });
+        await click("send");
+        await idle();
+        await wait(() => Learn.here.log.at(-1).status === "failed");
+        await check(
+          () =>
+            Learn.here.log.at(-1).uploaded.length === 0 &&
+            Learn.strand(Learn.here).tray.length === 1 &&
+            $("studentText").value === "请听这一段" &&
+            $("main").innerText.includes("本轮未发送") &&
+            calls.length === 1,
+        );
+        await click("preview");
+        await click("mode", "metrics");
+        await check(() => !modal.innerText.includes("听音模型"));
+        await click("send");
+        await idle();
+        await check(
+          () =>
+            calls.length === 2 &&
+            calls[1].session.key === calls[0].session.key &&
+            !calls[1].lengths.length &&
+            !!calls[1].lesson.resources.tracks[0].measurement &&
+            Learn.strand(Learn.here).tray.length === 1,
+        );
+      },
+      { w: 880, h: 600 },
+    ),
+);
+test(
   "free mic, interruption, measured-only, one-off and comparison reuse",
   opts,
   () =>

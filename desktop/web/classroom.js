@@ -4,6 +4,8 @@ let school = { active: "actor", custom: {}, rooms: {} },
   review = null;
 const pendingLessons = new Set(),
   teacherErrors = new Map();
+const listeningModelNotice =
+  "当前模型无法听音时，会为本次会话切换到同一服务的听音模型，额度消耗可能变化。";
 const lessonModes = {
   text: "只发文字",
   metrics: "附 B 的测量",
@@ -236,6 +238,7 @@ function previewLesson() {
     `<p>${esc(task.lesson.专业)} · ${lessonModes[task.mode]}</p>
  ${contextPreview(task.prior) || "<p>本轮新开会话，不携带旧音频。</p>"}
  <div class="legend">${clips || "本轮不添加新录音"}${clips ? "<small>发送整段声音，含截选范围之外的部分。以 24 kHz 单声道 WAV 传送。</small>" : ""}</div>
+ ${clips ? "<small>" + listeningModelNotice + "</small>" : ""}
  <small>${task.prior ? "续课只追加本轮输入、测量、问题、新附件及变更的笔记。会话失效时先停下，重新预览后再发送。" : ""}${task.session.key ? "允许续课后本轮内容可在本会话中继续使用。要停用，请在练习室老师头像下关闭连续教学。" : ""}交给 Codex 在线处理，文件名留在本机。请确认有权分享。</small>
  ${task.tracks.length && task.session.key ? "<small>「仅本轮使用」会临时单独请教，不附教学记忆或近期对话。本轮不加入原会话，原会话仍保留。</small>" : ""}
  <pre class="lessonPreview">${esc(JSON.stringify(task.lesson, null, 2))}</pre>`,

@@ -381,6 +381,7 @@ const tone = require("./tone.cjs");
     assert.equal(await p.evaluate(() => room().style), "gentle");
     await p.selectOption("#sendMode", "metrics");
     await click("reviewLesson");
+    assert(!(await p.evaluate(() => modal.innerText.includes("听音模型"))));
     assert(!(await p.textContent(".lessonPreview")).includes("中位音高"));
     await click("close");
     await p.selectOption("#sendMode", "pair");
@@ -393,6 +394,7 @@ const tone = require("./tone.cjs");
       window.expectedPCM = [await lessonBytes(b), await lessonBytes(a)];
     });
     await click("reviewLesson");
+    assert(await p.evaluate(() => modal.innerText.includes("听音模型")));
     assert.equal(
       await p.textContent('[data-action="sendLesson"]'),
       "发送并允许续课",
@@ -630,6 +632,7 @@ const tone = require("./tone.cjs");
     ]);
     const startLead = async (phone = true) => {
       await click("authorize");
+      assert(await p.evaluate(() => modal.innerText.includes("听音模型")));
       if (!phone) {
         await click("beginGuide");
         assert(await p.evaluate(() => modal.open && !guide));
