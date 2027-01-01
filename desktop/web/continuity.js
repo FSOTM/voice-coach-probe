@@ -113,6 +113,7 @@ function retainContext(task, result) {
     id,
     course,
     key: session.key,
+    note: task.lesson.学员笔记 ?? prior?.note,
     at: Date.now(),
     tick: performance.now(),
     audio: new Set([...(prior?.audio || []), ...task.tracks.map((t) => t.id)]),

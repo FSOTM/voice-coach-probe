@@ -629,6 +629,9 @@ async function sendGuided(g, t, ticket, upload) {
       if (String(e).startsWith("原会话已失效")) {
         stopGuide();
         notify(String(e));
+      } else if (String(e).startsWith("主机已收到材料")) {
+        stopGuide();
+        notify(String(e));
       } else if (g.sent) {
         stopGuide();
         notify("无法确认请求是否已送达。带练已结束，不会自动重试。");

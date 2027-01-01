@@ -124,7 +124,7 @@ const lessons = [
   ],
 ];
 const baseLessons = lessons.length;
-let coachDestination = "Codex";
+let remoteCoach = false, coachDestination = "Codex";
 let prefs = {
   lesson: "morning",
   mode: "guide",
@@ -1619,7 +1619,8 @@ async function init() {
   try {
     const data = await invoke("boot");
     home = data.root;
-    coachDestination = data.homeCoach ? "远程主机上的 Codex" : "Codex";
+    remoteCoach = data.homeCoach === true;
+    coachDestination = remoteCoach ? "远程主机上的 Codex" : "本机 WSL 中的 Codex";
     verifying = data.verify;
     Object.assign(prefs, data.prefs);
     try {

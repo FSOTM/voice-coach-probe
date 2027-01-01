@@ -1,11 +1,37 @@
 //! An optional, fixed-purpose SSH transport. No shell, password prompt or
 //! user SSH configuration. Never fall back to a different account on failure.
 use serde::Deserialize;
-use std::{fs, net::Ipv4Addr, path::Path, process::Command};
+use std::{
+    fs,
+    net::Ipv4Addr,
+    path::Path,
+    process::Command,
+    sync::mpsc::{Receiver, RecvTimeoutError},
+    time::{Duration, Instant},
+};
 use voicelink_studio::Res;
 
 pub const READY: &str = concat!("VL_HOME ", env!("CARGO_PKG_VERSION"));
 const CONFIG: &str = "主机教学配置不完整，请检查 HomeCoach 文件夹并重启。";
+
+pub fn configured(path: &Path) -> bool {
+    !matches!(fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+}
+
+pub fn wait_for_host(ready: Receiver<bool>, cancelled: impl Fn() -> bool) -> Res<()> {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(15) {
+        if cancelled() {
+            return Err("已取消连接，材料未发送。".into());
+        }
+        match ready.recv_timeout(Duration::from_millis(100)) {
+            Ok(true) => return Ok(()),
+            Err(RecvTimeoutError::Timeout) => continue,
+            _ => break,
+        }
+    }
+    Err("未连上匹配的教学主机，请检查主机、Tailscale 和两端版本。本轮未发送。".into())
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,9 +90,31 @@ pub fn configure(cmd: &mut Command, dir: &Path) -> Res<()> {
 mod tests {
     use super::*;
     #[test]
+    fn no_handshake_no_upload() {
+        for matched in [true, false] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            tx.send(matched).unwrap();
+            assert_eq!(wait_for_host(rx, || false).is_ok(), matched);
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert!(wait_for_host(rx, || true).unwrap_err().contains("取消"));
+        assert!(tx.send(true).is_err());
+        let (tx, rx) = std::sync::mpsc::channel();
+        drop(tx);
+        assert!(wait_for_host(rx, || false).is_err());
+    }
+
+    #[test]
     fn only_pinned_tailnet_ssh_with_a_dedicated_identity() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
+        assert!(configured(dir));
+        assert!(!configured(&dir.join("missing")));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("missing"), dir.join("link")).unwrap();
+            assert!(configured(&dir.join("link")));
+        }
         let config = dir.join("host.json");
         let valid = r#"{"user":"teacher","address":"100.64.0.2"}"#;
         fs::write(&config, valid).unwrap();

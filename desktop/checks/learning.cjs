@@ -8274,3 +8274,36 @@ test("remote teaching is visible before sending any material", opts, () =>
     await check(() => modal.innerText.includes("远程主机上的 Codex") && !calls.length);
   }),
 );
+
+test("remote refusal, host cancellation and expired connection have different receipts", opts, () =>
+  lesson(async ({ p, click, check, idle, say }) => {
+    await p.evaluate(() => sessionStorage.setItem("homeCoach", "true"));
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
+    await say("试一遍", "#learnGoal");
+    await idle();
+    await p.evaluate(async () => {
+      feed();
+      await sync();
+      const invoke = window.__TAURI__.core.invoke;
+      let n = 0;
+      window.__TAURI__.core.invoke = async (op, args) => {
+        if (op !== "coach_ask") return invoke(op, args);
+        n++;
+        if (n === 1) throw "主机已收到材料，未交给模型。";
+        if (n === 2) return { cancelled: true, submitted: false, active: true, hostReceived: true };
+        throw "原会话已失效，本轮材料未发送。请重新预览。";
+      };
+    });
+    await click("useLatest");
+    for (const outcome of ["failed", "cancelled", "failed"]) {
+      await say("请听听");
+      await idle();
+      assert.equal(await p.evaluate(() => Learn.here.log.at(-1).status), outcome);
+      await check(() => Learn.strand(Learn.here).tray.length === 1);
+    }
+    await check(() => Learn.here.log.slice(-3).map((e) => e.uploaded.length).join() === "1,1,0");
+    await check(() => Learn.here.log.slice(-3,-1).every((e) => e.error.includes("主机已收到材料")));
+    await check(() => !Learn.live.has(Learn.slot(Learn.here)));
+  }),
+);

@@ -12,6 +12,7 @@ use std::{
 use voicelink_studio::{err, Res};
 
 struct Bridge {
+    remote: bool,
     child: Child,
     input: Option<mpsc::Sender<Vec<u8>>>,
     replies: mpsc::Receiver<Res<Value>>,
@@ -85,17 +86,15 @@ pub fn coach_cancel(id: String) -> Res<bool> {
     }
     Ok(true)
 }
-const LOST: &str = "课堂连接中断，请检查教学主机与网络，重新预览后再发送。";
+const EXPIRED: &str = "原会话已失效，本轮材料未发送。请重新预览。";
+const LOST: &str = "课堂连接中断，请检查 Codex 服务和网络，重新预览后再发送。";
 
 // Keep the route shown in the preview fixed for the lifetime of this window.
 fn home_dir() -> Option<&'static PathBuf> {
     static HOME: OnceLock<Option<PathBuf>> = OnceLock::new();
     HOME.get_or_init(|| {
         let dir = PathBuf::from(env::var_os("LOCALAPPDATA")?).join("VoiceLink/HomeCoach");
-        match dir.try_exists() {
-            Ok(false) => None,
-            _ => Some(dir),
-        }
+        home_coach::configured(&dir).then_some(dir)
     })
     .as_ref()
 }
@@ -103,14 +102,14 @@ pub fn uses_home() -> bool {
     home_dir().is_some()
 }
 impl Bridge {
-    fn launch() -> Res<Self> {
+    fn launch(id: Option<&str>) -> Res<Self> {
         let system =
             PathBuf::from(env::var_os("SystemRoot").ok_or("本机拦截：找不到 Windows 目录")?)
                 .join("System32");
         if let Some(dir) = home_dir() {
             let mut cmd = phone::command(&system.join("OpenSSH/ssh.exe"));
             home_coach::configure(&mut cmd, dir).map_err(|e| format!("本机拦截：{e}"))?;
-            return Self::spawn(cmd, true).map_err(|e| format!("本机拦截：{e}"));
+            return Self::spawn(cmd, true, id).map_err(|e| format!("本机拦截：{e}"));
         }
         Self::launch_at(system.join("wsl.exe"))
     }
@@ -126,9 +125,9 @@ impl Bridge {
             "voicelink",
             include_str!("../coach.cjs"),
         ]);
-        Self::spawn(cmd, false).map_err(|e| format!("本机拦截：{e}"))
+        Self::spawn(cmd, false, None).map_err(|e| format!("本机拦截：{e}"))
     }
-    fn spawn(mut cmd: std::process::Command, remote: bool) -> Res<Self> {
+    fn spawn(mut cmd: std::process::Command, remote: bool, id: Option<&str>) -> Res<Self> {
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -176,20 +175,47 @@ impl Bridge {
             }
             let _ = tx.send(Err(LOST.into()));
         });
-        let bridge = Self {
+        let mut bridge = Self {
+            remote,
             child,
             input: Some(input),
             replies,
         };
-        if remote && ready.recv_timeout(Duration::from_secs(15)) != Ok(true) {
-            return Err(
-                "未连上匹配的教学主机，请检查主机、Tailscale 和两端版本。本轮未发送。".into(),
-            );
+        if remote {
+            if let Err(error) = home_coach::wait_for_host(ready, || {
+                FLIGHT.lock().map_or(true, |state| {
+                    state
+                        .current
+                        .as_ref()
+                        .is_some_and(|f| Some(f.id.as_str()) == id && f.cancelled)
+                })
+            }) {
+                let _ = bridge.child.kill();
+                return Err(error);
+            }
         }
         Ok(bridge)
     }
     fn request(&self, packet: Value) -> Res<Value> {
         let forget = packet.get("forget").is_some();
+        if self.remote && packet["lesson"]["要求原会话"] == true {
+            let mut check =
+                serde_json::to_vec(&serde_json::json!({"probe":packet["session"]})).map_err(err)?;
+            check.push(b'\n');
+            self.input
+                .as_ref()
+                .ok_or(EXPIRED)?
+                .send(check)
+                .map_err(|_| EXPIRED)?;
+            let retained = self
+                .replies
+                .recv_timeout(Duration::from_secs(12))
+                .map_err(|_| EXPIRED)?
+                .map_err(|_| EXPIRED)?;
+            if retained["retained"] != true {
+                return Ok(serde_json::json!({"ended":true,"error":EXPIRED}));
+            }
+        }
         let mut frame = serde_json::to_vec(&packet).map_err(err)?;
         frame.push(b'\n');
         let tx = self.input.as_ref().ok_or(LOST)?;
@@ -281,7 +307,10 @@ pub fn run(packet: Value) -> Res<Value> {
         if packet.get("forget").is_some() {
             return Ok(serde_json::json!({"ok":true}));
         }
-        *slot = Some(Bridge::launch()?);
+        if uses_home() && packet["lesson"]["要求原会话"] == true {
+            return Err(EXPIRED.into());
+        }
+        *slot = Some(Bridge::launch(packet["lesson"]["requestId"].as_str())?);
     }
     let result = slot.as_ref().ok_or(LOST)?.request(packet);
     if let Ok(value) = &result {

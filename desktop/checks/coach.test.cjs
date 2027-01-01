@@ -7,7 +7,7 @@ const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { createInterface } = require("node:readline");
 
-function fixture(t, audioConfig = {}) {
+function fixture(t, audioConfig = {}, remote = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vl-peer-"));
   const report = path.join(dir, "report");
   fs.writeFileSync(
@@ -110,7 +110,7 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
   setTime(0);
   const proc = spawn(
     process.execPath,
-    ["-r", path.join(dir, "clock.cjs"), path.join(__dirname, "../coach.cjs")],
+    ["-r", path.join(dir, "clock.cjs"), path.join(__dirname, "../coach.cjs"), ...(remote ? ["--home-coach"] : [])],
     {
       env: {
         PATH: dir + ":" + path.dirname(process.execPath),
@@ -792,4 +792,21 @@ test("home bridge identifies its version before receiving a lesson", opts, async
   assert.deepEqual(JSON.parse((await lines.next()).value.slice(4)), { ok: true });
   proc.stdin.end();
   assert.equal((await exit)[0], 0);
+});
+
+test("remote room probe and refused or cancelled material stay distinct", opts, async (t) => {
+  const { ask, close } = fixture(t, { model: "text", reject: "model/list" }, true);
+  const probe = (key) => ask("adaptive", "probe", key, [], { probe: { teacher: "adaptive", key } });
+  assert.equal((await probe("k")).retained, false);
+  await ask("adaptive", "start", "k", [], adaptive("start", "first"));
+  assert.equal((await probe("k")).retained, true);
+  assert.equal((await probe("other")).retained, false);
+  const rejected = await ask("adaptive", "say", "k", ["QQ=="], withAudio("refused"));
+  assert.match(rejected.error, /^主机已收到材料，未交给模型/);
+  const cancelled = await ask("adaptive", "say", "k", ["Qg=="], withAudio("stop"), "stop");
+  assert(cancelled.cancelled && cancelled.hostReceived && !cancelled.submitted);
+  assert.equal((await probe("k")).retained, true);
+  await ask("adaptive", "forget");
+  assert.equal((await probe("k")).retained, false);
+  assert.equal((await close()).length, 1);
 });

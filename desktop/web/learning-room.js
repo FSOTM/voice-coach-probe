@@ -317,11 +317,13 @@
        <div class="vl-caption">${
          busy
            ? L.busy.sent
-             ? `已交给 ${coachDestination}，停止等待不会撤回已发送的材料。`
+             ? remoteCoach
+               ? "正在请求远程主机上的 Codex，已发出的材料无法撤回。"
+               : "已交给 Codex，停止等待不会撤回已发送的材料。"
              : "正在本机准备材料。"
            : (L.live.has(L.slot(c))
                ? `${coachDestination} · 沿用这位老师的课堂上下文`
-               : `通过${coachDestination} 请教，可能消耗额度`) +
+               : `通过 ${coachDestination} 请教，可能消耗额度`) +
              " · " +
              (hasAudio
                ? "将附上所选音频及测量 · 必要时切换听音模型，额度消耗可能变化"

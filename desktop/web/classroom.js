@@ -213,8 +213,14 @@ function buildLesson(mode, selected = prefs.b) {
     测量: readings,
     问题: question,
   };
+  const plan = planSession(id, prefs.lesson, profile);
+  if (plan.prior && remoteCoach) {
+    delete lesson.教学记忆;
+    delete lesson.近期对话;
+    if (lesson.学员笔记 === plan.prior.note) delete lesson.学员笔记;
+  }
   return {
-    ...planSession(id, prefs.lesson, profile),
+    ...plan,
     id,
     mode,
     style: r.style,
@@ -321,7 +327,7 @@ async function askTeacher(task) {
     retainContext(task, result);
     return result;
   } catch (e) {
-    if (!String(e).startsWith("本机拦截：")) forgetStale(task);
+    if (!/^(本机拦截：|主机已收到材料)/.test(String(e))) forgetStale(task);
     throw e;
   }
 }

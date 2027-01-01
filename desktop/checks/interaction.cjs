@@ -447,6 +447,20 @@ const tone = require("./tone.cjs");
       await p.evaluate(() => buildLesson("text").prior.key),
       actorKey,
     );
+    assert(await p.evaluate(() => {
+      const previous = room().note;
+      remoteCoach = true;
+      try {
+        const before = buildLesson("text").lesson;
+        room().note = "updated note";
+        const after = buildLesson("text").lesson;
+        return before.近期对话 === undefined && before.教学记忆 === undefined &&
+          before.学员笔记 === undefined && after.学员笔记 === "updated note";
+      } finally {
+        room().note = previous;
+        remoteCoach = false;
+      }
+    }), "A remote continuation included prior text or an unchanged note");
     await p.fill("#teacherQuestion", "only-on-course-zero");
     // This upload is deferred during editing. The following navigation
     // already includes it, so a later empty scan must not replace the menu.
