@@ -325,6 +325,7 @@ async function discard(slot) {
 function expired(s) {
   return (
     !s.adaptive &&
+    !(s.holdUntil > performance.now()) &&
     Math.max(Date.now() - s.at, performance.now() - s.tick) >= idleMs
   );
 }
@@ -438,6 +439,7 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
   await sweep();
   if (adaptive && activeRequest?.cancelled) return stopped();
   let s = rooms.get(slot);
+  if (s) delete s.holdUntil;
   const {
     本轮输入,
     测量,
@@ -684,7 +686,11 @@ lines.on("line", (line) => {
     const { teacher, key } = data.probe;
     enqueue(async () => {
       await sweep();
-      reply({ retained: !!key && rooms.has(JSON.stringify([teacher, key])) });
+      const room = key && rooms.get(JSON.stringify([teacher, key]));
+      // An approved classic turn can cross the idle boundary in transit.
+      // Only hold the room until its next frame or the request deadline.
+      if (room && !room.adaptive) room.holdUntil = performance.now() + 135000;
+      reply({ retained: !!room });
     });
     return;
   }

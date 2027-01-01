@@ -196,7 +196,7 @@ impl Bridge {
         }
         Ok(bridge)
     }
-    fn request(&self, packet: Value) -> Res<Value> {
+    fn request(&self, packet: Value, recheck: impl FnOnce() -> Res<()>) -> Res<Value> {
         let forget = packet.get("forget").is_some();
         if self.remote && packet["lesson"]["要求原会话"] == true {
             let mut check =
@@ -219,6 +219,14 @@ impl Bridge {
         let mut frame = serde_json::to_vec(&packet).map_err(err)?;
         frame.push(b'\n');
         let tx = self.input.as_ref().ok_or(LOST)?;
+        if self.remote {
+            if let Err(reason) = recheck() {
+                // No material written. Keep the original bridge and its active rooms.
+                return Ok(
+                    serde_json::json!({"ended":false,"error":format!("本机拦截：{reason}")}),
+                );
+            }
+        }
         if packet["lesson"]["protocol"] == "studio.v2" {
             let mut slot = FLIGHT.lock().map_err(err)?;
             let f = slot
@@ -296,7 +304,7 @@ pub fn stop() {
     }
 }
 
-pub fn run(packet: Value) -> Res<Value> {
+pub fn run(packet: Value, recheck: impl FnOnce() -> Res<()>) -> Res<Value> {
     let mut slot = BRIDGE.lock().map_err(err)?;
     if let Some(service) = slot.as_mut() {
         if !matches!(service.child.try_wait(), Ok(None)) {
@@ -312,7 +320,7 @@ pub fn run(packet: Value) -> Res<Value> {
         }
         *slot = Some(Bridge::launch(packet["lesson"]["requestId"].as_str())?);
     }
-    let result = slot.as_ref().ok_or(LOST)?.request(packet);
+    let result = slot.as_ref().ok_or(LOST)?.request(packet, recheck);
     if let Ok(value) = &result {
         if let Some(error) = value["error"].as_str() {
             return Err(error.to_owned());

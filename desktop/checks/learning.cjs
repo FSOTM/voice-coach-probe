@@ -8307,3 +8307,38 @@ test("remote refusal, host cancellation and expired connection have different re
     await check(() => !Learn.live.has(Learn.slot(Learn.here)));
   }),
 );
+
+test("leaving while remote automatic submission is waiting revokes the pending transfer", opts, () =>
+  lesson(async ({ p, click, idle, wait, say, check }) => {
+    await p.evaluate(() => sessionStorage.setItem("homeCoach", "true"));
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
+    await say("等我录一遍", "#learnGoal");
+    await idle();
+    await click("auto");
+    await click("enable", "computer");
+    await wait(() => Learn.armed(Learn.here));
+    await p.evaluate(() => {
+      const original = window.__TAURI__.core.invoke;
+      window.revoked = false;
+      window.__TAURI__.core.invoke = async (op, args) => {
+        if (op === "guide_revoke") return window.revoke();
+        if (op === "coach_ask")
+          return new Promise((_, reject) => {
+            window.revoke = () => {
+              window.revoked = true;
+              reject("本机拦截：自动提交已暂停，材料未发送。");
+            };
+          });
+        return original(op, args);
+      };
+    });
+    await click("mic");
+    await wait(() => !!recorder);
+    await p.click("[data-action=record]");
+    await wait(() => !!window.revoke);
+    await p.evaluate(() => Learn.leave());
+    await idle();
+    await check(() => revoked && calls.length === 1 && !Learn.here.log.at(-1).uploaded.length);
+  }),
+);

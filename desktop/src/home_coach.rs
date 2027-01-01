@@ -6,10 +6,39 @@ use std::{
     net::Ipv4Addr,
     path::Path,
     process::Command,
-    sync::mpsc::{Receiver, RecvTimeoutError},
+    sync::{
+        mpsc::{Receiver, RecvTimeoutError},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 use voicelink_studio::Res;
+
+// A guided send can be revoked while waiting for the host. Re-arming
+// never authorizes an older request, even after returning to the same view.
+pub struct Approval(Mutex<Option<Arc<()>>>);
+impl Approval {
+    pub const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+    pub fn arm(&self) {
+        *self.0.lock().unwrap() = Some(Arc::new(()));
+    }
+    pub fn revoke(&self) {
+        self.0.lock().unwrap().take();
+    }
+    pub fn current(&self) -> Option<Arc<()>> {
+        self.0.lock().unwrap().clone()
+    }
+    pub fn consume(&self, ticket: Option<Arc<()>>) -> Res<()> {
+        let mut slot = self.0.lock().unwrap();
+        if matches!((&*slot, ticket), (Some(a), Some(b)) if Arc::ptr_eq(a, &b)) {
+            slot.take();
+            return Ok(());
+        }
+        Err("自动提交已暂停，材料未发送。".into())
+    }
+}
 
 pub const READY: &str = concat!("VL_HOME ", env!("CARGO_PKG_VERSION"));
 const CONFIG: &str = "主机教学配置不完整，请检查 HomeCoach 文件夹并重启。";
@@ -89,6 +118,21 @@ pub fn configure(cmd: &mut Command, dir: &Path) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hidden_or_rearmed_during_connection_never_releases_old_audio() {
+        let gate = Approval::new();
+        gate.arm();
+        let waiting = gate.current();
+        gate.revoke();
+        assert!(gate.consume(waiting.clone()).is_err());
+        gate.arm();
+        let next = gate.current();
+        assert!(gate.consume(waiting).is_err());
+        assert!(gate.consume(next.clone()).is_ok());
+        assert!(gate.consume(next).is_err());
+        assert!(gate.consume(None).is_err());
+    }
+
     #[test]
     fn no_handshake_no_upload() {
         for matched in [true, false] {

@@ -11,6 +11,8 @@
     sequence++;
   };
   L.disarm = () => {
+    if (remoteCoach && grant && L.busy?.entry?.mode === "auto" && L.busy.sent)
+      void invoke("guide_revoke").catch(L.failed);
     L.suspendTicket();
     clearTimeout(grant?.timer);
     grant = null;

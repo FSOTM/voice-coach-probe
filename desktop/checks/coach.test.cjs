@@ -810,3 +810,17 @@ test("remote room probe and refused or cancelled material stay distinct", opts, 
   assert.equal((await probe("k")).retained, false);
   assert.equal((await close()).length, 1);
 });
+
+test("a classic continuation admitted just before idle expiry survives transit", opts, async (t) => {
+  const { ask, close, setTime } = fixture(t, {}, true);
+  await ask("classic", "start");
+  setTime(3599000);
+  const status = await ask("classic", "probe", "k", [], { probe: { teacher: "classic", key: "k" } });
+  assert(status.retained);
+  setTime(3601000);
+  const next = await ask("classic", "follow", "k", [], {
+    lesson: { 专业: "classic", 问题: "follow", 要求原会话: true },
+  });
+  assert(next.reused && next.round === 2);
+  assert.equal((await close()).length, 2);
+});

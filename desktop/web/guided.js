@@ -83,6 +83,7 @@ function stopGuide() {
   restoreStudioSelection();
   proposal = null;
   const g = guide;
+  if (remoteCoach && g?.sent) void invoke("guide_revoke").catch(notify);
   guide = null;
   if (g) {
     clearTimeout(g.timer);
