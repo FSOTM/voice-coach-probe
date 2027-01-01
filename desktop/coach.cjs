@@ -310,7 +310,7 @@ async function connect() {
   child.on("close", () => shutdown(rejectMessage));
   createInterface({ input: child.stdout }).on("line", receive);
   await rpc("initialize", {
-    clientInfo: { name: "voicelink_studio", version: "2.0.3" },
+    clientInfo: { name: "voicelink_studio", version: "2.1.0" },
     capabilities: { experimentalApi: true },
   });
   child.stdin.write(JSON.stringify({ method: "initialized" }) + "\n");
@@ -712,3 +712,7 @@ lines.on("close", () => shutdown());
 setInterval(() => {
   if (rooms.size) enqueue(sweep);
 }, 30000).unref();
+
+// Only the restricted home service emits a greeting. No lesson is sent
+// until the client has checked the host key and this bridge version.
+if (process.argv[2] === "--home-coach") process.stdout.write("VL_HOME 2.1.0\n");

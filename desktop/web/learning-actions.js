@@ -228,7 +228,7 @@
     show(
       "首次请教的内容",
       `${changed ? '<p role="alert">学习资料已变化，本次尚未发送。请核对更新后的内容。</p>' : ""}<strong>${esc(profile.name)}</strong>
-    <p>${esc(turn.student)}</p><small>没有音频。老师可根据需要查询这位老师的专业资料。</small>
+    <p>${esc(turn.student)}</p><small>交给 ${coachDestination}，没有音频。老师可根据需要查询这位老师的专业资料。</small>
     <details${changed ? " open" : ""}><summary>老师资料与已保留的记忆</summary><pre>${scopeText({ profile, resources, turn: { memory: turn.memory, candidates: turn.candidates } })}</pre></details>`,
       button("close", "返回", "", "outline") +
         b("start", "开始练习", "ArrowRight", "primary", "preview"),
@@ -295,7 +295,7 @@
    ${job.available.length ? "" : "<p>本轮没有新附音频。</p>"}${list}
    ${mode === "metrics" ? "<p>只查询所选片段的测量。不附新原音，测量不可用时不会发送。</p>" : ""}
    <details><summary>展开本轮文字与已选老师的资料</summary><pre>${scopeText(job.lesson)}</pre></details>
-   <small>使用 WSL 中已登录的 Codex，可能消耗账户额度。${job.attached.length ? "原音发送范围与选区一致。" + listeningModelNotice : ""}测量由本机计算，老师可以按需查询。</small>
+   <small>使用 ${coachDestination}，可能消耗账户额度。${job.attached.length ? "原音发送范围与选区一致。" + listeningModelNotice : ""}测量由本机计算，老师可以按需查询。</small>
     ${job.ctx ? link("restart", "重新开始对话", "RotateCcw") : ""}`,
       accept("send", solo ? "发送独立提问" : "按当前范围发送"),
     );
@@ -408,7 +408,7 @@
         : "本次将开启新会话。";
     show(
       "这节课自动提交新录音",
-      `<p>仅当 ${esc(L.mentorName(c.teacher))} 正在等你录音，才将一遍新原音和测量交给 Codex。适用于本课后续录音任务，使用账户额度。</p>
+      `<p>仅当 ${esc(L.mentorName(c.teacher))} 正在等你录音，才将一遍新原音和测量交给 ${coachDestination}。适用于本课后续录音任务，使用账户额度。</p>
      <p>${history}随附目标、当前任务及已选的素材、计划和记忆。${listeningModelNotice}</p>
      <details><summary>查看随这遍发送的文字和可查阅的资料</summary><pre>${scopeText(lesson)}</pre></details>
      <small>离开练习室、隐藏窗口、换老师、会话结束或闲置一小时会暂停。课堂仍保留。</small>
@@ -786,7 +786,7 @@
       case "about":
         return show(
           "关于练习室",
-          "<p>可以只问一句、带着素材来练，或先自己录音。点「开始练习」「还没想好」或发送问题时，会通过 WSL 中已登录的 Codex 请教老师，可能消耗账户额度。老师按目标匹配，也可以自行指定。</p><p>自由练习只留在本机。添加的素材可在发送前移除。老师收到过的声音可在原对话中继续使用。老师生成的互动内容在独立视图里运行，答案由你确认后发送。</p><p>训练建议与本机测量只供个人练习参考。感到不适时请停止发声。</p>",
+          `<p>可以只问一句、带着素材来练，或先自己录音。点「开始练习」「还没想好」或发送问题时，会通过 ${coachDestination} 请教老师，可能消耗账户额度。老师按目标匹配，也可以自行指定。</p><p>自由练习只留在本机。添加的素材可在发送前移除。老师收到过的声音可在原对话中继续使用。老师生成的互动内容在独立视图里运行，答案由你确认后发送。</p><p>训练建议与本机测量只供个人练习参考。感到不适时请停止发声。</p>`,
           button("close", "知道了", "", "primary"),
         );
       default:

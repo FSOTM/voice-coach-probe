@@ -278,8 +278,8 @@ function proposeGuide(resume = null, manual = false) {
  ${
    manual
      ? `<label>本课录音 · 最新在前<select id="savedTake">${choices.map((t, i) => `<option value="${esc(t.id)}">${i + 1}. ${takeLabel(t)}</option>`).join("")}</select></label>
- <p>仅提交这一次。整段录音（含截选外部分）、测量和教案将发给 Codex，消耗账户额度。确认后停止自动送审。${room().context ? "本课后续可沿用这段录音。要独立请教，请先关闭连续教学。" : "本次独立请教，不改变原会话。"}</p>`
-     : `${sourcePreview(marker)}<p>接下来最多 ${3 - (resume?.turns.length || 0)} 轮。进入等待状态后，新录的整段电脑原音（含截选外部分）、所选测量和教案会自动发给 Codex，消耗账户额度。</p>`
+ <p>仅提交这一次。整段录音（含截选外部分）、测量和教案将发给 ${coachDestination}，消耗账户额度。确认后停止自动送审。${room().context ? "本课后续可沿用这段录音。要独立请教，请先关闭连续教学。" : "本次独立请教，不改变原会话。"}</p>`
+     : `${sourcePreview(marker)}<p>接下来最多 ${3 - (resume?.turns.length || 0)} 轮。进入等待状态后，新录的整段电脑原音（含截选外部分）、所选测量和教案会自动发给 ${coachDestination}，消耗账户额度。</p>`
  }
  <small>${listeningModelNotice}</small>
  ${contextPreview(task.prior)}${rebuildPreview(proposal)}

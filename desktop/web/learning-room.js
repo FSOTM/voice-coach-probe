@@ -80,7 +80,7 @@
      </div>
      ${recent ? `<div class="vl-recent">${portrait(L.getTeacher(recent.teacher))}<div class="grow"><small>${recent.closed ? "上次练习" : "上次练到这里"} · ${fmt(recent.updated, true)}</small><strong>${brief(L.title(recent))}</strong></div>${b("open", "继续练习", "ArrowRight", "outline", recent.id)}</div>` : ""}
      ${old ? `<div class="vl-center">${link("classic", "继续旧版未完成的三遍练习", "History")}</div>` : ""}
-     <div class="vl-caption">${g?.id === "free" ? "自由练习仅在本机保存" : "点「开始练习」或「还没想好」会把上方文字交给 Codex，可能消耗额度。"} ${link("homeScope", "预览发送范围")}</div>
+     <div class="vl-caption">${g?.id === "free" ? "自由练习仅在本机保存" : `点「开始练习」或「还没想好」会把上方文字交给 ${coachDestination}，可能消耗额度。`} ${link("homeScope", "预览发送范围")}</div>
    </section>`;
   }
   function trackLabel(c, t) {
@@ -317,11 +317,11 @@
        <div class="vl-caption">${
          busy
            ? L.busy.sent
-             ? "已交给 Codex，停止等待不会撤回已发送的材料。"
+             ? `已交给 ${coachDestination}，停止等待不会撤回已发送的材料。`
              : "正在本机准备材料。"
            : (L.live.has(L.slot(c))
-               ? "沿用这位老师的课堂上下文"
-               : "通过已登录的 Codex 请教，可能消耗额度") +
+               ? `${coachDestination} · 沿用这位老师的课堂上下文`
+               : `通过${coachDestination} 请教，可能消耗额度`) +
              " · " +
              (hasAudio
                ? "将附上所选音频及测量 · 必要时切换听音模型，额度消耗可能变化"

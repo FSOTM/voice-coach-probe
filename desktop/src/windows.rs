@@ -95,7 +95,7 @@ async fn boot(state: State<'_, Studio>) -> Res<Value> {
         }
     }
     Ok(
-        json!({"prefs":prefs,"rows":rows,"samples":available,"verify":state.verify,"verifyCoach":state.verify_coach,"verifyLesson":state.verify_lesson,"root":state.root}),
+        json!({"prefs":prefs,"rows":rows,"samples":available,"homeCoach":crate::coach::uses_home(),"verify":state.verify,"verifyCoach":state.verify_coach,"verifyLesson":state.verify_lesson,"root":state.root}),
     )
 }
 #[tauri::command]
@@ -371,7 +371,7 @@ fn reveal(state: State<'_, Studio>, id: Option<String>) -> Res<()> {
 #[tauri::command]
 fn diagnostics(state: State<'_, Studio>, report: Value) -> Res<()> {
     let out =
-        json!({"version":env!("CARGO_PKG_VERSION"),"ts":now(),"verify":state.verify,"ui":report});
+        json!({"version":env!("CARGO_PKG_VERSION"),"ts":now(),"homeCoach":crate::coach::uses_home(),"verify":state.verify,"ui":report});
     fs::write(
         state.root.join("startup.json"),
         serde_json::to_vec(&out).map_err(err)?,

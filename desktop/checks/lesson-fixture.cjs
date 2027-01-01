@@ -58,6 +58,7 @@ async function lesson(work, options = {}) {
             switch (cmd) {
               case "boot":
                 return {
+                  homeCoach: read("homeCoach", false),
                   prefs: read("prefs", {}),
                   verify: false,
                   rows,

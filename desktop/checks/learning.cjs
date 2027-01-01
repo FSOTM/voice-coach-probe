@@ -8261,3 +8261,16 @@ test(
       );
     }),
 );
+
+test("remote teaching is visible before sending any material", opts, () =>
+  lesson(async ({ p, click, wait, check }) => {
+    await check(() => !document.body.innerText.includes("远程主机上的 Codex"));
+    await p.evaluate(() => sessionStorage.setItem("homeCoach", "true"));
+    await p.reload();
+    await wait(() => window.report?.ready);
+    await check(() => document.body.innerText.includes("远程主机上的 Codex"));
+    await click("homeScope");
+    await wait(() => modal.open);
+    await check(() => modal.innerText.includes("远程主机上的 Codex") && !calls.length);
+  }),
+);

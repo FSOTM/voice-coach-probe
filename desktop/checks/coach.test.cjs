@@ -776,3 +776,20 @@ test(
     assert.equal(rows[1].input.length, 3);
   },
 );
+
+test("home bridge identifies its version before receiving a lesson", opts, async (t) => {
+  const proc = spawn(process.execPath, [
+    path.join(__dirname, "../coach.cjs"),
+    "--home-coach",
+  ]);
+  t.after(() => proc.kill());
+  const exit = once(proc, "exit");
+  const lines = createInterface({ input: proc.stdout })[Symbol.asyncIterator]();
+  const hello = await lines.next();
+  assert.equal(hello.value, "VL_HOME " + require("../tauri.conf.json").version);
+  proc.stdin.write(JSON.stringify({ forget: "empty" }) + "\n");
+  assert.equal((await lines.next()).value, "");
+  assert.deepEqual(JSON.parse((await lines.next()).value.slice(4)), { ok: true });
+  proc.stdin.end();
+  assert.equal((await exit)[0], 0);
+});

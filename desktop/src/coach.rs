@@ -1,11 +1,11 @@
-use crate::phone;
+use crate::{home_coach, phone};
 use serde_json::Value;
 use std::{
     env,
     io::{BufRead, BufReader, Write},
     path::PathBuf,
     process::{Child, Stdio},
-    sync::{mpsc, Mutex},
+    sync::{mpsc, Mutex, OnceLock},
     thread,
     time::Duration,
 };
@@ -85,36 +85,62 @@ pub fn coach_cancel(id: String) -> Res<bool> {
     }
     Ok(true)
 }
-const LOST: &str = "课堂连接中断，请检查 WSL 和 Codex 后重新预览。";
+const LOST: &str = "课堂连接中断，请检查教学主机与网络，重新预览后再发送。";
 
+// Keep the route shown in the preview fixed for the lifetime of this window.
+fn home_dir() -> Option<&'static PathBuf> {
+    static HOME: OnceLock<Option<PathBuf>> = OnceLock::new();
+    HOME.get_or_init(|| {
+        let dir = PathBuf::from(env::var_os("LOCALAPPDATA")?).join("VoiceLink/HomeCoach");
+        match dir.try_exists() {
+            Ok(false) => None,
+            _ => Some(dir),
+        }
+    })
+    .as_ref()
+}
+pub fn uses_home() -> bool {
+    home_dir().is_some()
+}
 impl Bridge {
     fn launch() -> Res<Self> {
-        let wsl = PathBuf::from(env::var_os("SystemRoot").ok_or("本机拦截：找不到 Windows 目录")?)
-            .join("System32/wsl.exe");
-        Self::launch_at(wsl)
+        let system =
+            PathBuf::from(env::var_os("SystemRoot").ok_or("本机拦截：找不到 Windows 目录")?)
+                .join("System32");
+        if let Some(dir) = home_dir() {
+            let mut cmd = phone::command(&system.join("OpenSSH/ssh.exe"));
+            home_coach::configure(&mut cmd, dir).map_err(|e| format!("本机拦截：{e}"))?;
+            return Self::spawn(cmd, true).map_err(|e| format!("本机拦截：{e}"));
+        }
+        Self::launch_at(system.join("wsl.exe"))
     }
     fn launch_at(wsl: PathBuf) -> Res<Self> {
-        // A launch failure precedes any frame. Never classify a partial write as unsent.
-        Self::spawn(wsl).map_err(|e| format!("本机拦截：{e}"))
+        let mut cmd = phone::command(&wsl);
+        cmd.args([
+            "--cd",
+            "/tmp",
+            "--exec",
+            "/bin/bash",
+            "-lc",
+            "exec node -e \"$1\"",
+            "voicelink",
+            include_str!("../coach.cjs"),
+        ]);
+        Self::spawn(cmd, false).map_err(|e| format!("本机拦截：{e}"))
     }
-    fn spawn(wsl: PathBuf) -> Res<Self> {
-        // Only this packaged bridge is an argument. No user data, paths or tokens on the command line.
-        let mut child = phone::command(&wsl)
-            .args([
-                "--cd",
-                "/tmp",
-                "--exec",
-                "/bin/bash",
-                "-lc",
-                "exec node -e \"$1\"",
-                "voicelink",
-                include_str!("../coach.cjs"),
-            ])
+    fn spawn(mut cmd: std::process::Command, remote: bool) -> Res<Self> {
+        let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|_| "无法启动 WSL。请检查默认发行版、Node.js 和 Codex。")?;
+            .map_err(|_| {
+                if remote {
+                    "无法启动 Windows OpenSSH 客户端。"
+                } else {
+                    "无法启动 WSL。请检查默认发行版、Node.js 和 Codex。"
+                }
+            })?;
         let mut writer = child.stdin.take().ok_or(LOST)?;
         let reader = BufReader::new(child.stdout.take().ok_or(LOST)?);
         let (input, frames) = mpsc::channel::<Vec<u8>>();
@@ -128,9 +154,19 @@ impl Bridge {
                 }
             }
         });
+        let (handshake, ready) = mpsc::channel();
         // Drain login banners concurrently even while writing a large dual audio request.
         thread::spawn(move || {
-            for line in reader.split(b'\n') {
+            let mut lines = reader.split(b'\n');
+            if remote {
+                let compatible =
+                    matches!(lines.next(), Some(Ok(line)) if line == home_coach::READY.as_bytes());
+                let _ = handshake.send(compatible);
+                if !compatible {
+                    return;
+                }
+            }
+            for line in lines {
                 let Ok(line) = line else { break };
                 if let Some(json) = line.strip_prefix(b"VL1 ") {
                     if tx.send(voicelink_studio::coach_result(json)).is_err() {
@@ -140,11 +176,17 @@ impl Bridge {
             }
             let _ = tx.send(Err(LOST.into()));
         });
-        Ok(Self {
+        let bridge = Self {
             child,
             input: Some(input),
             replies,
-        })
+        };
+        if remote && ready.recv_timeout(Duration::from_secs(15)) != Ok(true) {
+            return Err(
+                "未连上匹配的教学主机，请检查主机、Tailscale 和两端版本。本轮未发送。".into(),
+            );
+        }
+        Ok(bridge)
     }
     fn request(&self, packet: Value) -> Res<Value> {
         let forget = packet.get("forget").is_some();

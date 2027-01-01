@@ -1,0 +1,102 @@
+//! An optional, fixed-purpose SSH transport. No shell, password prompt or
+//! user SSH configuration. Never fall back to a different account on failure.
+use serde::Deserialize;
+use std::{fs, net::Ipv4Addr, path::Path, process::Command};
+use voicelink_studio::Res;
+
+pub const READY: &str = concat!("VL_HOME ", env!("CARGO_PKG_VERSION"));
+const CONFIG: &str = "主机教学配置不完整，请检查 HomeCoach 文件夹并重启。";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Host {
+    address: Ipv4Addr,
+    user: String,
+}
+
+pub fn configure(cmd: &mut Command, dir: &Path) -> Res<()> {
+    let data = fs::read(dir.join("host.json")).map_err(|_| CONFIG)?;
+    let Host { address, user } = serde_json::from_slice(&data).map_err(|_| CONFIG)?;
+    let [a, b, _, _] = address.octets();
+    if a != 100
+        || !(64..=127).contains(&b)
+        || user.is_empty()
+        || user.len() > 64
+        || user.starts_with('-')
+        || !user
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        || !dir.join("identity").is_file()
+        || !dir.join("known_hosts").is_file()
+    {
+        return Err(CONFIG.into());
+    }
+    cmd.current_dir(dir)
+        .args([
+            "-F",
+            "none",
+            "-T",
+            "-oBatchMode=yes",
+            "-oIdentitiesOnly=yes",
+            "-oIdentityAgent=none",
+            "-oPreferredAuthentications=publickey",
+            "-oStrictHostKeyChecking=yes",
+            "-oUpdateHostKeys=no",
+            "-oUserKnownHostsFile=./known_hosts",
+            "-oGlobalKnownHostsFile=none",
+            "-oClearAllForwardings=yes",
+            "-oConnectTimeout=10",
+            "-oServerAliveInterval=15",
+            "-oServerAliveCountMax=3",
+            "-i",
+            "./identity",
+            "-p",
+            "18779",
+            "-l",
+        ])
+        .arg(user)
+        .arg(address.to_string())
+        .arg("voicelink");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_pinned_tailnet_ssh_with_a_dedicated_identity() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let config = dir.join("host.json");
+        let valid = r#"{"user":"teacher","address":"100.64.0.2"}"#;
+        fs::write(&config, valid).unwrap();
+        let mut cmd = Command::new("ssh");
+        assert!(configure(&mut cmd, dir).is_err());
+        fs::write(dir.join("identity"), "").unwrap();
+        assert!(configure(&mut cmd, dir).is_err());
+        fs::write(dir.join("known_hosts"), "").unwrap();
+        for raw in [
+            valid.replace("100.64", "100.128"),
+            valid.replace("100.64", "100.63"),
+            valid.replace("100.64.0.2", "example.org"),
+            valid.replace("teacher", "-oProxyCommand"),
+            valid.replace("teacher", "a@b"),
+            valid.replace("teacher", "a b"),
+            valid.replace("teacher", ""),
+            valid.replace('{', r#"{"command":"anything","#),
+        ] {
+            fs::write(&config, raw).unwrap();
+            assert!(configure(&mut cmd, dir).is_err());
+        }
+        assert_eq!(cmd.get_args().count(), 0);
+        fs::write(&config, valid).unwrap();
+        configure(&mut cmd, dir).unwrap();
+        let args: Vec<_> = cmd.get_args().map(|v| v.to_str().unwrap()).collect();
+        assert!(args.starts_with(&["-F", "none", "-T"]));
+        assert!(args.contains(&"-oStrictHostKeyChecking=yes"));
+        assert!(args.contains(&"-oIdentityAgent=none"));
+        assert!(args.ends_with(&["teacher", "100.64.0.2", "voicelink"]));
+        assert_eq!(cmd.get_current_dir(), Some(dir));
+        assert!(include_str!("../coach.cjs").contains(READY));
+    }
+}

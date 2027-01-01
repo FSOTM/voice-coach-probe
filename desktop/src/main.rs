@@ -1,6 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #[cfg(any(windows, test))]
 mod board;
+#[cfg(any(windows, test))]
+mod home_coach;
 #[cfg(windows)]
 mod coach;
 #[cfg(windows)]
