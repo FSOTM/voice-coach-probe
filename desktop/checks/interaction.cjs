@@ -222,6 +222,28 @@ const tone = require("./tone.cjs");
       { timeout: 6000 },
     );
     assert.equal(await p.evaluate(() => report.count), 1);
+    assert.equal(await p.evaluate(() => {
+      const core = window.__TAURI__.core;
+      const original = core.invoke;
+      const prior = guide;
+      let revoked = 0;
+      core.invoke = async (cmd, args) => {
+        if (cmd === "guide_revoke") return ++revoked;
+        return original(cmd, args);
+      };
+      remoteCoach = true;
+      try {
+        for (const once of [true, false]) {
+          guide = { state: "sending", sent: true, once };
+          suspendForPage();
+        }
+        return revoked;
+      } finally {
+        guide = prior;
+        remoteCoach = false;
+        core.invoke = original;
+      }
+    }), 2, "Leaving a remote classic room must revoke both pending submission types");
     if (process.env.VL_UI_PREVIEW)
       await p.screenshot({ path: process.env.VL_UI_PREVIEW + "studio.png" });
     await click("record");

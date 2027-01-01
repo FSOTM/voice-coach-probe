@@ -143,6 +143,7 @@ function courseRecording(t, course) {
 }
 function suspendForPage() {
   if (!guide || guide.state === "done" || guide.state === "paused") return;
+  if (remoteCoach && guide.sent) void invoke("guide_revoke").catch(notify);
   // A one-time selection cannot be re-armed. A dispatched request can
   // finish normally, but leaving before dispatch revokes this confirmation.
   if (guide.once) {
