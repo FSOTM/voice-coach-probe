@@ -16,7 +16,7 @@ pub fn coach_result(stdout: &[u8]) -> Res<Value> {
         .rsplit(|b| *b == b'\n')
         .find(|line| !line.iter().all(u8::is_ascii_whitespace))
         .ok_or("老师未返回内容")?;
-    serde_json::from_slice(line).map_err(|_| "未收到可用的回复，请检查 WSL 中的 Codex。".into())
+    serde_json::from_slice(line).map_err(|_| "未收到可用的回复，请检查 Codex 服务。".into())
 }
 
 fn single_receipt(value: &str) -> bool {

@@ -7,7 +7,7 @@ const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { createInterface } = require("node:readline");
 
-function fixture(t, audioConfig = {}) {
+function fixture(t, audioConfig = {}, remote = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vl-peer-"));
   const report = path.join(dir, "report");
   fs.writeFileSync(
@@ -110,7 +110,7 @@ require("readline").createInterface({input:process.stdin}).on("line",line=>{
   setTime(0);
   const proc = spawn(
     process.execPath,
-    ["-r", path.join(dir, "clock.cjs"), path.join(__dirname, "../coach.cjs")],
+    ["-r", path.join(dir, "clock.cjs"), path.join(__dirname, "../coach.cjs"), ...(remote ? ["--home-coach"] : [])],
     {
       env: {
         PATH: dir + ":" + path.dirname(process.execPath),
@@ -776,3 +776,51 @@ test(
     assert.equal(rows[1].input.length, 3);
   },
 );
+
+test("home bridge identifies its version before receiving a lesson", opts, async (t) => {
+  const proc = spawn(process.execPath, [
+    path.join(__dirname, "../coach.cjs"),
+    "--home-coach",
+  ]);
+  t.after(() => proc.kill());
+  const exit = once(proc, "exit");
+  const lines = createInterface({ input: proc.stdout })[Symbol.asyncIterator]();
+  const hello = await lines.next();
+  assert.equal(hello.value, "VL_HOME " + require("../tauri.conf.json").version);
+  proc.stdin.write(JSON.stringify({ forget: "empty" }) + "\n");
+  assert.equal((await lines.next()).value, "");
+  assert.deepEqual(JSON.parse((await lines.next()).value.slice(4)), { ok: true });
+  proc.stdin.end();
+  assert.equal((await exit)[0], 0);
+});
+
+test("remote room probe and refused or cancelled material stay distinct", opts, async (t) => {
+  const { ask, close } = fixture(t, { model: "text", reject: "model/list" }, true);
+  const probe = (key) => ask("adaptive", "probe", key, [], { probe: { teacher: "adaptive", key } });
+  assert.equal((await probe("k")).retained, false);
+  await ask("adaptive", "start", "k", [], adaptive("start", "first"));
+  assert.equal((await probe("k")).retained, true);
+  assert.equal((await probe("other")).retained, false);
+  const rejected = await ask("adaptive", "say", "k", ["QQ=="], withAudio("refused"));
+  assert.match(rejected.error, /^主机已收到材料，未交给模型/);
+  const cancelled = await ask("adaptive", "say", "k", ["Qg=="], withAudio("stop"), "stop");
+  assert(cancelled.cancelled && cancelled.hostReceived && !cancelled.submitted);
+  assert.equal((await probe("k")).retained, true);
+  await ask("adaptive", "forget");
+  assert.equal((await probe("k")).retained, false);
+  assert.equal((await close()).length, 1);
+});
+
+test("a classic continuation admitted just before idle expiry survives transit", opts, async (t) => {
+  const { ask, close, setTime } = fixture(t, {}, true);
+  await ask("classic", "start");
+  setTime(3599000);
+  const status = await ask("classic", "probe", "k", [], { probe: { teacher: "classic", key: "k" } });
+  assert(status.retained);
+  setTime(3601000);
+  const next = await ask("classic", "follow", "k", [], {
+    lesson: { 专业: "classic", 问题: "follow", 要求原会话: true },
+  });
+  assert(next.reused && next.round === 2);
+  assert.equal((await close()).length, 2);
+});

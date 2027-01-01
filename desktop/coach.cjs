@@ -1,5 +1,6 @@
 // One private stdio server. Thread identity is independent of sending permissions.
 const fs = require("node:fs");
+const remote = process.argv[2] === "--home-coach";
 const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 const fields = ["observation", "evidence", "exercise", "check", "repair"];
@@ -305,12 +306,12 @@ function receive(line) {
 }
 async function connect() {
   child = spawn("codex", args, { cwd: dir, stdio: ["pipe", "pipe", "ignore"] });
-  child.on("error", () => shutdown("无法启动 Codex，请检查 WSL 中的安装。"));
+  child.on("error", () => shutdown("无法启动 Codex，请检查运行教学服务的环境。"));
   child.stdin.on("error", () => shutdown(rejectMessage));
   child.on("close", () => shutdown(rejectMessage));
   createInterface({ input: child.stdout }).on("line", receive);
   await rpc("initialize", {
-    clientInfo: { name: "voicelink_studio", version: "2.0.3" },
+    clientInfo: { name: "voicelink_studio", version: "2.1.0" },
     capabilities: { experimentalApi: true },
   });
   child.stdin.write(JSON.stringify({ method: "initialized" }) + "\n");
@@ -324,6 +325,7 @@ async function discard(slot) {
 function expired(s) {
   return (
     !s.adaptive &&
+    !(s.holdUntil > performance.now()) &&
     Math.max(Date.now() - s.at, performance.now() - s.tick) >= idleMs
   );
 }
@@ -422,11 +424,12 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
     advice: {},
     cancelled: true,
     submitted: false,
+    ...(remote ? { hostReceived: true } : {}),
     active: rooms.has(slot),
   });
   if (adaptive) {
     if (!lesson.requestId || seen.has(lesson.requestId))
-      return { error: "本机拦截：本次提交已处理，未重复发送。", ended: false };
+      return { error: remote ? "主机已收到材料，重复请求未再交给模型。" : "本机拦截：本次提交已处理，未重复发送。", ended: false };
     seen.add(lesson.requestId);
     if (seen.size > 1024) seen.delete(seen.values().next().value);
     if (activeRequest?.cancelled) return stopped();
@@ -436,6 +439,7 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
   await sweep();
   if (adaptive && activeRequest?.cancelled) return stopped();
   let s = rooms.get(slot);
+  if (s) delete s.holdUntil;
   const {
     本轮输入,
     测量,
@@ -502,8 +506,9 @@ async function ask({ session, lesson, audio, historyCount = 0 }) {
     if (!reused) await discard(slot);
     if (adaptive && activeRequest?.cancelled) return stopped();
     return {
-      error:
-        "本机拦截：未确认可听录音的 Codex 模型，本轮未发送。可改发文字或测量，录音仍在本机。",
+      error: remote
+        ? "主机已收到材料，未交给模型。未确认可听录音的模型，可改发文字或测量。"
+        : "本机拦截：未确认可听录音的 Codex 模型，本轮未发送。可改发文字或测量，录音仍在本机。",
       ended: !reused,
     };
   }
@@ -676,6 +681,19 @@ lines.on("line", (line) => {
   } catch {
     return shutdown(rejectMessage);
   }
+  if (remote && data.probe) {
+    // Verify the retained room on this exact connection before sending audio.
+    const { teacher, key } = data.probe;
+    enqueue(async () => {
+      await sweep();
+      const room = key && rooms.get(JSON.stringify([teacher, key]));
+      // An approved classic turn can cross the idle boundary in transit.
+      // Only hold the room until its next frame or the request deadline.
+      if (room && !room.adaptive) room.holdUntil = performance.now() + 135000;
+      reply({ retained: !!room });
+    });
+    return;
+  }
   if (data.cancel) {
     const request = waiting.get(data.cancel);
     if (request) {
@@ -712,3 +730,7 @@ lines.on("close", () => shutdown());
 setInterval(() => {
   if (rooms.size) enqueue(sweep);
 }, 30000).unref();
+
+// Only the restricted home service emits a greeting. No lesson is sent
+// until the client has checked the host key and this bridge version.
+if (remote) process.stdout.write("VL_HOME 2.1.0\n");

@@ -8261,3 +8261,84 @@ test(
       );
     }),
 );
+
+test("remote teaching is visible before sending any material", opts, () =>
+  lesson(async ({ p, click, wait, check }) => {
+    await check(() => !document.body.innerText.includes("远程主机上的 Codex"));
+    await p.evaluate(() => sessionStorage.setItem("homeCoach", "true"));
+    await p.reload();
+    await wait(() => window.report?.ready);
+    await check(() => document.body.innerText.includes("远程主机上的 Codex"));
+    await click("homeScope");
+    await wait(() => modal.open);
+    await check(() => modal.innerText.includes("远程主机上的 Codex") && !calls.length);
+  }),
+);
+
+test("remote refusal, host cancellation and expired connection have different receipts", opts, () =>
+  lesson(async ({ p, click, check, idle, say }) => {
+    await p.evaluate(() => sessionStorage.setItem("homeCoach", "true"));
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
+    await say("试一遍", "#learnGoal");
+    await idle();
+    await p.evaluate(async () => {
+      feed();
+      await sync();
+      const invoke = window.__TAURI__.core.invoke;
+      let n = 0;
+      window.__TAURI__.core.invoke = async (op, args) => {
+        if (op !== "coach_ask") return invoke(op, args);
+        n++;
+        if (n === 1) throw "主机已收到材料，未交给模型。";
+        if (n === 2) return { cancelled: true, submitted: false, active: true, hostReceived: true };
+        throw "原会话已失效，本轮材料未发送。请重新预览。";
+      };
+    });
+    await click("useLatest");
+    for (const outcome of ["failed", "cancelled", "failed"]) {
+      await say("请听听");
+      await idle();
+      assert.equal(await p.evaluate(() => Learn.here.log.at(-1).status), outcome);
+      await check(() => Learn.strand(Learn.here).tray.length === 1);
+    }
+    await check(() => Learn.here.log.slice(-3).map((e) => e.uploaded.length).join() === "1,1,0");
+    await check(() => Learn.here.log.slice(-3,-1).every((e) => e.error.includes("主机已收到材料")));
+    await check(() => !Learn.live.has(Learn.slot(Learn.here)));
+  }),
+);
+
+test("leaving while remote automatic submission is waiting revokes the pending transfer", opts, () =>
+  lesson(async ({ p, click, idle, wait, say, check }) => {
+    await p.evaluate(() => sessionStorage.setItem("homeCoach", "true"));
+    await p.reload();
+    await p.waitForFunction(() => window.report?.ready);
+    await say("等我录一遍", "#learnGoal");
+    await idle();
+    await click("auto");
+    await click("enable", "computer");
+    await wait(() => Learn.armed(Learn.here));
+    await p.evaluate(() => {
+      const original = window.__TAURI__.core.invoke;
+      window.revoked = false;
+      window.__TAURI__.core.invoke = async (op, args) => {
+        if (op === "guide_revoke") return window.revoke();
+        if (op === "coach_ask")
+          return new Promise((_, reject) => {
+            window.revoke = () => {
+              window.revoked = true;
+              reject("本机拦截：自动提交已暂停，材料未发送。");
+            };
+          });
+        return original(op, args);
+      };
+    });
+    await click("mic");
+    await wait(() => !!recorder);
+    await p.click("[data-action=record]");
+    await wait(() => !!window.revoke);
+    await p.evaluate(() => Learn.leave());
+    await idle();
+    await check(() => revoked && calls.length === 1 && !Learn.here.log.at(-1).uploaded.length);
+  }),
+);

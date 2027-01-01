@@ -213,8 +213,14 @@ function buildLesson(mode, selected = prefs.b) {
     测量: readings,
     问题: question,
   };
+  const plan = planSession(id, prefs.lesson, profile);
+  if (plan.prior && remoteCoach) {
+    delete lesson.教学记忆;
+    delete lesson.近期对话;
+    if (lesson.学员笔记 === plan.prior.note) delete lesson.学员笔记;
+  }
   return {
-    ...planSession(id, prefs.lesson, profile),
+    ...plan,
     id,
     mode,
     style: r.style,
@@ -239,7 +245,7 @@ function previewLesson() {
  ${contextPreview(task.prior) || "<p>本轮新开会话，不携带旧音频。</p>"}
  <div class="legend">${clips || "本轮不添加新录音"}${clips ? "<small>发送整段声音，含截选范围之外的部分。以 24 kHz 单声道 WAV 传送。</small>" : ""}</div>
  ${clips ? "<small>" + listeningModelNotice + "</small>" : ""}
- <small>${task.prior ? "续课只追加本轮输入、测量、问题、新附件及变更的笔记。会话失效时先停下，重新预览后再发送。" : ""}${task.session.key ? "允许续课后本轮内容可在本会话中继续使用。要停用，请在练习室老师头像下关闭连续教学。" : ""}交给 Codex 在线处理，文件名留在本机。请确认有权分享。</small>
+ <small>${task.prior ? "续课只追加本轮输入、测量、问题、新附件及变更的笔记。会话失效时先停下，重新预览后再发送。" : ""}${task.session.key ? "允许续课后本轮内容可在本会话中继续使用。要停用，请在练习室老师头像下关闭连续教学。" : ""}交给 ${coachDestination} 在线处理，文件名留在本机。请确认有权分享。</small>
  ${task.tracks.length && task.session.key ? "<small>「仅本轮使用」会临时单独请教，不附教学记忆或近期对话。本轮不加入原会话，原会话仍保留。</small>" : ""}
  <pre class="lessonPreview">${esc(JSON.stringify(task.lesson, null, 2))}</pre>`,
     button("close", "取消", "", "outline") +
@@ -321,7 +327,7 @@ async function askTeacher(task) {
     retainContext(task, result);
     return result;
   } catch (e) {
-    if (!String(e).startsWith("本机拦截：")) forgetStale(task);
+    if (!/^(本机拦截：|主机已收到材料)/.test(String(e))) forgetStale(task);
     throw e;
   }
 }

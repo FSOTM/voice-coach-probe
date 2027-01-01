@@ -332,6 +332,7 @@
     c.rev++;
   }
   function abortMessage(job) {
+    if (job.hostCancelled) return "主机已收到材料，已取消，未交给模型。";
     if (job.cancelled)
       return job.sent
         ? "已停止等待。已发内容不能撤回，稍后的回复只留在记录中。"
@@ -445,7 +446,8 @@
       if (result.cancelled) {
         if (result.submitted === false) {
           job.cancelled = true;
-          job.sent = false;
+          job.hostCancelled = result.hostReceived === true;
+          job.sent = job.hostCancelled;
           if (result.active === false && ctx) L.live.delete(job.slot);
           throw Error(abortMessage(job));
         }
@@ -456,16 +458,18 @@
         if (mode !== "once" && c.rev === job.rev) s.notice = abortMessage(job);
       } else recordAnswer(job, result);
     } catch (error) {
-      const local = !job.sent || String(error).startsWith("本机拦截");
-      if (local) {
+      const message = String(error?.message || error);
+      const local = !job.sent || message.startsWith("本机拦截");
+      if (local || message.startsWith("原会话已失效，本轮材料未发送")) {
         job.sent = false;
         entry.uploaded = [];
       }
-      if (!local && mode !== "once") L.live.delete(job.slot);
+      if (!local && !job.hostCancelled && !message.startsWith("主机已收到材料") && mode !== "once")
+        L.live.delete(job.slot);
       entry.status = job.cancelled ? "cancelled" : "failed";
       entry.error = job.cancelled
         ? abortMessage(job)
-        : L.excerpt(String(error?.message || error), 400);
+        : L.excerpt(message, 400);
       if (mode !== "once" && c.rev === job.rev) {
         if (!s.draft) L.setDraft(s, draft);
         if (!automatic?.phone && !s.tray.length && selected.length)

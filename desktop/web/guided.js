@@ -83,6 +83,7 @@ function stopGuide() {
   restoreStudioSelection();
   proposal = null;
   const g = guide;
+  if (remoteCoach && g?.sent) void invoke("guide_revoke").catch(notify);
   guide = null;
   if (g) {
     clearTimeout(g.timer);
@@ -278,8 +279,8 @@ function proposeGuide(resume = null, manual = false) {
  ${
    manual
      ? `<label>本课录音 · 最新在前<select id="savedTake">${choices.map((t, i) => `<option value="${esc(t.id)}">${i + 1}. ${takeLabel(t)}</option>`).join("")}</select></label>
- <p>仅提交这一次。整段录音（含截选外部分）、测量和教案将发给 Codex，消耗账户额度。确认后停止自动送审。${room().context ? "本课后续可沿用这段录音。要独立请教，请先关闭连续教学。" : "本次独立请教，不改变原会话。"}</p>`
-     : `${sourcePreview(marker)}<p>接下来最多 ${3 - (resume?.turns.length || 0)} 轮。进入等待状态后，新录的整段电脑原音（含截选外部分）、所选测量和教案会自动发给 Codex，消耗账户额度。</p>`
+ <p>仅提交这一次。整段录音（含截选外部分）、测量和教案将发给 ${coachDestination}，消耗账户额度。确认后停止自动送审。${room().context ? "本课后续可沿用这段录音。要独立请教，请先关闭连续教学。" : "本次独立请教，不改变原会话。"}</p>`
+     : `${sourcePreview(marker)}<p>接下来最多 ${3 - (resume?.turns.length || 0)} 轮。进入等待状态后，新录的整段电脑原音（含截选外部分）、所选测量和教案会自动发给 ${coachDestination}，消耗账户额度。</p>`
  }
  <small>${listeningModelNotice}</small>
  ${contextPreview(task.prior)}${rebuildPreview(proposal)}
@@ -627,6 +628,9 @@ async function sendGuided(g, t, ticket, upload) {
     if (g.sent || valid()) teacherErrors.set(g.id, String(e?.message || e));
     if (valid() || (guide === g && g.state === "paused" && !g.ticket)) {
       if (String(e).startsWith("原会话已失效")) {
+        stopGuide();
+        notify(String(e));
+      } else if (String(e).startsWith("主机已收到材料")) {
         stopGuide();
         notify(String(e));
       } else if (g.sent) {

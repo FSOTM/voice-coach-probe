@@ -95,7 +95,7 @@ async fn boot(state: State<'_, Studio>) -> Res<Value> {
         }
     }
     Ok(
-        json!({"prefs":prefs,"rows":rows,"samples":available,"verify":state.verify,"verifyCoach":state.verify_coach,"verifyLesson":state.verify_lesson,"root":state.root}),
+        json!({"prefs":prefs,"rows":rows,"samples":available,"homeCoach":crate::coach::uses_home(),"verify":state.verify,"verifyCoach":state.verify_coach,"verifyLesson":state.verify_lesson,"root":state.root}),
     )
 }
 #[tauri::command]
@@ -186,17 +186,32 @@ async fn coach_forget(teacher: String, key: Option<String>) -> Res<()> {
         return Err("课堂标识无效".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        crate::coach::run(json!({"forget":teacher,"key":key}))
+        crate::coach::run(json!({"forget":teacher,"key":key}), || Ok(()))
     })
     .await
     .map_err(err)??;
     Ok(())
 }
+static APPROVAL: crate::home_coach::Approval = crate::home_coach::Approval::new();
+
+#[tauri::command]
+fn guide_revoke() {
+    APPROVAL.revoke();
+}
+
 #[tauri::command]
 async fn guide_ready(app: tauri::AppHandle, receipt: Option<String>) -> Res<()> {
+    check_guide(&app, receipt.as_deref())?;
+    if crate::coach::uses_home() {
+        APPROVAL.arm();
+    }
+    Ok(())
+}
+
+fn check_guide(app: &tauri::AppHandle, receipt: Option<&str>) -> Res<()> {
     if let Some(expected) = receipt {
         // Reject a second upload even if its file has not been written yet.
-        if phone::status()["receipt"].as_str() != Some(expected.as_str()) {
+        if phone::status()["receipt"].as_str() != Some(expected) {
             return Err("上传或配对发生变化，已暂停送审。".into());
         }
     }
@@ -218,23 +233,32 @@ async fn coach_ask(
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("缺少教学请求".into());
     };
+    let approval = APPROVAL.current();
     let voicelink_studio::CoachFrame::Ready(mut packet, reservation) =
         voicelink_studio::reserve_and_pack(bytes, crate::coach::reserve)?
     else {
         return Ok(crate::coach::stopped_before_submission());
     };
-    if let Some(source) = packet
+    let source = packet
         .as_object_mut()
-        .and_then(|obj| obj.remove("guidedSource"))
-    {
-        let id = source.as_str().ok_or("带练来源无效")?;
-        guide_ready(app, (!matches!(id, "mic" | "saved")).then(|| id.to_owned()))
-            .await
-            .map_err(|e| format!("本机拦截：{e}"))?;
+        .and_then(|obj| obj.remove("guidedSource"));
+    let receipt = source
+        .as_ref()
+        .and_then(Value::as_str)
+        .filter(|id| !matches!(*id, "mic" | "saved"))
+        .map(str::to_owned);
+    if source.is_some() {
+        check_guide(&app, receipt.as_deref()).map_err(|e| format!("本机拦截：{e}"))?;
     }
     tauri::async_runtime::spawn_blocking(move || {
         let _flight = reservation;
-        crate::coach::run(packet)
+        crate::coach::run(packet, || {
+            if source.is_some() {
+                check_guide(&app, receipt.as_deref())?;
+                APPROVAL.consume(approval)?;
+            }
+            Ok(())
+        })
     })
     .await
     .map_err(err)?
@@ -370,8 +394,7 @@ fn reveal(state: State<'_, Studio>, id: Option<String>) -> Res<()> {
 }
 #[tauri::command]
 fn diagnostics(state: State<'_, Studio>, report: Value) -> Res<()> {
-    let out =
-        json!({"version":env!("CARGO_PKG_VERSION"),"ts":now(),"verify":state.verify,"ui":report});
+    let out = json!({"version":env!("CARGO_PKG_VERSION"),"ts":now(),"homeCoach":crate::coach::uses_home(),"verify":state.verify,"ui":report});
     fs::write(
         state.root.join("startup.json"),
         serde_json::to_vec(&out).map_err(err)?,
@@ -462,6 +485,7 @@ pub fn run() {
         .on_window_event(|w, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
+                guide_revoke();
                 if let Some(view) = w.get_webview_window("main") {
                     let _ = view.eval(
                         "if(typeof pauseGuide==='function')pauseGuide('窗口已关闭，已暂停送审。');if(typeof Learn==='object')Learn.pause('窗口已关闭，自动提交已暂停。')",
@@ -488,6 +512,7 @@ pub fn run() {
             coach_ask,
             crate::coach::coach_cancel,
             guide_ready,
+            guide_revoke,
             coach_forget,
             measure_audio,
             input_devices,
